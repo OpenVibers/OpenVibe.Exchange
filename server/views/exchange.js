@@ -594,6 +594,7 @@ const BEYOND = [
     { call: '<code>POST /v1/search/lists</code>', does: 'A list found on the web (companies, people, papers…), each one checked against your conditions with its reasons and sources, your columns filled; as JSON or CSV.' },
     { call: '<code>POST /v1/search/monitors</code>', does: 'A search on a schedule that sends only what is new to your webhooks, with every run kept.' },
     { call: '<code>POST /v1/search/batches</code>', does: 'Up to 100 searches and page reads in one call, run in the background; the answers as JSON Lines.' },
+    { call: '<code>/exa/*</code>', does: 'Code written for Exa works here: give its SDK the base URL https://api.openvibe.exchange/exa and an Exchange key. Search, findSimilar, contents and answer, in Exa\'s shapes, on our engines.' },
 ];
 
 function apiPage({ catalog, usage, viewer = null, keyPrivacy = null, depths = [] }) {
