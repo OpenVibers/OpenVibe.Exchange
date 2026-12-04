@@ -122,6 +122,7 @@ function createDiscoveryRoutes(ctx) {
                     { title: 'Decisions', url: abs('/decisions'), note: 'yes/no, choice and rubric answers about one input' },
                     { title: 'The API', url: abs('/api/') },
                     { title: 'Compute prices', url: abs('/compute'), note: 'GPUs and computers per hour; JSON at /api/compute/prices' },
+                    { title: 'Search API', url: abs('/api#search'), note: 'one search across many engines, page contents, research runs with cited reports, lists checked against conditions, monitors and batches; one key' },
                     { title: 'Search accuracy', url: abs('/search/accuracy'), note: 'SimpleQA questions at each depth: right answers, time and cost; JSON at /search/accuracy.json' },
                     { title: 'Code repositories API', url: abs('/api/v1/code/repos?list=week'), note: 'cached GitHub rankings from Sources; search at /api/v1/code/search?q=stars:>500' },
                     { title: 'Start building', url: abs('/start') },
