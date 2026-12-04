@@ -377,7 +377,7 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
     // none) comes straight under them; the engine, the cap and the filters fold below, closed until they matter. The
     // controls in the bar belong to the form through form="xs-form", so the bar can stick across the whole page.
     const F = 'form="xs-form"';
-    return `<div class="ex-wrap xs">${kit.head({ title: 'Search', sub: 'Web, pictures and icons from many engines, with the same key as your models.', sticky: false, actions: [kit.button({ href: query.q ? `/deep-dive?q=${encodeURIComponent(query.q)}` : '/deep-dive', label: 'Deep dive', icon: 'spark', kind: 'quiet' })] })}`
+    return `<div class="ex-wrap xs">${kit.head({ title: 'Search', sub: 'Web, pictures and icons from many engines, with the same key as your models.', sticky: false, actions: [kit.button({ href: '/search/lists', label: 'Lists', icon: 'list', kind: 'quiet' }), kit.button({ href: query.q ? `/deep-dive?q=${encodeURIComponent(query.q)}` : '/deep-dive', label: 'Deep dive', icon: 'spark', kind: 'quiet' })] })}`
         + `<div class="xs-bar" role="search">`
         + `<div class="xs-q"><input ${F} name="q" type="search" required maxlength="500" enterkeyhint="search" placeholder="What are you looking for?" value="${esc(query.q || '')}" aria-label="Search for" data-ov-trending-items="${esc(JSON.stringify(kind === 'images' ? PICTURE_EXAMPLES : kind === 'icons' ? ICON_EXAMPLES : BOX_EXAMPLES))}">`
         + `${kit.button({ label: 'Search', type: 'submit', icon: 'search', attrs: { form: 'xs-form' } })}</div>`

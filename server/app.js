@@ -394,6 +394,8 @@ async function createApp(opts = {}) {
     app.use(createArenaRoutes(ctx));
     app.use(require('./http/dashboard').createDashboardRoutes(ctx));
     app.use(require('./http/search').createSearchRoutes(ctx));
+    // Lists (12-04, Exa's Websets on AI's /v1/search/lists): find a list, each one checked, with your columns.
+    app.use(require('./http/search-lists').createSearchListRoutes(ctx));
     app.use(require('./http/deep-dive').createDeepDiveRoutes(ctx));
     // The owner's console before the pages: the pages end in their Not found, so a console mounted after them was never
     // reached (every /console page answered "Nothing lives at", 11-13; the admin guide links to /console/providers).
