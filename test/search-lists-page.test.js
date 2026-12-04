@@ -32,6 +32,8 @@ const LIST = {
         { name: 'c_2nd_office', type: 'text', instructions: '2nd office' },
     ]);
     assert.deepStrictEqual(views.linesOf('a\n\n b \nc\nd\ne\nf', 5, 300), ['a', 'b', 'c', 'd', 'e']);
+    assert.deepStrictEqual(views.namesOf('Alfama Lanterns https://alfama.example/\n\nTejo Light Works\nalfama lanterns\nPorto Lamps, https://porto.example'), [
+        { name: 'Alfama Lanterns', url: 'https://alfama.example/' }, 'Tejo Light Works', { name: 'Porto Lamps', url: 'https://porto.example' }]);
     ok('conditions a line each; "name: what to find" columns, named and typed');
 
     const calls = [];
@@ -73,6 +75,9 @@ const LIST = {
         assert.strictEqual(token, 'their-session', 'made with the person\'s own session');
         assert.deepStrictEqual(body, { query: 'lantern makers in Lisbon', entity: 'company', criteria: ['Based in Lisbon', 'Founded in 2020 or later'], enrichments: [{ name: 'staff', type: 'number', instructions: 'How many people work there' }], count: 25 });
         assert.strictEqual((await go('/search/lists', { method: 'POST', form: { query: 'x' }, site: 'cross-site' })).status, 403, 'a cross-site post is refused');
+        await go('/search/lists', { method: 'POST', form: { query: 'lantern makers', criteria: 'Based in Lisbon', names: 'Alfama Lanterns https://alfama.example/\nTejo Light Works', count: '25' } });
+        const own = calls.filter((c) => c[1] === 'POST').pop()[3];
+        assert.deepStrictEqual([own.candidates, own.count], [[{ name: 'Alfama Lanterns', url: 'https://alfama.example/' }, 'Tejo Light Works'], undefined], 'their own names are checked instead of searched for');
         refuse = { status: 429, message: 'at most 5 lists a day without an Exchange key' };
         const busy = await go('/search/lists', { method: 'POST', form: { query: 'lantern makers in Porto' } });
         assert.strictEqual(busy.status, 429);

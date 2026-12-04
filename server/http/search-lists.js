@@ -42,7 +42,7 @@ function createSearchListRoutes({ config, ai }) {
         if (!user(req)) return res.redirect(303, '/auth/login?next=%2Fsearch%2Flists');
         if (!sameOrigin(req, config.baseUrl)) return res.sendStatus(403);
         const b = req.body || {};
-        const form = { query: one(b.query, 500), entity: one(b.entity, 20), criteria: one(b.criteria, 1600), columns: one(b.columns, 3000), count: one(b.count, 4) };
+        const form = { query: one(b.query, 500), entity: one(b.entity, 20), criteria: one(b.criteria, 1600), columns: one(b.columns, 3000), count: one(b.count, 4), names: one(b.names, 8000) };
         const body = {
             query: form.query.trim(),
             entity: views.ENTITIES.some(([k]) => k === form.entity) ? form.entity : 'other',
@@ -50,6 +50,9 @@ function createSearchListRoutes({ config, ai }) {
             enrichments: views.columnsOf(form.columns),
             count: form.count === '25' ? 25 : 10,
         };
+        // Their own names: checked and filled in, none searched for; the list is as long as the names.
+        const names = views.namesOf(form.names);
+        if (names.length) { body.candidates = names; delete body.count; }
         try {
             const made = await ai.meRequest(req.viewer.token, '/v1/search/lists', { method: 'POST', body });
             return res.redirect(303, `/search/lists/${encodeURIComponent(made.id)}`);

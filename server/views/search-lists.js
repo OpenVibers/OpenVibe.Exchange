@@ -37,6 +37,21 @@ function columnsOf(text) {
     }
     return out;
 }
+/** "Name https://site" lines → AI's candidates (a site at the end of the line is the candidate's own). */
+function namesOf(text, max = 25) {
+    const seen = new Set();
+    const out = [];
+    for (const line of String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+        const m = line.match(/^(.*?)[\s,;|]+(https?:\/\/\S+)$/i);
+        const name = (m ? m[1] : line).trim().slice(0, 200);
+        const key = name.toLowerCase();
+        if (!name || seen.has(key)) continue;
+        seen.add(key);
+        out.push(m ? { name, url: m[2].slice(0, 500) } : name);
+        if (out.length >= max) break;
+    }
+    return out;
+}
 const linesOf = (text, max, len) => String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, max).map((l) => l.slice(0, len));
 
 function formCard(form = {}, { note = '' } = {}) {
@@ -49,6 +64,8 @@ function formCard(form = {}, { note = '' } = {}) {
         + `<div class="xl-kind"><span class="xl-legend" id="xl-kind-l">Each one is</span><fieldset class="xs-cats" aria-labelledby="xl-kind-l">${ENTITIES.map(([k, l]) => `<label><input type="radio" name="entity" value="${k}"${k === entity ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset></div>`
         + `<label class="xs-field xs-field--wide"><span>Each must</span><textarea name="criteria" rows="3" maxlength="1600" placeholder="One condition per line, up to five:&#10;Founded in 2020 or later&#10;Has raised a seed round or more">${esc(form.criteria || '')}</textarea><small>Every candidate is checked against each one from its sources: yes, no or not sure, with the reason.</small></label>`
         + `<label class="xs-field xs-field--wide"><span>Columns to fill</span><textarea name="columns" rows="3" maxlength="3000" placeholder="One per line, a name and what to find, up to ten:&#10;founded: The year it was founded&#10;funding: The money it has raised">${esc(form.columns || '')}</textarea><small>Filled only from the sources; empty when they do not say.</small></label>`
+        // Your own names (AI's candidates, Exa's imports): checked and filled in instead of searched for.
+        + `<details class="xl-own"${form.names ? ' open' : ''}><summary>Check my own names instead</summary><label class="xs-field xs-field--wide"><span class="ex-sr">Your own names</span><textarea name="names" rows="4" maxlength="8000" placeholder="One per line, up to 25, a name and its site if you have it:&#10;Alfama Lanterns https://alfama.example">${esc(form.names || '')}</textarea><small>Nothing is searched for: each one is checked against the conditions and its columns filled in.</small></label></details>`
         + `<fieldset class="xs-modes xl-count"><legend class="xl-legend">How many</legend>${[10, 25].map((n) => `<label><input type="radio" name="count" value="${n}"${n === count ? ' checked' : ''}><span>Up to ${n}</span></label>`).join('')}</fieldset>`
         + `<div class="xl-go">${kit.button({ label: 'Build the list', type: 'submit', icon: 'spark' })}<small>It builds in the background, a few minutes for 25; this page follows it. Free engines on your account, five lists a day.</small></div>`
         + `</form>`;
@@ -147,4 +164,4 @@ function csvOf(list) {
     return [head, ...rows].map((r) => r.map(cell).join(',')).join('\n') + '\n';
 }
 
-module.exports = { listsPage, listPage, columnsOf, linesOf, csvOf, ENTITIES, BUILDING };
+module.exports = { listsPage, listPage, columnsOf, linesOf, namesOf, csvOf, ENTITIES, BUILDING };

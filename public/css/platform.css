@@ -910,3 +910,5 @@ html[data-ov-motion="off"] #xs-live .xs-hit.is-new, html[data-ov-motion="off"] .
 .xl-cites a, .xl .ovk-table td a[title] { font-variant-numeric: tabular-nums; }
 .xl-none { color: var(--ovk-muted); }
 .xl .ovk-table th.is-primary a { font-weight: 650; }
+.xl-own > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; font-size: .9rem; color: var(--ovk-accent); }
+.xl-own[open] > summary { margin-bottom: 6px; }
