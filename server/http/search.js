@@ -52,11 +52,31 @@ function stepsOf(source) {
     return Object.keys(out).length ? out : null;
 }
 const yes = (x) => x === 'true' || x === 'on' || x === '1' || x === true;
+// Exa's fields on search v2 (AI #725, 12-04): the kinds of page a search can aim at, and the form's lines as lists.
+const CATEGORIES = ['news', 'tech_news', 'research', 'company', 'people', 'code', 'financial', 'pdf', 'security', 'personal_site', 'podcast'];
+const linesOf = (value, max, len) => String(value == null ? '' : value).split(/\r?\n/).map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, len)).slice(0, max);
+/** A page's address as the person typed it: https added when they left it out; nothing that is not a web page. */
+function pageOf(value) {
+    let v = String(value == null ? '' : value).trim().slice(0, 2000);
+    if (!v) return null;
+    if (!/^[a-z]+:\/\//i.test(v)) v = `https://${v}`;
+    try { const u = new URL(v); return u.protocol === 'https:' && /\./.test(u.hostname) ? u.href : null; } catch { return null; }
+}
+/** The form's yes-or-no questions (one per line) as search v2's decisions. */
+function decisionsOf(value) {
+    const lines = linesOf(value, 10, 1000);
+    return lines.length ? { questions: Object.fromEntries(lines.map((x, i) => [`q${i + 1}`, { type: 'yes_no', instructions: x }])) } : null;
+}
 function v2Body(body, filters) {
     const depth = DEPTHS.includes(body.depth) ? body.depth : 'fast';
     const more = String(body.more || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, 500)).slice(0, 5);
     const include = listOf(body.include, 20, SITE), exclude = listOf(body.exclude, 20, SITE);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(body.from || '')) ? body.from : null;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(body.to || '')) ? body.to : null;
+    const must = linesOf(body.must, 5, 100), mustNot = linesOf(body.mustnot, 5, 100);
+    const similar = pageOf(body.similar);
+    const objective = String(body.objective || '').trim().slice(0, 1000);
+    const decisions = decisionsOf(body.decide);
     const named = body.engine || body.first;
     const engine = named && named !== 'auto' ? one(named) : null;
     return {
@@ -68,6 +88,11 @@ function v2Body(body, filters) {
         ...(yes(body.free_only) ? { free_only: true } : {}),
         ...(TIME_LIMITS.includes(Number(body.time_limit)) ? { max_time_ms: Number(body.time_limit) * 1000 } : {}),
         ...(stepsOf(body) ? { steps: stepsOf(body) } : {}),
+        ...(CATEGORIES.includes(body.category) ? { category: body.category } : {}),
+        ...(yes(body.highlights) ? { highlights: true } : {}), ...(yes(body.summary) ? { summary: true } : {}),
+        ...(to && (!from || to >= from) ? { to } : {}),
+        ...(must.length ? { include_text: must } : {}), ...(mustNot.length ? { exclude_text: mustNot } : {}),
+        ...(similar ? { similar_to: similar } : {}), ...(objective ? { objective } : {}), ...(decisions ? { decisions } : {}),
     };
 }
 /** One engine by default; compare is explicit and runs two or three distinct engines. */
@@ -157,6 +182,7 @@ async function streamSearch({ ai, token, body, engines, apiBase, dive, write, si
     const live = (out) => views.liveBlock({ q: payload.q, kind: 'web', dive, out });
     const code = views.codeCard(payload.q, payload.depth === 'instant' ? 'fast' : payload.depth, wantsAnswer, apiBase);
     const state = { results: [], answer: undefined, queries: {} };
+    const asked = String(body.decide || '');
     const pendingWords = (stage) => {
         if (stage === 'first') return 'searching the question from other angles';
         if (stage === 'merged' && payload.depth === 'deep') return 'planning a second round';
@@ -175,17 +201,20 @@ async function streamSearch({ ai, token, body, engines, apiBase, dive, write, si
                 } else if (event === 'results' && data && Array.isArray(data.results)) {
                     state.results = data.results;
                     if (data.queries) state.queries = { ...state.queries, ...data.queries };
-                    write('html', { live: live(views.multiResults(state, engines, { pending: pendingWords(data.stage), answering: wantsAnswer })) });
+                    write('html', { live: live(views.multiResults(state, engines, { pending: pendingWords(data.stage), answering: wantsAnswer, asked })) });
                 } else if (event === 'answer' && data) {
                     state.answer = data.answer || null;
-                    write('html', { live: live(views.multiResults(state, engines, { pending: 'finishing', answering: false })) });
+                    write('html', { live: live(views.multiResults(state, engines, { pending: 'finishing', answering: false, asked })) });
+                } else if (event === 'decisions' && data) {
+                    state.decisions = data.decisions || null;
+                    write('html', { live: live(views.multiResults(state, engines, { pending: 'finishing', answering: wantsAnswer && state.answer === undefined, asked })) });
                 } else if (event === 'done' && data) {
                     ended = true;
                     const stopped = data.receipt && data.receipt.stopped;
                     const spent = Number(data.receipt && data.receipt.cost_usd) || 0;
                     // What it cost is on the receipt line just below, exactly; the note says why the list is short.
                     const note = stopped ? `<p class="xs-note is-ok" role="status">${esc(stopped === 'time' ? 'Stopped at your time limit' : 'Stopped early')}: these are the results so far, and only what ran was charged.</p>` : '';
-                    write('done', { live: live(note + views.multiResults(data, engines)), spent });
+                    write('done', { live: live(note + views.multiResults(data, engines, { asked })), spent });
                 } else if (event === 'error') {
                     ended = true;
                     const note = why({ status: data && data.status, message: data && data.detail });
@@ -284,6 +313,9 @@ function createSearchRoutes({ config, ai }) {
             max_cost_usd: capOf(body.max_cost_usd) == null ? '' : String(capOf(body.max_cost_usd)),
             free_only: yes(body.free_only), time_limit: TIME_LIMITS.includes(Number(body.time_limit)) ? Number(body.time_limit) : null,
             steps: stepsOf(body),
+            category: CATEGORIES.includes(body.category) ? body.category : '', highlights: yes(body.highlights), summary: yes(body.summary),
+            to: one(body.to, 10), must: String(body.must || '').slice(0, 600), mustnot: String(body.mustnot || '').slice(0, 600),
+            similar: one(body.similar, 2000), objective: String(body.objective || '').slice(0, 1000), decide: String(body.decide || '').slice(0, 4000),
             spent: out.spent, note: out.note,
             ...Object.fromEntries(Object.entries(filterBody(body, kind)).map(([key, value]) => [key, String(value)])),
         });
@@ -347,4 +379,4 @@ function createSearchRoutes({ config, ai }) {
     });
     return r;
 }
-module.exports = { stepsOf, createSearchRoutes, selectedEngines, runSearch, streamSearch, saveWebWatch, filterBody, v2Body, DEPTHS };
+module.exports = { stepsOf, createSearchRoutes, selectedEngines, runSearch, streamSearch, saveWebWatch, filterBody, v2Body, DEPTHS, CATEGORIES, pageOf, decisionsOf };

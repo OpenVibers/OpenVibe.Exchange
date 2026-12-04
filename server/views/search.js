@@ -30,6 +30,10 @@ const ENGINES = {
     openvibe: ['OpenVibe Search', "OpenVibe's own index of the network's pages."],
     searxng: ['SearXNG', 'Many search engines at once, through our own instance.'],
     wikipedia: ['Wikipedia', "Wikipedia's own search over its articles: facts, with the article linked."],
+    // Search's category indexes (AI #725): asked only when a search names that kind of page.
+    openalex: ['OpenAlex', 'An open catalog of 250 million scholarly works: papers for a research search.'],
+    hackernews: ['Hacker News', 'What the technical community linked and discussed: stories for a tech news search.'],
+    nvd: ['NVD', "NIST's National Vulnerability Database: CVEs for a security search."],
     openverse: ['Openverse', 'Openly licensed pictures, with their licence and author.'],
     commons: ['Wikimedia Commons', "Wikimedia's open media, with the attribution line."],
     iconify: ['Iconify', 'Open icon sets, as SVG with their licence.'],
@@ -176,12 +180,35 @@ const cited = (text) => esc(text).replace(/\[(\d{1,2})\]/g, (m, n) => `<a class=
  * deduplicated, each saying which engines found it and, read from the page, the passage that answers the question.
  * One line says what it cost and what was folded away; the receipt (every call, read and model step) folds below.
  */
-function multiResults(out, engines, { pending = null, answering = false } = {}) {
+// The kinds of page a search can aim at (search v2's category, AI #725), as the chips under the depth say them.
+const CATEGORY_CHIPS = [['', 'Anything'], ['news', 'News'], ['tech_news', 'Tech news'], ['research', 'Papers'], ['company', 'Companies'], ['people', 'People'],
+    ['code', 'Code'], ['financial', 'Financial'], ['pdf', 'PDFs'], ['security', 'Security'], ['personal_site', 'Blogs'], ['podcast', 'Podcasts']];
+const ANSWER_WORDS = { yes: 'Yes', no: 'No', unknown: 'Not sure' };
+/** The yes-or-no (and other) questions the search decided, each with how sure and its sources. */
+function decisionsCard(dec, asked) {
+    const answers = dec && dec.answers ? Object.entries(dec.answers) : [];
+    if (!answers.length) return '';
+    const text = (name) => { const m = /^q(\d+)$/.exec(name); const lines = String(asked || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean); return m && lines[Number(m[1]) - 1] ? lines[Number(m[1]) - 1] : name.replace(/_/g, ' '); };
+    const rows = answers.map(([name, a]) => {
+        const v = a.type === 'yes_no' || a.type === 'choice' ? String(a.value || 'unknown') : a.value == null ? 'unknown' : String(a.value);
+        const word = ANSWER_WORDS[v] || (a.type === 'score' && a.legend && a.legend[v] ? a.legend[v] : v);
+        const sure = Math.round((Number(a.confidence) || 0) * 100);
+        return `<li class="xs-dec-row"><span class="xs-dec-q">${esc(text(name))}</span><span class="xs-dec-a is-${esc(['yes', 'no'].includes(v) ? v : v === 'unknown' ? 'unknown' : 'value')}">${esc(word)}</span>`
+            + `<span class="xs-dec-sure" title="How strongly the sources settle it"><i style="--sure:${sure}%"></i><small>${sure}% sure</small></span>`
+            + (a.reason ? `<small class="xs-dec-why">${esc(a.reason)}</small>` : '')
+            + ((a.citations || []).length ? `<span class="xs-dec-src">${a.citations.map((c) => `<a href="${esc(c.url)}" rel="noopener noreferrer" title="${esc(c.title || c.url)}">${esc(hostOf(c.url))}</a>`).join('')}</span>` : '')
+            + '</li>';
+    }).join('');
+    return `<section class="xs-dec" aria-labelledby="xs-dec-h"><h3 id="xs-dec-h">${kit.icon('check')}<span>Decided from the sources</span></h3><ul>${rows}</ul></section>`;
+}
+
+function multiResults(out, engines, { pending = null, answering = false, asked: questions = '' } = {}) {
     if (!out) return '';
     const rec = out.receipt || {};
     const names = (ids) => (ids || []).map((id) => nameOf({ id })).join(', ');
     const cost = Number(rec.cost_usd) || 0;
-    const line = [`${(out.results || []).length} results from ${names(rec.engines) || 'the engines'}`,
+    const catWord = rec.category ? (CATEGORY_CHIPS.find(([k]) => k === rec.category) || [])[1] : '';
+    const line = [`${(out.results || []).length} results from ${names(rec.engines) || 'the engines'}${catWord ? ` · ${catWord}` : ''}`,
         rec.duplicates_removed ? `${rec.duplicates_removed} duplicate${rec.duplicates_removed === 1 ? '' : 's'} folded` : '',
         cost > 0 ? `${money(cost)}` : 'No provider fee', `${(Number(rec.time_ms) / 1000).toFixed(1)} s`].filter(Boolean).join(' · ');
     const q = out.queries || {};
@@ -195,22 +222,29 @@ function multiResults(out, engines, { pending = null, answering = false } = {}) 
             ? `<section class="xs-answer is-pending" aria-labelledby="xs-answer-h" aria-busy="true"><h3 id="xs-answer-h">${kit.icon('spark')}<span>Answer</span></h3><p class="xs-pending"><span></span><span></span><span></span></p></section>`
             // A stopped search never wrote its answer: that is the stop, not the sources (11-21).
             : (out.answer === null && !(out.receipt && out.receipt.stopped) ? '<p class="xs-note">The sources did not give an answer this time; the results are below.</p>' : '');
+    // A result's words: its summary when asked for, then its key passages (highlights), else the passage or snippet.
+    const words = (r) => (typeof r.summary === 'string' && r.summary ? `<p class="xs-sum">${esc(r.summary)}</p>` : '')
+        + (Array.isArray(r.highlights) && r.highlights.length
+            ? `<ul class="xs-hl">${r.highlights.slice(0, 4).map((h) => `<li>${esc(h)}</li>`).join('')}</ul>`
+            : r.excerpt ? `<blockquote class="xs-excerpt">${esc(r.excerpt)}</blockquote>` : r.snippet && !r.summary ? `<p>${esc(r.snippet)}</p>` : '');
     const rows = (out.results || []).map((r, i) => `<li id="xs-r${i + 1}" class="xs-hit"><a href="${esc(r.url)}" rel="noopener noreferrer">${esc(r.title || r.url)}</a>`
         + `<span class="xs-hit-meta">${esc(hostOf(r.url))}${r.published ? ` · ${esc(String(r.published).slice(0, 10))}` : ''}</span>`
-        + (r.excerpt ? `<blockquote class="xs-excerpt">${esc(r.excerpt)}</blockquote>` : r.snippet ? `<p>${esc(r.snippet)}</p>` : '')
+        + words(r)
         + `<span class="xs-found">${(r.engines || [r.engine]).map((id) => `<b>${esc(nameOf({ id }))}</b>`).join('')}${(r.engines || []).length > 1 ? '<em>agree</em>' : ''}</span></li>`).join('');
     const calls = (rec.calls || []).map((c) => `<li>${esc(nameOf({ id: c.engine }))}: “${esc(c.query)}” · ${esc(c.status)}${c.reason ? ` (${esc(c.reason)})` : ''} · ${Number(c.results) || 0} results${Number(c.cost_usd) ? ` · ${money(c.cost_usd)}` : ''} · ${Number(c.time_ms) || 0} ms${c.cache ? ' · kept answer' : ''}</li>`).join('');
     const reads = (rec.reads || []).map((x) => `<li>Read ${esc(hostOf(x.url))} · ${esc(x.status)}${x.reason ? ` (${esc(x.reason)})` : ''}</li>`).join('');
-    const steps = (rec.steps || []).map((x) => `<li>${esc({ variants: 'Rewrote the question', follow_ups: 'Planned a second round', answer: 'Wrote the answer', structured: 'Filled the shape' }[x.step] || x.step)} · ${esc(x.status)}${x.model ? ` · ${esc(x.model)}` : ''}${Number(x.cost_usd) ? ` · ${money(x.cost_usd)}` : ''}</li>`).join('');
+    const steps = (rec.steps || []).map((x) => `<li>${esc({ variants: 'Rewrote the question', follow_ups: 'Planned a second round', answer: 'Wrote the answer', structured: 'Filled the shape', similar: 'Read the page and wrote searches for pages like it', summaries: 'Summarised the pages', decisions: 'Decided the questions', rerank: 'Ranked by meaning' }[x.step] || x.step)} · ${esc(x.status)}${x.model ? ` · ${esc(x.model)}` : ''}${Number(x.cost_usd) ? ` · ${money(x.cost_usd)}` : ''}</li>`).join('');
+    const decided = decisionsCard(out.decisions, questions);
+    const like = out.similar_to ? `<p class="xs-like">${kit.icon('search')}<span>Pages like <a href="${esc(out.similar_to.url)}" rel="noopener noreferrer">${esc(out.similar_to.title || hostOf(out.similar_to.url))}</a>${out.similar_to.read === false ? ' (the page could not be read)' : ''}</span></p>` : '';
     if (pending) {
         // Streaming: what is being done now instead of the receipt, which only the end knows.
-        return `<div class="xs-multi is-streaming">${answer}<p class="xs-receipt xs-now" role="status">${esc(`${(out.results || []).length} results so far · ${pending}`)}</p>`
+        return `<div class="xs-multi is-streaming">${like}${answer}${decided}<p class="xs-receipt xs-now" role="status">${esc(`${(out.results || []).length} results so far · ${pending}`)}</p>`
             + (rows ? `<ol class="xs-hits">${rows}</ol>` : '') + '</div>';
     }
     // Watch for new results (plan AD.34 item 6): the same words, once a day, the person told of what is new.
     const asked = (q.asked || [])[0];
     const watch = asked ? `<form method="post" action="/search/watch" class="xs-watch"><input type="hidden" name="q" value="${esc(asked)}">${kit.button({ label: 'Watch for new results', type: 'submit', icon: 'bell', kind: 'quiet' })}<small>Once a day, you are told of results not shown before.</small></form>` : '';
-    return `<div class="xs-multi">${answer}<p class="xs-receipt">${esc(line)}</p>${watch}`
+    return `<div class="xs-multi">${like}${answer}${decided}<p class="xs-receipt">${esc(line)}</p>${watch}`
         + (also.length ? `<p class="xs-also"><span>Also searched</span>${also.map((x) => `<em>${esc(x)}</em>`).join('')}</p>` : '')
         + (rows ? `<ol class="xs-hits">${rows}</ol>` : '<p class="xs-note">Nothing found.</p>')
         + `<details class="xs-attempts"><summary>Every call, read and step</summary><ul>${calls}${reads}${steps}</ul></details></div>`;
@@ -299,12 +333,18 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
             ? field('set', 'Icon set', 'text', 'placeholder="lucide"') + select('style', 'Style', [['any', 'Any'], ['line', 'Line'], ['solid', 'Solid']]) + field('license', 'Licence')
             : select('freshness', 'Freshness', [['day', 'Past day'], ['month', 'Past month'], ['year', 'Past year']])
                 + `<label class="xs-check"><input type="checkbox" name="safe_search" value="strict"${query.safe_search ? ' checked' : ''}><span>Strict safe search only</span></label>`
-                + field('from', 'Published after', 'date')
+                + field('from', 'Published after', 'date') + field('to', 'Published before', 'date')
                 + field('include', 'Only these sites', 'text', 'placeholder="example.com, docs.example.org" autocomplete="off"')
                 + field('exclude', 'Never these sites', 'text', 'placeholder="pinterest.com" autocomplete="off"')
-                + `<label class="xs-field xs-more-q"><span>More searches at once</span><textarea name="more" rows="3" maxlength="2600" placeholder="One per line, up to five: searched with the box above and merged into one list">${esc(query.more || '')}</textarea></label>`;
+                + `<label class="xs-field xs-field--wide xs-more-q"><span>More searches at once</span><textarea name="more" rows="3" maxlength="2600" placeholder="One per line, up to five: searched with the box above and merged into one list">${esc(query.more || '')}</textarea></label>`
+                // Exa's fields (AI #725): phrases in and out, pages like a page, the goal, and questions decided from the sources.
+                + `<div class="xs-pair"><label class="xs-field"><span>Must say</span><textarea name="must" rows="2" maxlength="600" placeholder="A phrase per line, up to five">${esc(query.must || '')}</textarea></label>`
+                + `<label class="xs-field"><span>Must not say</span><textarea name="mustnot" rows="2" maxlength="600" placeholder="A phrase per line, up to five">${esc(query.mustnot || '')}</textarea></label></div>`
+                + `<label class="xs-field xs-field--wide"><span>Pages like this page</span><input name="similar" type="url" placeholder="https://example.com/a-page" autocomplete="off" inputmode="url" value="${esc(query.similar || '')}"></label>`
+                + `<label class="xs-field xs-field--wide"><span>What it is for</span><textarea name="objective" rows="2" maxlength="1000" placeholder="The task behind the search: what should rank first, what to pull out">${esc(query.objective || '')}</textarea><small>Steers which pages rank first and how the answer is written.</small></label>`
+                + `<label class="xs-field xs-field--wide"><span>Questions to decide</span><textarea name="decide" rows="3" maxlength="4000" placeholder="One per line, answered yes or no from the sources: Is it open on Sundays?">${esc(query.decide || '')}</textarea><small>Each gets yes, no or not sure, how sure, and the sources it rests on.</small></label>`;
     const filterCount = Object.keys(FILTERS[kind].reduce((a, [key]) => ({ ...a, [key]: query[key] }), {})).filter((key) => query[key]).length
-        + (kind === 'web' ? ['from', 'include', 'exclude', 'more'].filter((k) => query[k]).length : 0);
+        + (kind === 'web' ? ['from', 'to', 'include', 'exclude', 'more', 'must', 'mustnot', 'similar', 'objective', 'decide'].filter((k) => query[k]).length : 0);
 
     const groups = GROUPS.map(([groupKind, label]) => {
         const rows = engines.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(groupKind));
@@ -352,9 +392,14 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
             const lately = list || answered ? `<em class="xs-dm"${list ? '' : ' hidden'}>${esc(list)}</em><em class="xs-dm xs-dm-a">${esc(answered || list)}</em>` : '';
             return `<label title="${esc(hint)}"><input ${F} type="radio" name="depth" value="${d}"${d === depth ? ' checked' : ''}><span><b>${l}</b><small>${esc(hint)}</small>${lately}</span></label>`;
         }).join('')}</fieldset>`
-            + `<label class="xs-answer-sw"><input ${F} type="checkbox" name="answer" value="true" role="switch"${query.answer ? ' checked' : ''}><span class="xs-sw" aria-hidden="true"></span><span>Answer with sources</span></label>${accuracy ? '<a class="xs-acc" href="/search/accuracy">How accurate is each depth?</a>' : ''}</div>` : '')
+            + `<div class="xs-shows"><label class="xs-answer-sw"><input ${F} type="checkbox" name="answer" value="true" role="switch"${query.answer ? ' checked' : ''}><span class="xs-sw" aria-hidden="true"></span><span>Answer with sources</span></label>`
+            + `<label class="xs-answer-sw"><input ${F} type="checkbox" name="highlights" value="true" role="switch"${query.highlights ? ' checked' : ''}><span class="xs-sw" aria-hidden="true"></span><span>Key passages</span></label>`
+            + `<label class="xs-answer-sw"><input ${F} type="checkbox" name="summary" value="true" role="switch"${query.summary ? ' checked' : ''}><span class="xs-sw" aria-hidden="true"></span><span>Summaries</span></label></div>`
+            + `${accuracy ? '<a class="xs-acc" href="/search/accuracy">How accurate is each depth?</a>' : ''}`
+            // What kind of page (search v2's category): one row of chips that scrolls sideways on a phone.
+            + `<fieldset class="xs-cats"><legend class="ex-sr">What kind of page</legend>${CATEGORY_CHIPS.map(([k, l]) => `<label><input ${F} type="radio" name="category" value="${k}"${String(query.category || '') === k ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('')}</fieldset></div>` : '')
         + `<div id="xs-working" class="xs-working"></div>`
-        + `<div id="xs-live">${liveBlock({ q: query.q, kind, dive, out: searched || query.note ? `${query.note ? (query.noteOk ? `<p class="xs-note is-ok" role="status">${kit.icon('check')}<span>${esc(query.note)}</span></p>` : `<p class="xs-note">${esc(query.note)}</p>`) : ''}${multi ? multiResults(multi, engines) : resultHead + resultRows(found, engines, query)}` : '' })}</div>`
+        + `<div id="xs-live">${liveBlock({ q: query.q, kind, dive, out: searched || query.note ? `${query.note ? (query.noteOk ? `<p class="xs-note is-ok" role="status">${kit.icon('check')}<span>${esc(query.note)}</span></p>` : `<p class="xs-note">${esc(query.note)}</p>`) : ''}${multi ? multiResults(multi, engines, { asked: query.decide }) : resultHead + resultRows(found, engines, query)}` : '' })}</div>`
         + (kind === 'web' ? `<div id="xs-code">${codeCard(query.q, depth === 'instant' ? 'fast' : depth, !!query.answer, apiBase)}</div>` : '')
         + `<form id="xs-form" method="post" action="/search" class="xs-form" data-working-in="#xs-working" data-stream="/search/stream"${query.autorun ? ' data-autorun="1"' : ''}>`
         + (kind === 'web' ? `<script src="${asset('js/search-stream.js')}" defer></script>` : '')
@@ -370,4 +415,4 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
         + `<p class="xs-note">The words matter: “No provider fee” is open data; “Your instance” is a SearXNG you run; “Included allowance” is a provider free tier; “Your key” is your own key and the provider may charge. Nothing here is labelled free. Pictures come with their licence and author: keep the attribution line with each one.</p></div>`;
 }
 
-module.exports = { searchPage, ENGINES, multiResults, codeCard, liveBlock, measuredWords, DEPTHS };
+module.exports = { searchPage, ENGINES, multiResults, codeCard, liveBlock, measuredWords, DEPTHS, CATEGORY_CHIPS, decisionsCard };
