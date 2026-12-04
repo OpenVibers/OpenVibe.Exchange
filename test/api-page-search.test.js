@@ -20,4 +20,7 @@ for (const word of ['"stream": true', 'output', 'include_domains', 'max_cost_usd
     assert.ok(html.includes(word) || html.includes(word.replace(/"/g, '&quot;').replace(/'/g, '&#39;')), `it names ${word}`);
 }
 assert.ok(views.apiPage({ catalog: { models: [] }, usage: {} }).includes('Search the web'), 'without measurements the section still shows');
+// Beyond one search (12-04, Exa's parity): every endpoint that reads, researches, lists, watches and batches is named.
+for (const call of ['POST /v1/contents', 'POST /v1/search/research', 'POST /v1/search/lists', 'POST /v1/search/monitors', 'POST /v1/search/batches', '/exa/*']) assert.ok(html.includes(`<code>${call}</code>`), `it names ${call}`);
+for (const word of ['category', 'highlights', 'decisions', 'grounding', 'similar_to', 'objective']) assert.ok(html.includes(`<code>${word}</code>`), `it names ${word}`);
 console.log('api-page-search: 1 check passed');
