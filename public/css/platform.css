@@ -874,3 +874,39 @@ html[data-ov-motion="off"] #xs-live .xs-hit.is-new, html[data-ov-motion="off"] .
   .xs-depths { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }
   .xs-depths small { white-space: normal; }
 }
+
+/* Lists (12-04, /search/lists; AI's /v1/search/lists): the form, your lists, a list's table. */
+.xl { display: grid; gap: 18px; }
+.xl-new { display: grid; gap: 10px; }
+.xl-form { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--ovk-line); border-radius: var(--ov-radius-2, 16px); background: var(--ovk-panel); min-width: 0; }
+.xl-form .xs-field small { color: var(--ovk-muted); font-size: .8rem; }
+.xl-kind { display: grid; gap: 6px; min-width: 0; }
+.xl-legend { padding: 0; font-weight: 600; font-size: .9rem; }
+.xl-count .xl-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.xl-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.xl-go small { flex: 1 1 16rem; color: var(--ovk-muted); font-size: .82rem; line-height: 1.45; }
+.xl-examples > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--ovk-muted); font-size: .88rem; }
+.xl-examples ul { margin: 0; padding: 0 0 0 18px; display: grid; gap: 8px; }
+.xl-examples a { display: inline-flex; min-height: 32px; align-items: center; }
+.xl-mine h2 { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; margin: 0 0 8px; }
+.xl-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border: 1px solid var(--ovk-line); border-radius: 12px; background: var(--ovk-panel); }
+.xl-progress-w { flex: 1 1 14rem; min-width: 0; font-weight: 600; }
+.xl-progress .ovk-meter { flex: 1 1 8rem; max-width: 16rem; }
+.xl-progress-n { font-variant-numeric: tabular-nums; color: var(--ovk-muted); font-size: .88rem; }
+.xl-progress .ov-mark { width: 20px; height: 20px; display: inline-grid; flex: none; }
+.xl-progress .ov-mark:not(:has(svg)) { border-radius: 50%; border: 2px solid var(--ovk-accent); animation: ddl-pulse 1.6s ease-out infinite; box-sizing: border-box; }
+.xl-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.xl-inline { display: inline-flex; margin: 0; }
+.xl-asked { margin: 0; }
+.xl-ans { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; vertical-align: middle; }
+.xl-ans svg { width: 14px; height: 14px; }
+.xl-ans--ok { color: var(--ovk-ok, var(--success, #3fb950)); background: color-mix(in srgb, var(--ovk-ok, #3fb950) 16%, transparent); }
+.xl-ans--bad { color: var(--ovk-bad, var(--danger, #f26d6d)); background: color-mix(in srgb, var(--ovk-bad, #f26d6d) 16%, transparent); }
+.xl-ans--warn { color: var(--ovk-warn, #d29922); background: color-mix(in srgb, var(--ovk-warn, #d29922) 16%, transparent); }
+.xl-cell { display: inline-flex; align-items: center; gap: 8px; text-align: start; min-width: 0; }
+.xl-why { color: var(--ovk-muted); font-size: .8rem; line-height: 1.4; max-width: 28ch; }
+.xl .ovk-table { width: 100%; }
+.xl-stop { margin-left: auto; }
+.xl-cites a, .xl .ovk-table td a[title] { font-variant-numeric: tabular-nums; }
+.xl-none { color: var(--ovk-muted); }
+.xl .ovk-table th.is-primary a { font-weight: 650; }
