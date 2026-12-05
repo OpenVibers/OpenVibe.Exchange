@@ -8,14 +8,18 @@ const {createFakeAi}=require('./helpers/ai');
   const r=await t.get('/api/compute/prices');assert.equal(r.status,200,r.text);
   assert.equal(r.headers.get('access-control-allow-origin'),'*');assert.match(r.headers.get('cache-control'),/max-age=60/);
   const options=await t.get('/api/compute/prices',{method:'OPTIONS'});assert.equal(options.status,204);assert.equal(options.headers.get('access-control-allow-origin'),'*');
-  const data=JSON.parse(r.text);assert.equal(data.prices.length,10);
+  const data=JSON.parse(r.text);assert.equal(data.prices.length,14);
   assert.equal(data.prices.find(p=>p.id==='daytona-4090-preemptible').interruptible,true);
   for(const p of data.prices){assert.ok(p.hourly>0);assert.ok(p.expires_at>Date.parse(p.checked_at));assert.ok(p.source.startsWith('https://'));assert.equal(p.per_second,p.hourly/3600);}
   // The book says where each price was read and when, and it is not yet past its review date.
-  assert.equal(data.checked_at,'2026-11-28T00:00:00Z');   // re-read from each provider's page on 2026-11-28
+  assert.equal(data.checked_at,'2026-12-05T00:00:00Z');   // re-read from each provider's page on 2026-12-05
   assert.ok(data.prices.every(p=>p.expires_at>Date.now()),'the refreshed book is not expired');
-  for(const p of data.prices){assert.equal(p.checked_at,data.checked_at);assert.equal(p.source,{'baseten':'https://www.baseten.co/pricing','daytona':'https://www.daytona.io/pricing','e2b':'https://e2b.dev/pricing','fly':'https://docs.fly.io/about/pricing','runpod':'https://www.runpod.io/pricing'}[p.provider]);}
-  const page=await t.get('/compute');assert.equal(page.status,200);assert.match(page.text,/Compute prices/);assert.match(page.text,/Model prices/);
+  for(const p of data.prices){assert.equal(p.checked_at,data.checked_at);assert.equal(p.source,{'baseten':'https://www.baseten.co/pricing','daytona':'https://www.daytona.io/pricing','e2b':'https://e2b.dev/pricing','fly':'https://docs.fly.io/about/pricing','tierhive':'https://tierhive.com/api/pricing.php','runpod':'https://www.runpod.io/pricing'}[p.provider]);}
+  // TierHive's hourly VPS (12-05): its own kind, priced from its feed, billed by the hour, a whole small server.
+  const vps=data.prices.filter(p=>p.kind==='vps');assert.equal(vps.length,4);
+  const two=vps.find(p=>p.ram_mb===2048);assert.equal(two.provider,'tierhive');assert.equal(two.hourly,0.002344);assert.equal(two.billing_seconds,3600);assert.equal(two.network,'nat-ipv4');
+  const page=await t.get('/compute');assert.equal(page.status,200);assert.match(page.text,/Compute prices/);
+  assert.match(page.text,/id="vps"/);assert.match(page.text,/Hourly VPS/);assert.match(page.text,/\$0\.000136/,'a tiny price keeps its digits');assert.match(page.text,/128 MB memory/);assert.doesNotMatch(page.text,/\$0\.000</);assert.match(page.text,/Model prices/);
   assert.match((await t.get('/')).text,/href="\/compute"/);
   assert.match(page.text,/openvibe\.compare\/compute/);
   const docs=await t.get('/api');assert.match(docs.text,/GET \/api\/compute\/prices/);assert.match(docs.text,/Access-Control-Allow-Origin: \*/);assert.match(docs.text,/max-age=60/);
