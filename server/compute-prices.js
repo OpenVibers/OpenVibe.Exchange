@@ -47,7 +47,7 @@ const prices = [
         const hourly = Math.round((ram * .0000009 + disk * .00002 + .000001) * 1e6) / 1e6;
         return { id: `tierhive-${ram}mb`, provider: 'tierhive', region: 'global', kind: 'vps', cpu: null, ram_mb: ram, disk_gb: disk, gpu_mb: 0,
             network: 'nat-ipv4', currency: 'USD', hourly, per_second: hourly / 3600, billing_seconds: 3600, checked_at, expires_at,
-            source: 'https://tierhive.com/api/pricing.php', promotion: 'Free tokens on sign-up; a $3 minimum top-up' };
+            source: 'https://tierhive.com/api/pricing.php' };
     }),
     { id: 'runpod-4090-pod', provider: 'runpod', kind: 'gpu', gpu: 'RTX 4090', gpu_mb: 24576, currency: 'USD', hourly: .89, per_second: .89/3600, checked_at, expires_at, source: 'https://www.runpod.io/pricing' },
 ];

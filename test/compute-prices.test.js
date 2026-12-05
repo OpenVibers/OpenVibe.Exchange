@@ -19,7 +19,11 @@ const {createFakeAi}=require('./helpers/ai');
   const vps=data.prices.filter(p=>p.kind==='vps');assert.equal(vps.length,4);
   const two=vps.find(p=>p.ram_mb===2048);assert.equal(two.provider,'tierhive');assert.equal(two.hourly,0.002344);assert.equal(two.billing_seconds,3600);assert.equal(two.network,'nat-ipv4');
   const page=await t.get('/compute');assert.equal(page.status,200);assert.match(page.text,/Compute prices/);
-  assert.match(page.text,/id="vps"/);assert.match(page.text,/Hourly VPS/);assert.match(page.text,/\$0\.000136/,'a tiny price keeps its digits');assert.match(page.text,/128 MB memory/);assert.doesNotMatch(page.text,/\$0\.000</);assert.match(page.text,/Model prices/);
+  // Run it by the hour: VPS, browser and agent box, each a live ranking on Run, and the SDK call.
+  assert.match(page.text,/id="hourly"/);
+  for(const kind of ['linux','browser','code'])assert.match(page.text,new RegExp(`https://openvibe\\.run/api/v1/compute/offers\\?kind=${kind}`));
+  assert.match(page.text,/run\.compute\.offers/);
+  assert.match(page.text,/id="vps"/);assert.match(page.text,/Hourly VPS/);assert.match(page.text,/\$0\.000136/,'a tiny price keeps its digits');assert.match(page.text,/128 MB · 1 GB NVMe/);assert.doesNotMatch(page.text,/\$0\.000</);assert.match(page.text,/Model prices/);
   assert.match((await t.get('/')).text,/href="\/compute"/);
   assert.match(page.text,/openvibe\.compare\/compute/);
   const docs=await t.get('/api');assert.match(docs.text,/GET \/api\/compute\/prices/);assert.match(docs.text,/Access-Control-Allow-Origin: \*/);assert.match(docs.text,/max-age=60/);
