@@ -34,6 +34,22 @@ const refusalText = (o) => {
     return `refuses ${pct(o.refusal_rate)}${date}`;
 };
 const count = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'));
+/**
+ * How a model came and went (OpenVibe.AI's catalog `lifecycle`): switched on by the newer-model probe within the last
+ * 30 days reads "New"; a model a newer one supersedes says which; one a provider brought back says so.
+ */
+const NEW_FOR_MS = 30 * 24 * 3600 * 1000;
+const isNew = (o, now = Date.now()) => Boolean(o && o.lifecycle && o.lifecycle.switched_on_at && now - Date.parse(o.lifecycle.switched_on_at) < NEW_FOR_MS);
+const lifecycleLines = (offers) => {
+    const lines = [];
+    const sup = offers.map((o) => o.lifecycle && o.lifecycle.superseded_by).find(Boolean);
+    if (sup) lines.push(`A newer version is out: <a href="/models?q=${encodeURIComponent(sup)}">${esc(sup)}</a>.`);
+    const on = offers.find((o) => isNew(o));
+    if (on) lines.push(`Switched on ${esc(String(on.lifecycle.switched_on_at).slice(0, 10))}${on.lifecycle.successor_of ? `, after ${esc(on.lifecycle.successor_of)}` : ''}: it answered our test request.`);
+    const back = offers.find((o) => o.lifecycle && o.lifecycle.restored_at);
+    if (back) lines.push(`Back since ${esc(String(back.lifecycle.restored_at).slice(0, 10))}: ${esc(providerLabel(back))} had called it gone, and it answers again.`);
+    return lines;
+};
 const blended = (price) => (price ? (Number(price.in) + Number(price.out)) / 2 : Number.POSITIVE_INFINITY);
 const cheapest = (m) => (m.offers || []).filter((o) => o.price).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
 const hrefOf = (m) => `/m/${String(m.slug).split('/').map(encodeURIComponent).join('/')}`;
@@ -147,6 +163,7 @@ function badgesOf(m, best) {
         m.community ? kit.badge('Community', 'accent') : '',
         (m.offers || []).some(freeTier) ? kit.badge('Free to try') : ((m.offers || []).some(freePaused) ? kit.badge('Free paused') : ''),
         m.capabilities && m.capabilities.tools ? kit.badge('Tools') : '',
+        (m.offers || []).some((o) => isNew(o)) ? kit.badge('New', 'ok') : '',
     ];
     const p = privacyOf(best);
     if (p && p.label === 'Private') out.push(kit.badge('Private', 'ok'));
@@ -437,6 +454,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
 ${kit.head({ title: model.name, sub: `${familyLabel(model)}${model.variant ? ` · ${model.variant}` : ''} · ${offers.length} offer${offers.length === 1 ? '' : 's'}`, back: { href: '/models', label: 'Models' }, actions: badges ? [badges] : [] })}
 ${stats.length ? kit.stats(stats) : ''}
 ${model.description ? `<p class="ex-prose">${esc(model.description)}</p>` : ''}
+${lifecycleLines(offers).map((l) => `<p class="ex-prose ex-muted">${l}</p>`).join('\n')}
 ${measuredPanel(measured)}
 ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
 <p class="ex-more"><a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug)}">Compare ${esc(model.name)} with another model ${GO}</a></p>
