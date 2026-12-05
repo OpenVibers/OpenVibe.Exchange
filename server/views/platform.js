@@ -135,14 +135,33 @@ function ago(iso, now) {
     const days = Math.floor((now - Date.parse(iso)) / 86400000);
     return !Number.isFinite(days) ? 'recently' : days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 }
+/**
+ * Run it by the hour (12-05): the three hourly products, each a live ranking on OpenVibe.Run (our own and shared nodes
+ * first, then TierHive, Hetzner, OVH, Daytona, E2B and the rest, cheapest first) and one SDK call.
+ */
+const HOURLY = [
+    ['linux', 'A VPS', 'server', 'A small Linux server for a bot, a build or a long job.'],
+    ['browser', 'A browser', 'globe', 'A real browser your agent drives, with its own desk.'],
+    ['code', 'An agent box', 'spark', 'A sandbox where an agent runs code and tools.'],
+];
+function hourlySection() {
+    const card = ([kind, title, icon, note]) => `<li class="xc-h"><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span><span class="xc-t"><b>${esc(title)}</b><small>${esc(note)}</small></span>`
+        + `<a class="xc-h-go" href="https://openvibe.run/api/v1/compute/offers?kind=${kind}" rel="noopener">Cheapest now ${glyph('open')}</a></li>`;
+    return `<section class="xc-group" id="hourly"><h2><span class="xc-ic" aria-hidden="true">${glyph('clock')}</span>Run it by the hour</h2>`
+        + `<p class="xc-note">OpenVibe picks the cheapest place that can run it right now: our own and shared machines first, then TierHive, Hetzner, OVH, Daytona, E2B and the rest. Billed by the second or the hour, as each provider bills.</p>`
+        + `<ul class="xc-hourly">${HOURLY.map(card).join('')}</ul>`
+        + `<pre class="xc-code"><code>await run.compute.offers({ kind: 'linux' })</code></pre>`
+        + `<p class="xc-note">From code: <a href="https://openvibe.network/developers">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
+}
 function computePage({ prices = [], checked_at, now = Date.now() }) {
     const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: two cores and a few GB of memory.'],
-        ['vps', 'Hourly VPS', 'cloud', 'A whole small server by the hour: agents, bots and builds. Shared CPU, NVMe, IPv4 through mapped ports.']];
+        ['vps', 'Hourly VPS', 'cloud', 'A whole small server by the hour: agents, bots and builds. Shared CPU, NVMe, IPv4 through mapped ports, 20 locations; free tokens on sign-up.']];
     const stale = prices.some((p) => p.expires_at && now > p.expires_at);
     const row = (p, cheapest) => {
         const name = PROVIDER[p.provider] || p.provider;
-        const what = p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : p.kind === 'vps' ? `${gb(p.ram_mb)} memory · ${p.disk_gb} GB NVMe${p.network === 'nat-ipv4' ? ' · NAT IPv4' : ''}` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
-        const where = REGION[p.region] || p.region || '';
+        const what = p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : p.kind === 'vps' ? `${gb(p.ram_mb)} · ${p.disk_gb} GB NVMe` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
+        // A VPS row's locations are in its group's note: the row keeps the specs, never cut off.
+        const where = p.kind === 'vps' ? '' : (REGION[p.region] || p.region || '');
         // Daytona's own price page calls the cheap tier "Preemptible": the machine may be stopped at any time.
         // The tag says the provider's word, so a reader who has seen the page recognises the row.
         const tags = [cheapest ? '<span class="xc-tag is-best">Cheapest</span>' : '', p.interruptible ? '<span class="xc-tag" title="The provider may stop this machine at any time">Preemptible</span>' : '', p.promotion ? `<span class="xc-tag is-promo" title="${esc(p.promotion)}">Offer</span>` : ''].join('');
@@ -156,8 +175,9 @@ function computePage({ prices = [], checked_at, now = Date.now() }) {
         return `<section class="xc-group" id="${kind}"><h2><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span>${esc(title)} <span class="xc-n">${list.length}</span></h2><p class="xc-note">${esc(note)}</p><ul class="xc-list">${list.map((p, i) => row(p, i === 0)).join('')}</ul></section>`;
     }).join('');
     return `<div class="ex-wrap xc">${kit.head({ title: 'Compute prices', sub: `What an hour of a computer or a GPU costs at each provider, checked ${ago(checked_at, now)}.` })}`
-        + `<nav class="xc-jump" aria-label="Kinds"><a href="#gpu">${glyph('chip')}GPUs</a><a href="#cpu">${glyph('server')}Computers</a><a href="#vps">${glyph('cloud')}Hourly VPS</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
+        + `<nav class="xc-jump" aria-label="Kinds"><a href="#gpu">${glyph('chip')}GPUs</a><a href="#cpu">${glyph('server')}Computers</a><a href="#vps">${glyph('cloud')}Hourly VPS</a><a href="#hourly">${glyph('clock')}Run it by the hour</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
         + (stale ? '<p class="xc-stale" role="status">Some of these prices are past their review date: check the provider before you rely on one.</p>' : '')
+        + hourlySection()
         + groups
         + `<p class="xc-foot">Base compute only: storage, network and plan fees may apply, and offers are per account. The same list is <a href="/api/compute/prices">GET /api/compute/prices</a> (JSON, open to anyone). <a href="/">Model prices</a></p></div>`;
 }

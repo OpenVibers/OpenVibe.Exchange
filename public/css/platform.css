@@ -565,6 +565,17 @@ html[data-ov-motion="off"] .xs-out { animation: none; }
 .xc-src:hover { color: var(--ovk-text); background: color-mix(in srgb, var(--ovk-text) 6%, transparent); }
 .xc-src svg { width: 17px; height: 17px; }
 .xc-foot { margin-top: 18px; color: var(--ovk-muted); font-size: .9rem; }
+/* Run it by the hour: three product cards, then the one SDK call. */
+.xc-hourly { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; margin: 0 0 10px; padding: 0; list-style: none; }
+.ov-base .xc-hourly li + li { margin: 0; }
+.xc-h { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 14px; border: 1px solid var(--ovk-line); border-radius: 14px; background: var(--ovk-panel, transparent); }
+.xc-h .xc-ic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: color-mix(in srgb, var(--ovk-accent) 14%, transparent); color: var(--ovk-accent); }
+.xc-h .xc-ic svg { width: 18px; height: 18px; }
+.xc-h .xc-t small { white-space: normal; }
+.xc-h-go { grid-column: 1 / -1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border-radius: 10px; border: 1px solid var(--ovk-line); color: var(--ovk-text); font-weight: 650; text-decoration: none; }
+.xc-h-go:hover { border-color: color-mix(in srgb, var(--ovk-accent) 50%, var(--ovk-line)); }
+.xc-h-go svg { width: 14px; height: 14px; }
+.xc-code { margin: 0 0 8px; padding: 12px 14px; overflow-x: auto; border-radius: 12px; background: color-mix(in srgb, var(--ovk-text) 6%, transparent); font-size: .85rem; }
 @media (max-width: 420px) { .xc-row { grid-template-columns: auto minmax(0, 1fr) auto; } .xc-src { display: none; } .xc-p > small { display: none; } }
 /* The older `.xpr-list span` (muted) must not reach the title or the mark. */
 .xpr-list .xpr-t { color: var(--ovk-text); }
