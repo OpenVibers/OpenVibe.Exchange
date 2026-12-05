@@ -81,7 +81,7 @@ function createPageRoutes(ctx) {
 
     r.get('/compute', (req, res) => {
         const { prices, checked_at } = require('../compute-prices');
-        return page(req, res, { title: 'Compute prices', description: 'What an hour of a computer or a GPU costs at Baseten, Daytona, E2B, Fly.io and RunPod: base compute, checked weekly.', body: raw(platform.computePage({ prices, checked_at })) });
+        return page(req, res, { title: 'Compute prices', description: 'What an hour of a computer, a GPU or a small VPS costs at Baseten, Daytona, E2B, Fly.io, RunPod and TierHive: base compute, checked weekly.', body: raw(platform.computePage({ prices, checked_at })) });
     });
 
     // ── Exchange v1, retired ──────────────────────────────────

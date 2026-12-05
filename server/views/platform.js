@@ -126,20 +126,22 @@ function questions() {
 // phone; "this compute list should be on openvibe.compare … or at least interconnected"). Cards by kind, the cheapest
 // marked, the provider's own price page one tap away; the same list is GET /api/compute/prices, and OpenVibe.Compare
 // compares it.
-const PROVIDER = { baseten: 'Baseten', daytona: 'Daytona', e2b: 'E2B', fly: 'Fly.io', runpod: 'RunPod', modal: 'Modal', vast: 'Vast.ai', lambda: 'Lambda' };
-const REGION = { 'us-pdx-1': 'US West', 'eu-lon-1': 'London', us: 'US', eu: 'EU', iad: 'Virginia', ewr: 'New Jersey', 'provider-default': "The provider's region" };
-const gb = (mb) => `${Math.round((Number(mb) || 0) / 1024)} GB`;
-const perHour = (n) => `$${Number(n).toFixed(n < 0.1 ? 3 : 2)}`;
+const PROVIDER = { baseten: 'Baseten', daytona: 'Daytona', e2b: 'E2B', fly: 'Fly.io', runpod: 'RunPod', modal: 'Modal', vast: 'Vast.ai', lambda: 'Lambda', tierhive: 'TierHive' };
+const REGION = { 'us-pdx-1': 'US West', 'eu-lon-1': 'London', us: 'US', eu: 'EU', iad: 'Virginia', ewr: 'New Jersey', 'provider-default': "The provider's region", global: '20 locations' };
+const gb = (mb) => (Number(mb) < 1024 ? `${Number(mb) || 0} MB` : `${Math.round((Number(mb) || 0) / 1024)} GB`);
+// Hourly VPS cost fractions of a cent: enough digits that $0.000136 never reads $0.000.
+const perHour = (n) => `$${Number(n).toFixed(n < 0.001 ? 6 : n < 0.01 ? 4 : n < 0.1 ? 3 : 2)}`;
 function ago(iso, now) {
     const days = Math.floor((now - Date.parse(iso)) / 86400000);
     return !Number.isFinite(days) ? 'recently' : days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 }
 function computePage({ prices = [], checked_at, now = Date.now() }) {
-    const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: two cores and a few GB of memory.']];
+    const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: two cores and a few GB of memory.'],
+        ['vps', 'Hourly VPS', 'cloud', 'A whole small server by the hour: agents, bots and builds. Shared CPU, NVMe, IPv4 through mapped ports.']];
     const stale = prices.some((p) => p.expires_at && now > p.expires_at);
     const row = (p, cheapest) => {
         const name = PROVIDER[p.provider] || p.provider;
-        const what = p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
+        const what = p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : p.kind === 'vps' ? `${gb(p.ram_mb)} memory · ${p.disk_gb} GB NVMe${p.network === 'nat-ipv4' ? ' · NAT IPv4' : ''}` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
         const where = REGION[p.region] || p.region || '';
         // Daytona's own price page calls the cheap tier "Preemptible": the machine may be stopped at any time.
         // The tag says the provider's word, so a reader who has seen the page recognises the row.
@@ -154,7 +156,7 @@ function computePage({ prices = [], checked_at, now = Date.now() }) {
         return `<section class="xc-group" id="${kind}"><h2><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span>${esc(title)} <span class="xc-n">${list.length}</span></h2><p class="xc-note">${esc(note)}</p><ul class="xc-list">${list.map((p, i) => row(p, i === 0)).join('')}</ul></section>`;
     }).join('');
     return `<div class="ex-wrap xc">${kit.head({ title: 'Compute prices', sub: `What an hour of a computer or a GPU costs at each provider, checked ${ago(checked_at, now)}.` })}`
-        + `<nav class="xc-jump" aria-label="Kinds"><a href="#gpu">${glyph('chip')}GPUs</a><a href="#cpu">${glyph('server')}Computers</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
+        + `<nav class="xc-jump" aria-label="Kinds"><a href="#gpu">${glyph('chip')}GPUs</a><a href="#cpu">${glyph('server')}Computers</a><a href="#vps">${glyph('cloud')}Hourly VPS</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
         + (stale ? '<p class="xc-stale" role="status">Some of these prices are past their review date: check the provider before you rely on one.</p>' : '')
         + groups
         + `<p class="xc-foot">Base compute only: storage, network and plan fees may apply, and offers are per account. The same list is <a href="/api/compute/prices">GET /api/compute/prices</a> (JSON, open to anyone). <a href="/">Model prices</a></p></div>`;
