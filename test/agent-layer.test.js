@@ -55,7 +55,10 @@ const { createFakeAi } = require('./helpers/ai');
             assert.strictEqual(r.status, 200);
             assert.ok(r.text.includes('# DeepSeek Chat'));
             assert.ok(r.text.includes('no training'));
-            assert.strictEqual((await t.get('/chat.md')).status, 404);
+            // /chat moved to OpenVibe.Chat for good. Its .md has nothing of a chat either way: 404, or on to Vibe's own page there
+            // (openvibe-shared 4.370.1: a page that moved to a sister site moves its Markdown version too).
+            const chat = await t.get('/chat.md');
+            assert.ok(chat.status === 404 || (chat.status === 301 && chat.headers.get('location') === 'https://openvibe.chat/vibe.md'), `${chat.status} ${chat.headers.get('location')}`);
             assert.strictEqual((await t.get('/no-such-page.md')).status, 404);
             // Every page llms.txt names has a twin (11-28: /code.md, /compute.md, /decisions.md and /search/accuracy.md
             // answered 404 to agents following llms.txt): a full one, or what the page list says of it.
