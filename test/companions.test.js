@@ -254,6 +254,8 @@ const FORM = {
             assert.ok(page.text.includes('Good day'));
             assert.ok(page.text.includes('An answer from'), 'the answer');
             assert.ok(page.text.includes('ex-receipt') && page.text.includes('Why this offer'), 'the folded receipt');
+            // The receipt names the offer that answered, as AI named it through Actor (plan AD.43 B).
+            assert.ok(page.text.includes('<dt>Offer</dt><dd>groq</dd>'), 'the receipt names the offer');
             assert.ok(page.text.includes('What the model saw'), 'the panel');
             assert.ok(page.text.includes('Temperature') && page.text.includes('persona'), 'the settings');
             chatId = chatUrl.split('/').pop();

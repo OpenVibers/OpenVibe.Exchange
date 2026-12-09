@@ -30,7 +30,7 @@ function createFakeActor({ answers = null, fail = null, pending = false } = {}) 
             }
             return {
                 pending: false, taskId,
-                answer: textOf(args, n), agent: 'openvibe-runtime', model: 'stand-in-model',
+                answer: textOf(args, n), agent: 'openvibe-runtime', model: 'stand-in-model', offer: 'groq',
                 costUsd: 0.00012, explanation: [{ selected: 'openvibe-runtime', reasons: ['the cheapest healthy offer for your ceiling'] }],
                 latencyMs: 1500,
             };
@@ -41,7 +41,7 @@ function createFakeActor({ answers = null, fail = null, pending = false } = {}) 
             if (!t) throw new TurnError(404, 'actor.task.not_found', 'No such task.', String(taskId));
             if (t.state === 'running' && !behavior.holdReads) {
                 t.state = 'succeeded';
-                return { id: taskId, state: 'succeeded', result: { answer: t.answer, agent: 'openvibe-runtime', model: t.model }, cost: { usd: t.costUsd, free_allowance_used: t.costUsd }, explanation: [{ selected: 'openvibe-runtime', reasons: ['the cheapest healthy offer for your ceiling'] }] };
+                return { id: taskId, state: 'succeeded', result: { answer: t.answer, agent: 'openvibe-runtime', model: t.model, offer: 'cerebras' }, cost: { usd: t.costUsd, free_allowance_used: t.costUsd }, explanation: [{ selected: 'openvibe-runtime', reasons: ['the cheapest healthy offer for your ceiling'] }] };
             }
             return { id: taskId, state: t.state, result: t.result || null, cost: t.cost || null, error: t.error || null, explanation: [] };
         },
