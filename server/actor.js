@@ -91,6 +91,8 @@ function createActor({ config, fetchImpl = globalThis.fetch, log = console, now 
                         pending: false, taskId,
                         answer: typeof result.answer === 'string' && result.answer.trim() ? result.answer : '(no text)',
                         agent: result.agent || null, model: result.model || null,
+                        // The offer that answered, as AI names it (Actor passes it on): the chat receipt shows it.
+                        offer: typeof result.offer === 'string' && result.offer ? result.offer.slice(0, 120) : null,
                         costUsd: t.cost && t.cost.usd != null ? Number(t.cost.usd) : null,
                         explanation: Array.isArray(t.explanation) ? t.explanation : [],
                         latencyMs: now() - started,

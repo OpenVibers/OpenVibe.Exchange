@@ -763,6 +763,8 @@ function createCompanionRoutes(ctx) {
         const latency = meta.latency_ms;
         return '<details class="ex-receipt"><summary>Receipt</summary><dl>'
             + '<dt>Model</dt><dd>' + esc(meta.answered_model || answer.model || 'OpenVibe') + '</dd>'
+            // The offer that answered, as AI names it (plan AD.43 B: model, offer, why and cost under each answer).
+            + '<dt>Offer</dt><dd>' + (meta.offer ? esc(meta.offer) : 'not recorded') + '</dd>'
             + '<dt>Price</dt><dd>' + (cost == null ? '—' : Number(cost) === 0 ? 'free' : '$' + Number(cost).toFixed(6)) + '</dd>'
             + '<dt>Tokens</dt><dd>' + (meta.tokens_in != null || meta.tokens_out != null ? Number(meta.tokens_in || 0).toLocaleString('en-US') + ' in · ' + Number(meta.tokens_out || 0).toLocaleString('en-US') + ' out' : '—') + '</dd>'
             + '<dt>Latency</dt><dd>' + (latency == null ? '—' : Number(latency).toLocaleString('en-US') + ' ms') + '</dd>'
@@ -1091,6 +1093,7 @@ function createCompanionRoutes(ctx) {
             ? out.explanation[0].reasons : ['Answered by OpenVibe.Actor on your allowance.'];
         return {
             actor_task: out.taskId, provider: 'actor', answered_model: out.model || model || 'OpenVibe',
+            offer: out.offer || null,
             cost_usd: out.costUsd, latency_ms: out.latencyMs, why: reasons,
             sealed: sealed === true,
             saw: { ...saw, sealed: sealed === true, model: out.model || model },
@@ -1137,6 +1140,7 @@ function createCompanionRoutes(ctx) {
                     content = answer;
                     meta.actor_task = taskId;
                     meta.answered_model = t.result.model || meta.answered_model || 'OpenVibe';
+                    if (typeof t.result.offer === 'string' && t.result.offer) meta.offer = t.result.offer.slice(0, 120);
                     meta.cost_usd = t.cost && t.cost.usd != null ? Number(t.cost.usd) : null;
                     const reasons = t.explanation && t.explanation.length && Array.isArray(t.explanation[0].reasons) ? t.explanation[0].reasons : null;
                     if (reasons) meta.why = reasons;
@@ -1599,7 +1603,7 @@ function createCompanionRoutes(ctx) {
             }
             const reasons = out.explanation && out.explanation.length && Array.isArray(out.explanation[0].reasons) ? out.explanation[0].reasons : ['Answered by OpenVibe.Actor on your allowance.'];
             const meta = {
-                actor_task: out.taskId, provider: 'actor', answered_model: out.model || model, cost_usd: out.costUsd,
+                actor_task: out.taskId, provider: 'actor', answered_model: out.model || model, offer: out.offer || null, cost_usd: out.costUsd,
                 latency_ms: out.latencyMs, why: reasons,
                 voice: card.voice || null,
                 // The notes this character answered with: its own, never another's.
