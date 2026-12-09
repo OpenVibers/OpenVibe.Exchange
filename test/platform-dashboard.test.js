@@ -53,6 +53,14 @@ const { createFakeAi } = require('./helpers/ai');
             assert.equal(calls.at(-1).options.body.expires_at, '2027-01-01T00:00Z');
             assert.ok(response.text.includes('Copy your key now'));
         });
+        await check('a $0 cap is a key for free models only: the form allows it and forwards 0 (12-08 walk)', async () => {
+            const page = await t.get('/dashboard/keys', { as: user });
+            assert.match(page.text, /name="monthly_cap_usd" type="number" min="0"/);
+            assert.ok(page.text.includes('$0 is a key for free models only'));
+            const response = await t.get('/dashboard/keys', { as: user, form: { name: 'Free only', monthly_cap_usd: '0', allowed_models: '' } });
+            assert.equal(response.status, 200);
+            assert.strictEqual(calls.at(-1).options.body.monthly_cap_usd, 0);
+        });
         await check('foreign site cannot create keys', async () => {
             const n = calls.length;
             assert.equal(
