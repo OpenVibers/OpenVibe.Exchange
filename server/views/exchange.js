@@ -357,7 +357,9 @@ const f = metrics.format;
 function measuredPanel(row) {
     const title = 'Measured';
     const note = 'From OpenVibe.Report: real calls in the last 30 days, with no prompt and no person in them.';
-    if (!row) return panel({ title, note, id: 'measured', body: kit.notice({ kind: 'info', text: NOT_MEASURED }) });
+    // Below the floor the panel says what the numbers above are, so "Not measured yet" never reads as a contradiction
+    // of the first answer and uptime at the top (12-09, UI note #277).
+    if (!row) return panel({ title, note, id: 'measured', body: kit.notice({ kind: 'info', text: `${NOT_MEASURED} The first answer and uptime at the top are each offer's own readings for the window you picked, from any number of calls: early numbers that settle as calls come in.` }) });
     const ttft = row.ttft_ms || {};
     const latency = row.latency_ms || {};
     const tps = row.tps || {};
@@ -405,8 +407,8 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
         best ? [money(best.price.in), 'cheapest in, per M'] : null,
         best ? [money(best.price.out), 'cheapest out, per M'] : null,
         model.context ? [count(model.context), 'context, tokens'] : null,
-        best ? [ms(best.speed.p50_ms), 'typical first answer'] : null,
-        best ? [pct(best.uptime), `uptime, ${windowShort(window).toLowerCase()}`] : null,
+        best ? [ms(best.speed.p50_ms), `first answer, ${windowShort(window).toLowerCase()} so far`] : null,
+        best ? [pct(best.uptime), `uptime, ${windowShort(window).toLowerCase()} so far`] : null,
     ].filter(Boolean);
 
     const columns = [
