@@ -264,8 +264,8 @@ ${kit.chips({ name: 'models', label: 'Compare up to three models', options: mode
             action, name: 'text', placeholder: 'Ask anything…', top: settings, maxlength: config.chat.maxChars,
             hidden: { chat: chat ? chat.id : '' },
             note: models.freePaused
-                ? `Free messages are paused right now: the free model\u2019s provider is out of credit. Your own key or Balance still works. Each message may run up to ${config.chat.models} models.`
-                : `Your free daily allowance. Models marked Free to try run on it; other models need your own balance or key. Each message may run up to ${config.chat.models} models.`,
+                ? `Free messages are paused right now: the free model\u2019s provider is out of credit. Your own key or your Vibes still work. Each message may run up to ${config.chat.models} models.`
+                : `Your free daily allowance. Models marked Free to try run on it; other models are paid from your Vibes, or use your own key. Each message may run up to ${config.chat.models} models.`,
             starters: chat ? [] : ['Explain the difference between a mutex and a semaphore', 'Write a Python function that reads a CSV and sums a column', 'Which of you is cheaper for this?'],
         });
     }
@@ -890,7 +890,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         return page(req, res, {
             index: true, cache: signedIn(req) ? null : PUBLIC_CACHE, agentLayer: true,
             title: 'Your own endpoint',
-            description: 'A private GPU for one model or your own weights: only you reach it, it scales to zero when idle, and your Balance pays for the seconds it runs.',
+            description: 'A private GPU for one model or your own weights: only you reach it, it scales to zero when idle, and your Vibes pay for the seconds it runs.',
             body: raw(views.ownPage({ status, endpoints, quote, viewer: req.viewer, error: problem, signedIn: signedIn(req) })),
         });
     }

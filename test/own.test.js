@@ -55,7 +55,8 @@ const { createFakeAi } = require('./helpers/ai');
             assert.ok(r.text.includes('bring your own weights'));
             assert.ok(r.text.includes('never listed as an offer'), 'says the endpoint is private');
             assert.ok(r.text.includes('scales to zero') || r.text.includes('idle'), 'says it scales to zero');
-            assert.ok(r.text.includes('Your Balance pays'));
+            assert.ok(r.text.includes('Your Vibes pay'), 'D13: Vibes are the Balance');
+            { const plain = r.text.replace(/<[^>]+>/g, ' '); const at = plain.search(/\bBalance\b/); assert.ok(at < 0, 'the page never says Balance: …' + plain.slice(Math.max(0, at - 120), at + 60)); }
         });
 
         await check('create posts to AI with the person\'s own token and the chosen model', async () => {

@@ -171,7 +171,7 @@ function usagePage(rows = [], keys = [], aiUsage = null) {
 }
 
 function creditsPage() {
-    return shell('credits', '<section class="xd-card"><h2>Credits</h2><p class="xd-note">Credits pay for managed models. Your balance, top-ups and auto top-up live in your OpenVibe wallet, the same one on every OpenVibe site.</p>'
+    return shell('credits', '<section class="xd-card"><h2>Vibes</h2><p class="xd-note">Your Vibes pay for managed models (1.00 Vibes is $1). How many you have and getting more live in your OpenVibe wallet, the same one on every OpenVibe site.</p>'
         + `<p class="xd-actions">${kit.button({ href: 'https://openvibe.network/my#wallet', label: 'Open your wallet' })}</p>`
         + '<p class="xd-note">With your own provider key, calls cost the provider\'s price and nothing more: 0% fee, no cap.</p></section>');
 }

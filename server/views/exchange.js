@@ -155,7 +155,7 @@ const statusCell = (o) => {
     const since = o.status_since ? `<br><small class="ex-muted">since ${esc(String(o.status_since).slice(0, 16).replace('T', ' '))} UTC</small>` : '';
     return `${kit.badge(s === 'down' ? 'Down' : 'Degraded', s === 'down' ? 'bad' : 'warn')}${why}${since}`;
 };
-const FREE_PAUSED = 'Free messages are paused right now: the free model\u2019s provider is out of credit. Your own key or Balance still works.';
+const FREE_PAUSED = 'Free messages are paused right now: the free model\u2019s provider is out of credit. Your own key or your Vibes still work.';
 
 function badgesOf(m, best) {
     const out = [
@@ -1137,7 +1137,7 @@ function ownPage({ status = null, endpoints = [], quote = null, viewer = null, e
         const stop = ['requested', 'starting', 'running', 'stopping'].includes(e.status)
             ? `<form method="post" action="/own/${encodeURIComponent(e.id)}/stop" class="ovk-form">${kit.button({ label: 'Stop', type: 'submit', kind: 'quiet' })}</form>` : '';
         return `<article class="ex-seller"><div><b>${esc(e.display_name)}</b>
-<p>${esc(statusWords(e))} · ${esc(perHour)} · ${Number(e.idle_minutes)} idle minutes</p>${url}${charged ? `<p class="ex-small ex-muted">Paid from your Balance: ${esc(charged)}</p>` : ''}</div>${stop}</article>`;
+<p>${esc(statusWords(e))} · ${esc(perHour)} · ${Number(e.idle_minutes)} idle minutes</p>${url}${charged ? `<p class="ex-small ex-muted">Paid from your Vibes: ${esc(charged)}</p>` : ''}</div>${stop}</article>`;
     };
     const list = endpoints.length
         ? endpoints.map(row).join('')
@@ -1145,15 +1145,15 @@ function ownPage({ status = null, endpoints = [], quote = null, viewer = null, e
     return `<div class="ex-wrap ex-page">
 ${kit.head({ title: 'Your own endpoint', sub: 'A private GPU for one model, or your own weights. It scales to zero when you stop using it.' })}
 ${error ? kit.notice({ kind: 'warn', text: esc(error) }) : ''}
-${panel({ title: 'Compare before renting', id: 'quote', body: `<p class="ex-prose">A quote does not start a GPU or charge your Balance. Prices and availability can change before launch.</p>
+${panel({ title: 'Compare before renting', id: 'quote', body: `<p class="ex-prose">A quote does not start a GPU or charge your Vibes. Prices and availability can change before launch.</p>
 <form method="get" action="/own/quote" class="ovk-form"><label for="quote-model">Model</label><select id="quote-model" name="model">${modelOptions}</select>
 <label for="quote-strategy">Placement</label><select id="quote-strategy" name="strategy"><option value="cheapest">Cheapest</option><option value="fastest">Fastest</option><option value="automatic">Automatic across marketplaces</option><option value="private">Most private</option><option value="own">On my machine</option></select>${kit.button({ label: 'Get a quote', type: 'submit' })}</form>
 ${quote ? `<div role="status"><p>${quote.selected ? `${esc(quote.selected.marketplace)} · ${esc(quote.selected.gpu_name)} · ${esc(quote.selected.region)} · $${esc(quote.selected.price_per_hour)} per hour` : 'No eligible marketplace GPU.'}</p><p>${esc((quote.reasons || []).join(' · '))}</p><p>Base GPU price; storage and network charges may add to it. Quote only. Nothing was rented.</p></div>` : ''}
 <p class="ex-small">Most private and On my machine require your Link machine or OpenVibe capacity; a private endpoint on a third-party GPU does not meet those placement rules. <a href="https://openvibe.link">Connect your machine</a>.</p>` })}
 
-${off ? `<div class="ex-card"><div class="ex-sec-body">${kit.notice({ kind: 'warn', text: esc(why) })}<p class="ex-prose">It turns on when the owner adds a GPU provider key and a monthly cap in the admin panel, and turns Balance billing on. Nothing is rented before then.</p></div></div>` : ''}
+${off ? `<div class="ex-card"><div class="ex-sec-body">${kit.notice({ kind: 'warn', text: esc(why) })}<p class="ex-prose">It turns on when the owner adds a GPU provider key and a monthly cap in the admin panel, and turns pay-as-you-go on. Nothing is rented before then.</p></div></div>` : ''}
 ${!off && !signedIn ? `${kit.notice({ kind: 'info', text: 'Sign in to start a private endpoint.' })}<p>${kit.button({ href: '/auth/login?next=%2Fown', label: 'Sign in' })}</p>` : ''}
-${!off ? `${panel({ title: 'Pick a model', id: 'model', body: models.length ? `<p class="ex-prose">The GPU is yours alone: only your own sign-in can call it, and it is never listed as an offer. The price is the cheapest GPU that fits, per hour; you pay your Balance for the seconds it runs.</p>
+${!off ? `${panel({ title: 'Pick a model', id: 'model', body: models.length ? `<p class="ex-prose">The GPU is yours alone: only your own sign-in can call it, and it is never listed as an offer. The price is the cheapest GPU that fits, per hour; your Vibes pay for the seconds it runs.</p>
 <form method="post" action="/own" class="ovk-form">
 <label class="ex-label" for="own-model">Model</label>
 <select id="own-model" name="model">${modelOptions}</select>
@@ -1180,7 +1180,7 @@ ${signedIn ? kit.button({ label: 'Start with my weights', type: 'submit' }) : ''
 ${panel({ title: 'How it works', id: 'how', body: `<ul class="ex-list">
 <li><strong>Private.</strong> The GPU is never registered as an offer; only your own OpenVibe sign-in reaches it, through <code>${esc((status && status.public_base) || 'https://ai.openvibe.services/api/v1/own-endpoints')}/&lt;id&gt;/v1</code>.</li>
 <li><strong>Scale to zero.</strong> After your idle minutes it is given back, and the price stops with it.</li>
-<li><strong>Your Balance pays.</strong> Billing holds the worst case before the GPU is rented and charges only the seconds it ran. The owner's monthly GPU cap is checked first: at the cap, no new endpoint starts.</li>
+<li><strong>Your Vibes pay.</strong> Billing holds the worst case before the GPU is rented and charges only the seconds it ran. The owner's monthly GPU cap is checked first: at the cap, no new endpoint starts.</li>
 </ul>` })}
 ${panel({ title: 'Your endpoints', id: 'mine', body: signedIn ? list : kit.empty({ icon: 'lock', title: 'Sign in to see your endpoints', text: 'They belong to your account.' }) })}` : ''}
 </div>`;
@@ -1325,7 +1325,7 @@ function whyPage({ catalog = null, viewer = null, result = null, problem = null,
         ? `<form method="post" action="/why" class="ovk-form ex-why-form">
 <label class="ex-label" for="why-text">One question</label>
 <textarea id="why-text" name="text" rows="3" maxlength="2000" placeholder="Ask anything…">${esc(text)}</textarea>
-<p class="ex-small ex-muted">One run on your free allowance, or your Balance when it is spent. The router chooses the offer; the page shows its receipt.</p>
+<p class="ex-small ex-muted">One run on your free allowance, or your Vibes when it is spent. The router chooses the offer; the page shows its receipt.</p>
 ${kit.button({ label: 'Ask and see why', type: 'submit' })}</form>`
         : `<div class="ex-why-gate">${kit.empty({ icon: 'key', title: 'Sign in to ask one question', text: 'The demo is one real run on your own allowance. Signed out, the rule and the live offers are below.', action: { href: '/auth/login?next=%2Fwhy', label: 'Sign in with OpenVibe' } })}</div>`;
     return `<div class="ex-wrap ex-page">
