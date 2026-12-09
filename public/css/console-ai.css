@@ -119,3 +119,12 @@
 .exc-form fieldset legend{padding:0 0 4px;font-weight:650;font-size:.82rem;color:var(--ovk-text)}
 .exc-form fieldset .exc-check{grid-column:auto}
 .exc-form textarea{box-sizing:border-box;width:100%;min-height:72px;padding:10px 12px;border:1px solid var(--ovk-line);border-radius:10px;background:var(--ovk-input,transparent);color:var(--ovk-text);font:inherit}
+/* Runs (server/views/console-runs.js) */
+.exc-filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin:0 0 14px}
+.exc-filters label{display:grid;gap:4px;font-size:.85rem;color:var(--ovk-muted)}
+.exc-scroll{overflow-x:auto}
+.exc-runs{width:100%;border-collapse:collapse;font-size:.9rem}
+.exc-runs th,.exc-runs td{padding:8px 10px;border-bottom:1px solid var(--ovk-line);text-align:left;white-space:nowrap}
+.exc-run{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px}
+.exc-run dt{color:var(--ovk-muted)}
+.exc-run dd{margin:0}

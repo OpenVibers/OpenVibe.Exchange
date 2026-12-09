@@ -542,5 +542,5 @@ function setupSection(data = {}) {
 <table><caption>What each job runs on, this month's spend and its cap</caption><thead><tr><th>Job</th><th>Runs on</th><th>State</th><th>This month</th><th>Last 30 days</th><th>Monthly cap</th></tr></thead><tbody>${rows || '<tr><td colspan="6">OpenVibe.AI did not list its jobs.</td></tr>'}</tbody></table>`;
 }
 
-const SECTIONS = { providers: providersSection, models: modelsSection, pricebook: pricebookSection, supply: supplySection, sync: syncSection, orientation: orientationSection, setup: setupSection };
+const SECTIONS = { providers: providersSection, models: modelsSection, pricebook: pricebookSection, supply: supplySection, sync: syncSection, orientation: orientationSection, setup: setupSection, runs: require('./console-runs').runsSection };
 module.exports = { providersSection, modelsSection, pricebookSection, supplySection, gpuPolicySection, syncSection, orientationSection, setupSection, creditPlansPanel, SECTIONS, CSS: marks.CSS };
