@@ -319,7 +319,11 @@ function modelsPage({ catalog, query = {}, searchResults = null }) {
         chips.push(`<a class="ex-chip ${query[key] === value ? 'is-on' : ''}" href="/models?${esc(params.toString())}"${query[key] === value ? ' aria-current="true"' : ''}>${label}</a>`);
     }
     const searchMeta = searchResults && new Map(searchResults.map((r) => [r.model, r]));
-    const filters = modelSearch(query, true);
+    // The box suggests this catalog's own models (UI note #67, Codex 12-09: with none given it rotated the network's
+    // trending searches, "Alucard theme" among them), as the home's box does.
+    const shown = rows.length ? rows : all;   // what the page lists: a filtered page suggests only its matches
+    const suggest = [...new Set([...shown.map((m) => m.name), ...shown.map((m) => legacy.familyLabel(m))].filter(Boolean))].slice(0, 12);
+    const filters = modelSearch(query, true, suggest);
     // Filters that match nothing go last (still there, still saying 0), so the row starts with what narrows.
     const ordered = [...chips.filter((c) => !c.includes('is-empty')), ...chips.filter((c) => c.includes('is-empty'))];
     const sub = rows.length ? `${rows.length} to call now · live prices, measured speed` : 'None to call now match · the registry is below';

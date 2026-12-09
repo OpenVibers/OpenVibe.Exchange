@@ -268,6 +268,20 @@
         -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%); }
     .xm-find .ex-chips::-webkit-scrollbar { display: none; }
     .xm-find .ex-chip { flex: 0 0 auto; white-space: nowrap; }
+    /* The model search on a phone is one row, the box and its buttons side by side (UI note #67, Codex 12-09: 204 px
+       of composer, its Options button a 70 px square, before the first model). The composer is a grid; its box and the
+       placeholder line over it share the first column, the buttons take the second. */
+    .xm-find form.ovt-composer { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; row-gap: 0; padding: 6px 6px 6px 12px; }
+    .xm-find form.ovt-composer > :is(textarea, .ovt-ghost) { grid-column: 1; grid-row: 1; }
+    .xm-find form.ovt-composer > textarea { min-height: 44px; height: 44px; max-height: 96px; padding-top: 10px; padding-bottom: 10px; resize: none; }
+    .xm-find form.ovt-composer > .ovt-c-row { grid-column: 2; grid-row: 1; gap: 4px; margin: 0; padding: 0; border: 0; }
+    .xm-find form.ovt-composer > :is(.ovc-files, .ovt-c-note, .ovc-pop) { grid-column: 1 / -1; }
+    .xm-find form.ovt-composer > label.ovt-sr { position: absolute; }
+    .xm-find form.ovt-composer .ovt-c-tools { gap: 4px; }
+    .xm-find form.ovt-composer details.ovt-opts { padding: 0; border: 0; margin: 0; background: none; }
+    .xm-find form.ovt-composer :is(.ovt-opts-btn, .ovt-send) { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; }
+    .xm-find form.ovt-composer .ovt-send > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .xm-find form.ovt-composer > .ovt-c-note:empty { display: none; }
 }
 @media (pointer: coarse) { .xp .ex-chip, .xr .xr-tab { min-height: 44px; } }
 

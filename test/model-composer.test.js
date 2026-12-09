@@ -21,5 +21,12 @@ const platform = require('../server/views/platform');
     assert.match(list, /data-ovt-text>Gemini<\/textarea>/);
     assert.match(list, /<button[^>]+type="submit">Apply filters<\/button>/);
     assert.doesNotMatch(list, /data-ovt-text required/, 'filter-only search must be submittable');
+    // UI note #67 (Codex 12-09): /models suggests its own models, never the network's trending searches.
+    const items = /data-ov-trending-items="([^"]+)"/.exec(list);
+    assert.ok(items, '/models gives the box its own suggestions');
+    const names = JSON.parse(items[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+    assert.ok(Array.isArray(names) && names.length > 0 && names.length <= 12, 'up to twelve');
+    const known = new Set((catalog.models || []).map((m) => m.name));
+    assert.ok(names.some((n) => known.has(n)), 'model names from the catalog');
     process.stdout.write('model composer passed\n');
 })().catch((err) => { process.stderr.write(String(err.stack || err)); process.exitCode = 1; });
