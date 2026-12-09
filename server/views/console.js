@@ -42,7 +42,7 @@ function consolePage({ section = 'overview', data = {}, error = null }) {
     if (section === 'exchange' && data.credits && Array.isArray(data.credits.review)) actions = data.credits.review.map((c) => `<form class="ex-console-action" method="post" action="/console/exchange/credits/${encodeURIComponent(c.id)}/resolve"><button class="ovk-btn ovk-btn--quiet" type="submit">Mark ${esc(c.id)} resolved</button></form>`).join('');
     if (section === 'runs') {
         const rows = Array.isArray(data.rows) ? data.rows : [];
-        actions = rows.filter((run) => ['queued', 'running'].includes(run.status)).map((run) => `<form class="ex-console-action" method="post" action="/console/runs/${encodeURIComponent(run.id)}/cancel"><button class="ovk-btn ovk-btn--quiet" type="submit">Cancel ${esc(run.id)}</button></form>`).join('');
+        actions = rows.filter((run) => ['queued', 'running'].includes(run.status)).map((run) => `<form class="ex-console-action" method="post" action="/console/runs/${encodeURIComponent(run.id)}/cancel"><button class="ovk-btn ovk-btn--quiet" type="submit">Cancel ${esc(run.workflow_key || 'the run')} (${esc(String(run.created_at || '').slice(11, 16))} UTC)</button></form>`).join('');
         if (data.run && ['queued', 'running'].includes(data.run.status)) actions += `<form class="ex-console-action" method="post" action="/console/runs/${encodeURIComponent(data.run.id)}/cancel"><button class="ovk-btn ovk-btn--quiet" type="submit">Cancel run</button></form>`;
     }
     return `<div class="ex-wrap ex-page ex-console">
