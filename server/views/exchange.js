@@ -155,6 +155,16 @@ const statusCell = (o) => {
     const since = o.status_since ? `<br><small class="ex-muted">since ${esc(String(o.status_since).slice(0, 16).replace('T', ' '))} UTC</small>` : '';
     return `${kit.badge(s === 'down' ? 'Down' : 'Degraded', s === 'down' ? 'bad' : 'warn')}${why}${since}`;
 };
+/**
+ * Every offer down (UI note #213, Codex 12-08 on a model whose one offer said "off until the owner turns it on"): say the
+ * model is unavailable, in plain words, and give a way that works now: openvibe/auto, which the router sends to an
+ * offer that answers, and the comparison with other models.
+ */
+function unavailableNotice(model, offers) {
+    if (!Array.isArray(offers) || !offers.length || !offers.every((o) => String((o && o.status) || 'up') === 'down')) return '';
+    const name = esc(model.name || model.canonical || 'This model');
+    return kit.notice({ kind: 'warn', html: `<strong>${name} is unavailable right now:</strong> no offer serves it. Use <code>openvibe/auto</code> and the router answers with a model that works, or <a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug || model.canonical || '')}">compare it with another model</a>.` });
+}
 const FREE_PAUSED = 'Free messages are paused right now: the free model\u2019s provider is out of credit. Your own key or your Vibes still work.';
 
 function badgesOf(m, best) {
@@ -443,7 +453,8 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
             errors: o.error_rate == null ? '–' : pct(o.error_rate),
             privacy: `${p ? kit.badge(p.label, p.kind) : ''}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
             policy: policyText(o.data_policy),
-            try: `<a class="ex-mini" href="${chatModel(model)}">Try it</a>`,
+            // A down offer cannot answer: no Try it that would fail (UI note #213).
+            try: String(o.status || 'up') === 'down' ? '\u2013' : `<a class="ex-mini" href="${chatModel(model)}">Try it</a>`,
         };
     });
 
@@ -458,6 +469,7 @@ ${stats.length ? kit.stats(stats) : ''}
 ${model.description ? `<p class="ex-prose">${esc(model.description)}</p>` : ''}
 ${lifecycleLines(offers).map((l) => `<p class="ex-prose ex-muted">${l}</p>`).join('\n')}
 ${measuredPanel(measured)}
+${unavailableNotice(model, offers)}
 ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
 <p class="ex-more"><a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug)}">Compare ${esc(model.name)} with another model ${GO}</a></p>
 ${activityPanel(model.activity)}
