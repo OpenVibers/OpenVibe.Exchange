@@ -248,3 +248,5 @@
 .exc-cap.is-over{color:var(--ovk-danger, var(--ovk-text))}
 .exc-capform h4{margin:0;font-size:.95rem}
 .exc-capform input{max-width:12rem}
+/* A provider's link (#p-<key>, the redirect after Save cap) lands below the sticky bar, its name in view (UI note #466). */
+.exc-prov{scroll-margin-top:calc(var(--ovnav-h, 56px) + 16px)}
