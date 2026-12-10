@@ -215,6 +215,14 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         if (!endpoint) return res.sendStatus(404);
         try {
             const data = await ai.adminRequest(endpoint + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''));
+            if (section === 'providers') {
+                // Each provider's spend cap and what it spent (AI's owner-inference read). A read that fails leaves the
+                // cards without a cap line rather than the page.
+                try {
+                    const inf = await ai.adminRequest('/api/v1/admin/console/owner-inference');
+                    data.caps = Object.fromEntries((inf.providers || []).map((p) => [p.key, { spend_cap: p.spend_cap || null, spend: p.spend || null }]));
+                } catch { data.caps = null; }
+            }
             if (section === 'supply') {
                 // The GPU supply section also shows the owner's provider policy and what the provisioner
                 // is doing. A read that fails leaves the rest of the page usable.
@@ -237,6 +245,29 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         if (!origin) return false;
         try { return new URL(origin).origin === new URL(config.baseUrl).origin; } catch { return false; }
     };
+    // A provider's spend cap (12-10): monthly and daily dollars, empty for none. AI skips a provider over its cap.
+    r.post('/console/providers/:key/spend-cap', async (req, res) => {
+        if (!sameOrigin(req)) return res.sendStatus(403);
+        const key = String(req.params.key || '');
+        if (!/^[a-z0-9][a-z0-9._-]{0,80}$/.test(key)) return res.sendStatus(404);
+        const dollars = (v) => {
+            const t = String(v == null ? '' : v).trim().replace(/^\$/, '');
+            if (t === '') return { ok: true, value: null };
+            if (!/^\d{1,9}(\.\d{1,2})?$/.test(t)) return { ok: false };
+            return { ok: true, value: Number(t) };
+        };
+        const monthly = dollars(req.body && req.body.monthly_usd);
+        const daily = dollars(req.body && req.body.daily_usd);
+        if (!monthly.ok || !daily.ok) return page(req, res, 'providers', {}, 'A cap is dollars, like 10 or 10.50, or empty for no cap.', 422);
+        try {
+            await ai.adminRequest('/api/v1/admin/console/owner-inference/spend-caps', {
+                method: 'POST', subject: req.viewer.subject, body: { provider_key: key, monthly_usd: monthly.value, daily_usd: daily.value },
+            });
+            return res.redirect(303, `/console/providers#p-${encodeURIComponent(key)}`);
+        } catch (err) {
+            return page(req, res, 'providers', {}, err.message || 'OpenVibe.AI did not save the cap.', err.status && err.status < 500 ? err.status : 502);
+        }
+    });
     r.post('/console/orders/:capability', async (req, res) => {
         if (!sameOrigin(req)) return res.sendStatus(403);
         let choices;

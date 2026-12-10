@@ -49,7 +49,35 @@ const ROUTE_WORDS = Object.freeze({
 const routeWords = (route) => (route && Array.isArray(route.reasons) ? route.reasons.map((r) => ROUTE_WORDS[r] || r).join(' · ') : '');
 
 // ── Providers ──
-function providerCard(p, models) {
+// A provider's spend cap (OpenVibe.AI provider_spend_caps: over its daily or monthly dollars it is skipped and the next
+// provider answers). 12-10, the owner's hard $10 a month on Google: AI enforced caps, but no page could set one.
+const usd = (n) => (n == null || n === '' || !Number.isFinite(Number(n)) ? null : `$${Number(n).toFixed(2)}`);
+const capOf = (caps, key) => (caps && caps[key]) || null;
+function capLine(c) {
+    const cap = c && c.spend_cap;
+    if (!cap || (cap.monthly_usd == null && cap.daily_usd == null)) return '<p class="exc-cap is-none">No spend cap</p>';
+    const spend = (c && c.spend) || {};
+    const parts = [];
+    if (cap.monthly_usd != null) parts.push(`${usd(spend.month || 0)} of ${usd(cap.monthly_usd)} this month`);
+    if (cap.daily_usd != null) parts.push(`${usd(spend.today || 0)} of ${usd(cap.daily_usd)} today`);
+    const over = (cap.monthly_usd != null && Number(spend.month || 0) >= Number(cap.monthly_usd)) || (cap.daily_usd != null && Number(spend.today || 0) >= Number(cap.daily_usd));
+    return `<p class="exc-cap${over ? ' is-over' : ''}">${esc(parts.join(' · '))}${over ? ' · <b>Over its cap: skipped until it resets; the next provider answers</b>' : ''}</p>`;
+}
+function capForm(p, c) {
+    const cap = (c && c.spend_cap) || {};
+    const key = encodeURIComponent(p.key || '');
+    const val = (v) => (v == null ? '' : esc(Number(v).toFixed(2)));
+    return `<form class="exc-form exc-capform" method="post" action="/console/providers/${key}/spend-cap">
+  <h4>Spend cap</h4>
+  <p class="exc-note">When it is reached this provider is skipped and the next one answers. Empty means no cap.</p>
+  <label><span>Monthly cap ($)</span><input name="monthly_usd" inputmode="decimal" pattern="\\d{1,9}(\\.\\d{1,2})?" placeholder="No cap" value="${val(cap.monthly_usd)}"></label>
+  <label><span>Daily cap ($)</span><input name="daily_usd" inputmode="decimal" pattern="\\d{1,9}(\\.\\d{1,2})?" placeholder="No cap" value="${val(cap.daily_usd)}"></label>
+  <p class="exc-actions">${btn('Save cap', 'primary')}</p>
+</form>`;
+}
+
+function providerCard(p, models, caps = null) {
+    const capInfo = capOf(caps, p.key);
     const key = encodeURIComponent(p.key || '');
     const on = p.status !== 'disabled';
     const [accessLabel, accessNote] = access(p.provider_access || (p.metadata && p.metadata.provider_access));
@@ -94,8 +122,9 @@ function providerCard(p, models) {
   <div class="exc-prov-head">${mark(p.key || p.display_name)}<div class="exc-prov-name"><b>${esc(p.display_name || p.key)}</b><small>${esc(host(p.base_url))}${mine.length ? ` · ${mine.length} ${mine.length === 1 ? 'model' : 'models'}` : ''} · order ${esc(p.preference_order ?? p.priority ?? '–')}${Number(p.markup_percent) ? ` · +${esc(p.markup_percent)}%` : ''}</small></div>
     <form method="post" action="/console/providers/${key}/status" class="exc-quick"><input type="hidden" name="status" value="${on ? 'disabled' : 'active'}">${btn(on ? 'Turn off' : 'Turn on')}</form></div>
   <p class="exc-tags">${tags}</p>
+  ${capLine(capInfo)}
   ${accessNote ? `<p class="exc-note">${esc(accessNote)}</p>` : ''}
-  <details class="exc-fold"><summary>Settings and key</summary><div class="exc-fold-body">${settings}${keyState.source === 'not_required' ? '' : keyForm}${keyActions}${modelActions}
+  <details class="exc-fold"><summary>Settings, key and spend cap</summary><div class="exc-fold-body">${settings}${capForm(p, capInfo)}${keyState.source === 'not_required' ? '' : keyForm}${keyActions}${modelActions}
     <form method="post" action="/console/providers/${key}/reset" class="exc-inline"><p class="exc-note">Reset clears its failure count and opens it to traffic again.</p>${btn('Reset health')}</form></div></details>
 </li>`;
 }
@@ -184,7 +213,7 @@ function providersSection(data = {}) {
     return `<div class="exc">
 <header class="exc-head"><h2>Providers</h2><p>Who the Exchange routes to, in what order and at what markup. A key is stored sealed and never shown; "Not verified" providers serve people's own keys until a resale agreement is on file.</p>
 ${stats.length ? `<dl class="exc-stats">${stats.map(([n, l]) => `<div><dt>${esc(l)}</dt><dd>${esc(n)}</dd></div>`).join('')}</dl>` : ''}</header>
-<section class="exc-sec"><h3>On the Exchange <span class="exc-n">${providers.length}</span></h3>${providers.length ? `<ul class="exc-list">${ordered.map((p) => providerCard(p, models)).join('')}</ul>` : '<p class="exc-note">No provider yet. Add one below.</p>'}</section>
+<section class="exc-sec"><h3>On the Exchange <span class="exc-n">${providers.length}</span></h3>${providers.length ? `<ul class="exc-list">${ordered.map((p) => providerCard(p, models, data.caps || null)).join('')}</ul>` : '<p class="exc-note">No provider yet. Add one below.</p>'}</section>
 <section class="exc-sec" id="credit-plans">${creditPlansPanel(data)}</section>
 ${presets.length ? `<section class="exc-sec"><h3>Ready to add <span class="exc-n">${presets.length}</span></h3><p class="exc-note">Cheapest first, from each provider's own price page. Add one with its key and its models arrive with these prices.</p><ul class="exc-grid">${presets.map(presetCard).join('')}</ul></section>` : ''}
 <section class="exc-sec">${custom}</section>
