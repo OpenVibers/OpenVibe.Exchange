@@ -400,7 +400,7 @@ async function createApp(opts = {}) {
     // The owner's console before the pages: the pages end in their Not found, so a console mounted after them was never
     // reached (every /console page answered "Nothing lives at", 11-13; the admin guide links to /console/providers).
     // Only /console reaches it: its owner check is for every request the router sees.
-    const consoleRoutes = createConsoleRoutes(ctx);
+    const consoleRoutes = createConsoleRoutes({ ...ctx, fetchImpl });
     app.use((req, res, next) => (req.path === '/console' || req.path.startsWith('/console/') ? consoleRoutes(req, res, next) : next()));
     app.use(createPageRoutes(ctx));
 

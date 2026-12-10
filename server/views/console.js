@@ -11,10 +11,28 @@ const SECTIONS = [
     ['Exchange', '/console/exchange'], ['Abuse', '/console/abuse'], ['Audit', '/console/audit'], ['Glossary', '/console/glossary'], ['Model syncs', '/console/sync'], ['Provider order', '/console/orders'],
 ];
 
+// A key that may hold a credential is printed "[hidden]". Token *counts* share the word (AI's usage and run reads:
+// tokens_in, input_tokens, max_tokens …) and read "[hidden]" too (12-10, UI note #453), so these names, compared
+// without case, "_" or "-", pass when their value is a number (or an object of numbers only). A real token (token,
+// access_token, session_token, refresh_token …) is never on this list.
+const SECRET_KEY = /secret|token|cookie|api.?key|credential_value/i;
+const TOKEN_COUNTS = new Set([
+    'tokens', 'tokensin', 'tokensout', 'tokenscached', 'tokenstotal', 'tokensused', 'tokenspersecond',
+    'inputtokens', 'outputtokens', 'cachedtokens', 'totaltokens', 'maxtokens', 'maxoutputtokens', 'maxinputtokens',
+    'prompttokens', 'completiontokens', 'reasoningtokens', 'contexttokens', 'cachedreadtokens', 'cachereadtokens',
+    'cachewritetokens', 'cachecreationinputtokens', 'cachereadinputtokens', 'maxcompletiontokens',
+]);
+const isCount = (key) => TOKEN_COUNTS.has(String(key).toLowerCase().replace(/[_-]/g, ''));
+const countValue = (v) => (v == null || typeof v === 'number' || (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v)));
 function safe(value) {
     if (Array.isArray(value)) return value.map(safe);
     if (!value || typeof value !== 'object') return value;
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, /secret|token|cookie|api.?key|credential_value/i.test(key) ? '[hidden]' : safe(item)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+        if (!SECRET_KEY.test(key)) return [key, safe(item)];
+        if (isCount(key) && countValue(item)) return [key, item];
+        if (isCount(key) && item && typeof item === 'object' && !Array.isArray(item) && Object.values(item).every(countValue)) return [key, item];
+        return [key, '[hidden]'];
+    }));
 }
 
 function consolePage({ section = 'overview', data = {}, error = null }) {
@@ -53,4 +71,4 @@ ${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-co
 </div>`;
 }
 
-module.exports = { consolePage, SECTIONS };
+module.exports = { consolePage, SECTIONS, safe };

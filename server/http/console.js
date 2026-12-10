@@ -2,9 +2,10 @@
 
 const express = require('express');
 const { raw } = require('../render/html');
-const { send } = require('../render/layout');
+const { send, asset } = require('../render/layout');
 const { consolePage } = require('../views/console');
 const { defaultsPage } = require('../views/task-defaults');
+const { createConsoleNames } = require('../console-names');
 
 const READS = Object.freeze({
     supply: '/api/v1/admin/console/supply',
@@ -18,16 +19,19 @@ const READS = Object.freeze({
     sync: '/api/v1/admin/console/sync', orders: '/api/v1/admin/console/orders',
 });
 
-function createConsoleRoutes({ config, ai }) {
+/** fetchImpl reads Network (the Usage section's names); no config.networkUrl, no reads. */
+function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = console }) {
     const r = express.Router();
+    const names = createConsoleNames({ config, fetchImpl, log });
     r.use(express.urlencoded({ extended: false, limit: '32kb' }));
     const isOwner = (req) => Boolean(req.viewer && req.viewer.kind === 'user' && req.viewer.subject && req.viewer.role === 'owner');
     // Providers, Models and the Price book are designed sections (views/console-ai.js): their stylesheet and the
     // makers' marks come with them.
-    const DESIGNED_HEAD = raw(`<link rel="stylesheet" href="/css/console-ai.css"><style>${require('../views/console-ai').CSS}</style>`);
+    // Runs and Usage (views/console-runs.js, console-usage.js) are styled there too; the sheet is content-hashed.
+    const DESIGNED_HEAD = raw(`<link rel="stylesheet" href="${asset('css/console-ai.css')}"><style>${require('../views/console-ai').CSS}</style>`);
     const page = (req, res, section, data, error = null, status = 200) => send(res, status, {
         viewer: req.viewer, config, path: req.originalUrl, index: false, title: 'AI operator console',
-        head: ['providers', 'models', 'pricebook', 'supply', 'setup'].includes(section) ? DESIGNED_HEAD : undefined,
+        head: ['providers', 'models', 'pricebook', 'supply', 'setup', 'runs', 'usage'].includes(section) ? DESIGNED_HEAD : undefined,
         body: raw(consolePage({ section, data, error })),
     });
     // Signed out, a page of the console sends the person to sign in and back here (11-14, the owner: the admin guide's
@@ -216,6 +220,12 @@ function createConsoleRoutes({ config, ai }) {
                 // is doing. A read that fails leaves the rest of the page usable.
                 try { data.policy = await ai.adminRequest('/api/v1/admin/console/gpu-policy'); } catch { data.policy = null; }
                 try { data.gpus = await ai.adminRequest('/api/v1/admin/console/gpus'); } catch { data.gpus = null; }
+            }
+            if (section === 'usage' && data && typeof data === 'object' && !Array.isArray(data)) {
+                // People and projects by name from Network (server/console-names.js): at most 30 lookups, about 2 s
+                // each, kept 10 minutes. A lookup that fails leaves only that name out ("A person · usr_01KK…").
+                const keys = [data.filters && data.filters.requester, ...(Array.isArray(data.byRequester) ? data.byRequester.map((g) => g && g.key) : [])].filter(Boolean);
+                try { data.names = await names.resolve(keys, { token: req.viewer.token, subject: req.viewer.subject }); } catch { data.names = {}; }
             }
             return page(req, res, section, data);
         } catch (err) {
