@@ -28,6 +28,10 @@ app.use(createConsoleRoutes({
         };
         if (path === '/api/v1/admin/console/gpus') return { state: { enabled: true, reason: '', dry_run: true, cap_nano: '50000000000', spent_nano: '1000000000', committed_nano: '2000000000', by_class: { interactive: '1000000000' }, instances: [] } };
         if (path === '/api/v1/admin/console/provider-credit-plans' && options.body && options.body.label === 'fail') throw Object.assign(new Error('provider credit plans are not configured'), { status: 503 });
+        if (path === '/api/v1/admin/console/owner-inference') return {
+            providers: [{ key: 'openai', spend_cap: { provider_key: 'openai', monthly_usd: 10, daily_usd: null }, spend: { provider_key: 'openai', today: 0.2, month: 3.5 } }],
+        };
+        if (path === '/api/v1/admin/console/owner-inference/spend-caps') return { cap: options.body };
         if (path === '/api/v1/admin/console/providers') return {
             providers: [{ key: 'openai', status: 'active', api_key: fakeSecret }],
             credit_estimates: [
@@ -64,7 +68,7 @@ app.use(createConsoleRoutes({
         assert.ok(html.includes('$75.00 left this cycle') && html.includes('ends 2026-12-01'), 'the cycle remaining comes from the estimate');
         assert.ok(html.includes('action="/console/provider-credit-plans/7"') && html.includes('role="switch"'), 'a plan has its own on/off switch');
         assert.ok(html.includes('No credit for this cycle yet.'), 'a plan with no cycle yet says so');
-        assert.deepStrictEqual(calls, [READS.providers]);
+        assert.deepStrictEqual(calls, [READS.providers, '/api/v1/admin/console/owner-inference'], 'the providers and their spend caps');
         for (const path of consolePaths) {
             const page = await fetch(`${base}${path}`, { headers: { 'x-test-role': 'owner' } });
             assert.strictEqual(page.status, 200, `${path}: ${await page.text()}`);
@@ -275,6 +279,26 @@ app.use(createConsoleRoutes({
         assert.deepStrictEqual(writes.at(-1).body, { enabled: true, max_replicas: 2, monthly_cap_share_percent: 40,
             max_hourly_nano: '500000000', classes: ['batch', 'interactive'], regions: ['US', 'EU'],
             options: { organization: 'org', project: 'proj' } });
+
+        // A provider's spend cap (12-10, the owner's hard $10 a month on Google): the card says what it spent against the
+        // cap, the fold has the form, and saving posts dollars (empty for none) to AI's owner-inference spend-caps.
+        const withCap = await (await fetch(`${base}/console/providers`, { headers: { 'x-test-role': 'owner' } })).text();
+        assert.ok(withCap.includes('$3.50 of $10.00 this month'), 'the card shows the month against its cap');
+        assert.ok(withCap.includes('action="/console/providers/openai/spend-cap"') && withCap.includes('name="monthly_usd"') && withCap.includes('value="10.00"'), 'the cap form, filled in');
+        const capPost = (body, origin = 'https://openvibe.exchange') => fetch(`${base}/console/providers/openai/spend-cap`, {
+            method: 'POST', redirect: 'manual', body: new URLSearchParams(body),
+            headers: { 'x-test-role': 'owner', Origin: origin, 'content-type': 'application/x-www-form-urlencoded' },
+        });
+        const saved = await capPost({ monthly_usd: '10', daily_usd: '' });
+        assert.strictEqual(saved.status, 303);
+        assert.strictEqual(saved.headers.get('location'), '/console/providers#p-openai');
+        assert.deepStrictEqual(writes.at(-1), { path: '/api/v1/admin/console/owner-inference/spend-caps', method: 'POST', subject: 'usr_01JAB2C3D4E5F6G7H8J9K0MNPX', body: { provider_key: 'openai', monthly_usd: 10, daily_usd: null } });
+        const count = writes.length;
+        const bad = await capPost({ monthly_usd: 'ten', daily_usd: '' });
+        assert.strictEqual(bad.status, 422);
+        assert.ok((await bad.text()).includes('A cap is dollars'), 'the refusal says what to type');
+        assert.strictEqual((await capPost({ monthly_usd: '5' }, 'https://evil.example')).status, 403, 'a cross-site post is refused');
+        assert.strictEqual(writes.length, count, 'nothing was written for the refused posts');
 
     } finally { await new Promise((resolve) => server.close(resolve)); }
     process.stdout.write('console-merge: owner gate and secret redaction passed\n');

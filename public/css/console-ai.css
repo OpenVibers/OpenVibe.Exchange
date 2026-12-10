@@ -242,3 +242,9 @@
   .exc-usage-tok{color:var(--ovk-muted)}
   .exc-usage-unit{display:none}
 }
+/* A provider's spend cap (12-10): the line on its card, and the form in its fold. */
+.exc-cap{margin:0;font-size:.88rem;color:var(--ovk-muted);font-variant-numeric:tabular-nums}
+.exc-cap.is-none{color:var(--ovk-muted)}
+.exc-cap.is-over{color:var(--ovk-danger, var(--ovk-text))}
+.exc-capform h4{margin:0;font-size:.95rem}
+.exc-capform input{max-width:12rem}
