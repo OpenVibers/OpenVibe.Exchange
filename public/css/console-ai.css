@@ -42,6 +42,8 @@
 .exc-fold-body{display:grid;gap:14px;padding-top:8px}
 .exc-raw{margin-top:18px}
 .exc-raw pre{max-height:420px;overflow:auto;font-size:.78rem}
+.exc-raw pre code{font-size:inherit}
+.exc-raw>summary{min-height:44px}
 
 .exc-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px 12px;align-items:end;margin:0}
 .exc-form label{display:grid;gap:5px;min-width:0;font-size:.82rem;color:var(--ovk-muted)}
@@ -128,3 +130,115 @@
 .exc-run{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px}
 .exc-run dt{color:var(--ovk-muted)}
 .exc-run dd{margin:0}
+
+/* Usage (server/views/console-usage.js, 12-10): the range and totals, a bar a day, who used it, by workflow and by
+   model. Phone first: one column, 44 px targets; from 820 px the rows line up in columns. */
+.exc-usage-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr))}
+.exc-usage-stats div{min-width:0}
+.exc-usage-form{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;align-items:end;margin:0}
+.exc-usage-form label{display:grid;gap:5px;min-width:0;margin:0;font-size:.85rem;color:var(--ovk-muted)}
+.exc-usage-form label>span{font-weight:650;color:var(--ovk-text)}
+.exc-usage-form input{box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin:0;padding:0 12px;border:1px solid var(--ovk-line);border-radius:10px;background:var(--ovk-input,transparent);color:var(--ovk-text);font:inherit;font-size:1rem}
+.exc-usage-form input:focus-visible{outline:2px solid var(--ovk-accent);outline-offset:0;border-color:var(--ovk-accent)}
+.exc-usage-form .exc-usage-field,.exc-usage-form .ovk-btn{grid-column:1/-1}
+.exc-usage-picked{display:grid;gap:5px;min-width:0;font-size:.85rem}
+.exc-usage-picked>span{font-weight:650}
+.exc-usage-picked p{display:flex;align-items:center;gap:10px;box-sizing:border-box;min-height:44px;max-inline-size:none;margin:0;padding:0 0 0 4px;border:1px solid color-mix(in srgb,var(--ovk-accent) 45%,var(--ovk-line));border-radius:10px;background:color-mix(in srgb,var(--ovk-accent) 8%,transparent);font-size:1rem}
+.exc-usage-picked .exc-usage-ico{width:34px;height:34px;border-radius:8px}
+.exc-usage-picked b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exc-usage-picked a{display:grid;place-items:center;flex:none;width:44px;height:44px;margin:-1px -1px -1px 0;border-radius:0 10px 10px 0;background-image:none;color:var(--ovk-muted)}
+.exc-usage-picked a:hover{color:var(--ovk-text);background:color-mix(in srgb,var(--ovk-text) 7%,transparent)}
+.exc-usage-picked a svg,.exc-usage-picked .exc-usage-ico svg{display:block}
+.exc-usage-form .ovk-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
+.exc-usage-quick{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 0}
+.exc-usage-chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;box-sizing:border-box;padding:0 16px;border:1px solid var(--ovk-line);border-radius:999px;color:var(--ovk-muted);font-size:.9rem;font-weight:650;text-decoration:none;transition:border-color .18s,background-color .18s,color .18s,transform .1s}
+.exc-usage-chip:hover{color:var(--ovk-text);border-color:color-mix(in srgb,var(--ovk-accent) 45%,var(--ovk-line))}
+.exc-usage-chip:active{transform:scale(.97)}
+.exc-usage-chip.is-on{color:var(--ovk-text);border-color:color-mix(in srgb,var(--ovk-accent) 55%,transparent);background:color-mix(in srgb,var(--ovk-accent) 14%,transparent)}
+.exc-usage-chip svg{display:block;flex:none}
+.exc-usage-notes{display:grid;gap:8px}
+.exc-usage-note,.exc-usage-empty{display:flex;align-items:flex-start;gap:10px;margin:0;padding:12px 14px;border:1px solid color-mix(in srgb,var(--ovk-warn) 40%,var(--ovk-line));border-radius:12px;background:color-mix(in srgb,var(--ovk-warn) 8%,transparent);line-height:1.45;font-size:.92rem}
+.exc-usage-empty{border-color:var(--ovk-line);background:var(--ovk-panel-2,var(--ovk-panel));font-size:1rem}
+.exc-usage-note svg,.exc-usage-empty svg{flex:none;margin-top:1px;color:var(--ovk-muted)}
+.exc-sec>h3 svg{display:block;flex:none;color:var(--ovk-accent)}
+
+/* By day: the date, a bar scaled to the busiest day, the cost and requests. */
+.exc-usage-days{list-style:none;margin:0;padding:0;display:grid}
+/* The kit keeps prose to 68ch (li, dd, p); these rows and figures are not prose. */
+.exc-usage-days>li,.exc-usage-rows>li,.exc-usage-stats dd{max-inline-size:none}
+.exc-usage-day{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"date fig" "bar bar";align-items:center;gap:6px 12px;padding:8px 0;border-top:1px solid var(--ovk-line)}
+.exc-usage-day:first-child{border-top:0}
+.exc-usage-date{grid-area:date;color:var(--ovk-muted);font-size:.9rem;white-space:nowrap}
+.exc-usage-date b{color:var(--ovk-text);font-weight:700}
+.exc-usage-bar{grid-area:bar;display:block;height:10px;border-radius:999px;background:color-mix(in srgb,var(--ovk-line) 60%,transparent);overflow:hidden}
+.exc-usage-bar i{display:block;height:100%;width:var(--w,0);border-radius:inherit;background:color-mix(in srgb,var(--ovk-accent) 72%,transparent);transform-origin:left center;animation:exc-usage-grow .55s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0) * 25ms)}
+.exc-usage-day.is-top .exc-usage-bar i{background:var(--ovk-accent)}
+.exc-usage-dayfig{grid-area:fig;display:flex;align-items:baseline;justify-content:flex-end;gap:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.exc-usage-dayfig small{color:var(--ovk-muted);font-size:.85rem}
+.exc-usage-day.is-quiet .exc-usage-date{opacity:.75}
+@keyframes exc-usage-grow{from{transform:scaleX(0)}}
+
+/* Who used it: each row opens that requester's own usage. */
+.exc-usage-who{display:grid;min-width:0}
+.exc-usage-whohead{display:none}
+.exc-usage-rows{list-style:none;margin:0;padding:0;display:grid}
+.exc-usage-rows>li{min-width:0;border-top:1px solid var(--ovk-line)}
+.exc-usage-rows>li:first-child{border-top:0}
+.exc-usage-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-areas:"ico name cost" ". facts facts" ". share share";align-items:center;gap:4px 12px;min-height:44px;padding:12px 8px;margin:0 -8px;border-radius:12px;color:inherit;text-decoration:none;transition:background-color .18s,transform .1s}
+.exc-usage-row:hover{background:color-mix(in srgb,var(--ovk-text) 5%,transparent)}
+.exc-usage-row:active{transform:scale(.99)}
+.exc-usage-row:focus-visible{outline:2px solid var(--ovk-accent);outline-offset:-2px}
+.exc-usage-row[aria-current]{background:color-mix(in srgb,var(--ovk-accent) 10%,transparent)}
+.exc-usage-ico{grid-area:ico;align-self:center;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:color-mix(in srgb,var(--ovk-accent) 13%,transparent);color:var(--ovk-accent)}
+.exc-usage-ico svg{display:block}
+.exc-usage-name{grid-area:name;display:grid;gap:1px;min-width:0}
+.exc-usage-name b,.exc-usage-name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exc-usage-name small{color:var(--ovk-muted);font-size:.8rem}
+.exc-usage-facts{grid-area:facts;display:flex;flex-wrap:wrap;gap:0 12px;color:var(--ovk-muted);font-size:.85rem;font-variant-numeric:tabular-nums}
+.exc-usage-cost{grid-area:cost;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.exc-usage-share,.exc-usage-sharecell{grid-area:share;display:flex;align-items:center;gap:10px;min-width:0}
+.exc-usage-share .exc-meter,.exc-usage-sharecell .exc-meter{flex:1;min-width:48px;margin:0}
+.exc-usage-share small,.exc-usage-sharecell small{flex:none;min-width:3.2em;color:var(--ovk-muted);font-size:.8rem;text-align:right;font-variant-numeric:tabular-nums}
+
+/* By workflow, by model: the kit's table without a second card; rows stack on a phone. */
+.exc-usage-table{margin:0;border:0;background:none}
+.exc-usage-table .ovk-table th,.exc-usage-table .ovk-table td{vertical-align:middle}
+.exc-usage-table thead th:first-child,.exc-usage-table tbody th{padding-left:0}
+.exc-usage-table tbody th{color:var(--ovk-text)}
+.exc-usage-table .exc-usage-sharecell{display:table-cell;min-width:8rem}
+.exc-usage-table .exc-usage-sharecell>*{vertical-align:middle}
+.exc-usage-table .exc-usage-sharecell .exc-meter{display:inline-flex;width:calc(100% - 3.8em)}
+.exc-usage-key{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.86rem;overflow-wrap:anywhere}
+.exc-usage-model{display:flex;align-items:center;gap:10px;min-width:0}
+.exc-usage-model>span:last-child{display:grid;gap:1px;min-width:0}
+.exc-usage-model b{overflow-wrap:anywhere}
+.exc-usage-model small{color:var(--ovk-muted);font-size:.8rem;font-weight:500}
+
+/* On a phone a row is three short lines: the name and its cost, the counts, the share. */
+@media (max-width:599px){
+  .exc-usage-table.ovk-table--stack tbody tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:12px 0}
+  .exc-usage-table.ovk-table--stack tbody th.is-primary{flex:1 1 calc(100% - 7rem);min-width:0;padding:0;font-size:.95rem}
+  .exc-usage-table.ovk-table--stack td{display:inline-flex;align-items:baseline;gap:5px;order:2;padding:0;color:var(--ovk-text);font-size:.85rem;text-align:left}
+  .exc-usage-table.ovk-table--stack td::before{max-width:none;font-size:.8rem}
+  .exc-usage-table.ovk-table--stack td.exc-usage-cost{order:1;justify-content:flex-end;min-width:5.5rem;margin-left:auto;font-size:1rem}
+  .exc-usage-table.ovk-table--stack td.exc-usage-cost::before,.exc-usage-table.ovk-table--stack td.exc-usage-sharecell::before{content:none}
+  .exc-usage-table.ovk-table--stack td.exc-usage-sharecell{display:flex;order:3;flex-basis:100%;margin-top:2px}
+  .exc-usage-table .exc-usage-sharecell .exc-meter{width:auto}
+}
+@media (min-width:600px){
+  .exc-usage-table .ovk-table{display:table}
+}
+@media (min-width:820px){
+  .exc-usage-form{grid-template-columns:11rem 11rem minmax(14rem,1fr) auto}
+  .exc-usage-form .exc-usage-field,.exc-usage-form .ovk-btn{grid-column:auto}
+  .exc-usage-day{grid-template-columns:7.5rem minmax(0,1fr) 12rem;grid-template-areas:"date bar fig";gap:16px;padding:5px 0;border-top:0}
+  .exc-usage-whohead,.exc-usage-row{grid-template-columns:36px minmax(0,1fr) 6.5rem 10.5rem 6.5rem 10rem;grid-template-areas:none;gap:4px 16px}
+  .exc-usage-whohead{display:grid;padding:0 0 6px;color:var(--ovk-muted);font-size:.75rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;border-bottom:1px solid var(--ovk-line)}
+  .exc-usage-whohead span:nth-child(n+3):nth-child(-n+5){text-align:right}
+  .exc-usage-rows>li:first-child{border-top:0}
+  .exc-usage-row>*{grid-area:auto}
+  .exc-usage-facts{display:contents}
+  .exc-usage-req,.exc-usage-tok{text-align:right;color:var(--ovk-text);font-size:.92rem}
+  .exc-usage-tok{color:var(--ovk-muted)}
+  .exc-usage-unit{display:none}
+}
