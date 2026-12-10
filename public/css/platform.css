@@ -697,6 +697,8 @@ html[data-ov-motion="off"] .xs-out { animation: none; }
 .xh .xh-code-h code { margin: 0; max-width: none; }
 .xh .xh-copy { display: grid; place-items: center; width: 40px; height: 40px; min-height: 40px; padding: 0; border: 1px solid transparent; border-radius: 12px; background: none; color: var(--ovk-muted); cursor: pointer; transition: background var(--ov-dur-2, .2s), color var(--ov-dur-2, .2s), transform var(--ov-dur-1, .12s); }
 .xh .xh-copy[hidden] { display: none; }
+/* A finger's target (12-09, UI note #413, Codex's 360 px walk: Copy the call measured 40 x 41 px). */
+@media (pointer: coarse) { .xh .xh-copy { width: 44px; height: 44px; min-height: 44px; } }
 .xh .xh-copy svg { display: block; width: 20px; height: 20px; }
 .xh .xh-copy:hover { color: var(--ovk-text); background: var(--ovk-panel-2, rgba(148, 163, 184, .12)); }
 .xh .xh-copy:active { transform: scale(.92); }
