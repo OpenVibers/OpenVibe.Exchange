@@ -322,6 +322,16 @@ async function createApp(opts = {}) {
         return events.unavailable ? res.status(503).json({ error: 'model_events_unavailable' })
             : res.set('Cache-Control', 'public, max-age=30').json(events);
     });
+    // Exchange in the one feed (openvibe-shared/feed-source; Network reads every open site's list): new models, one card per
+    // provider and sync.
+    {
+        const { createFeedSource, FEED_PATH } = require('openvibe-shared/feed-source');
+        const { feedItems, ORIGIN } = require('./feed-items');
+        app.get(FEED_PATH, createFeedSource({ site: 'exchange', siteName: 'Exchange', origin: ORIGIN, list: async ({ limit }) => {
+            const events = await ai.modelEvents();
+            return events.unavailable ? [] : feedItems(events.events, { limit });
+        } }));
+    }
     app.get('/api/v1/models', async (req, res) => {
         const rows = await directoryRows();
         if (!rows) return res.status(503).json({ error: 'directory_unavailable' });
