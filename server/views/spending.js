@@ -2,7 +2,7 @@
 /**
  * Which OpenVibe services may spend your Vibes on AI (12-11, the owner: "you start it, your Vibes pay"; OpenVibe.AI #836,
  * /api/v1/me/spend). A service you say yes to may have AI charge your Vibes once your free allowance is spent, or when it
- * runs a paid model for you (a Codes task on Claude), never more than your cap a run. Off by default, yours to change.
+ * runs a paid model for you (a Codes task on Claude), never more than your cap on one task. Off by default, yours to change.
  */
 const { esc } = require('../render/html');
 
@@ -28,7 +28,7 @@ function spendingPage({ services = [], creditsOn = false, error = null, saved = 
 <div><strong>${esc(name)}</strong><span class="ex-credential-kind">${s ? 'May spend your Vibes' : 'Free allowance only'}</span></div>
 <p class="ex-prose">${esc(what)}</p>
 <form class="ovk-form ex-spend-form" method="post" action="/privacy/spending/${encodeURIComponent(id)}">
-<label>At most, a run<select name="task_cap_vibes">${options}</select></label>
+<label>At most, one task<select name="task_cap_vibes">${options}</select></label>
 <button class="ovk-btn ${s ? 'ovk-btn--quiet' : 'ovk-btn--primary'}" type="submit">${s ? 'Save' : 'Let it spend my Vibes'}</button>
 </form>
 ${s ? `<form method="post" action="/privacy/spending/${encodeURIComponent(id)}/off"><button class="ovk-btn ovk-btn--quiet" type="submit">Turn off</button></form>` : ''}
@@ -36,7 +36,7 @@ ${s ? `<form method="post" action="/privacy/spending/${encodeURIComponent(id)}/o
     }).join('');
     return `<div class="ex-wrap ex-page ex-credentials ex-spending">
 <header class="ex-credentials-head"><p class="ex-eyebrow">Your account</p><h1>Services that may spend your Vibes</h1>
-<p class="ex-prose">Every OpenVibe service has a free AI allowance for you. When it is spent, or when a service runs a paid model for you (a coding task on Claude, say), it stops, unless you let that service use your Vibes here. It never spends more than your cap on one run, every charge is on your wallet with the service and the model, and you can turn it off any time. 100 Vibes = $1 of credit.</p>
+<p class="ex-prose">Every OpenVibe service has a free AI allowance for you. When it is spent, or when a service runs a paid model for you (a coding task on Claude, say), it stops, unless you let that service use your Vibes here. It never spends more than your cap on one task (a coding task, say, however many calls it makes), every charge is on your wallet with the service and the model, and you can turn it off any time. 100 Vibes = $1 of credit.</p>
 ${creditsOn ? '' : '<p class="ex-prose ex-muted" role="note">Paying for AI with Vibes is not switched on yet. What you choose here is kept for when it is.</p>'}</header>
 ${error ? `<p class="ex-console-error" role="alert">${esc(error)}</p>` : ''}
 ${saved ? `<p class="ex-prose" role="status">${esc(saved)}</p>` : ''}
