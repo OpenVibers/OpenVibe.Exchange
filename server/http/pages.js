@@ -510,6 +510,39 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
 
     // A person's AI credentials live on Exchange. The user's signed Network token travels server-to-server to AI;
     // the page and its responses contain metadata only, never a saved API key or cookie value.
+    // Which services may spend your Vibes on AI (12-11, "you start it, your Vibes pay"; OpenVibe.AI /api/v1/me/spend).
+    const spendingView = require('../views/spending');
+    const spendingPage = async (req, res, { error = null, saved = null } = {}, status = 200) => {
+        let services = [];
+        let creditsOn = false;
+        try {
+            const out = await ai.meRequest(req.viewer.token, '/api/v1/me/spend');
+            services = Array.isArray(out.services) ? out.services : [];
+            creditsOn = out.credits_on === true;
+        } catch (err) { error = error || 'OpenVibe.AI could not read your choices.'; status = err.status === 401 ? 401 : 502; }
+        return page(req, res, { title: 'Services that may spend your Vibes', index: false, body: raw(spendingView.spendingPage({ services, creditsOn, error, saved })) }, status);
+    };
+    r.get('/privacy/spending', async (req, res) => {
+        if (!signedIn(req)) return res.redirect(303, `/auth/login?next=${encodeURIComponent('/privacy/spending')}`);
+        return spendingPage(req, res);
+    });
+    r.post('/privacy/spending/:service', async (req, res) => {
+        if (!signedIn(req)) return res.sendStatus(404);
+        if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
+        const cap = Number((req.body && req.body.task_cap_vibes) || 100);
+        try {
+            await ai.meRequest(req.viewer.token, `/api/v1/me/spend/${encodeURIComponent(req.params.service)}`, { method: 'PUT', body: { task_cap_vibes: cap } });
+            return res.redirect(303, `/privacy/spending#spend-${encodeURIComponent(req.params.service)}`);
+        } catch (err) { return spendingPage(req, res, { error: err && err.status === 422 ? (err.message || 'That cap was not accepted.') : 'OpenVibe.AI could not save that.' }); }
+    });
+    r.post('/privacy/spending/:service/off', async (req, res) => {
+        if (!signedIn(req)) return res.sendStatus(404);
+        if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
+        try {
+            await ai.meRequest(req.viewer.token, `/api/v1/me/spend/${encodeURIComponent(req.params.service)}`, { method: 'DELETE' });
+            return res.redirect(303, `/privacy/spending#spend-${encodeURIComponent(req.params.service)}`);
+        } catch (err) { return spendingPage(req, res, { error: 'OpenVibe.AI could not turn that off. Try again.' }); }
+    });
     r.get('/privacy/keys', async (req, res) => {
         if (!signedIn(req)) return res.redirect(303, `/auth/login?next=${encodeURIComponent('/privacy/keys')}`);
         return credentialPage(req, res);
