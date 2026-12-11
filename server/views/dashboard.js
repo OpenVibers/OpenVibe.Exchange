@@ -188,6 +188,7 @@ function settingsPage() {
     const item = (href, title, sub) => kit.row({ href, title, sub, trail: kit.icon('chevron') });
     return shell('settings', `<section class="xd-card"><h2>Settings</h2>${kit.list([
         item('/privacy/keys', 'Your provider keys', 'Bring your own key at a 0% fee, and choose the data policy for your calls.'),
+        item('/privacy/spending', 'Services that may spend your Vibes', 'When your free AI allowance is spent, let a service you use (Codes, Actor, Chat) pay from your Vibes, with a cap a run.'),
         item('/api#privacy', 'Routing and strict privacy', 'Prefer the cheapest or the fastest route; keep prompts out of every log.'),
         item('/uncensored', 'Adult models (18+)', 'Opt in to uncensored models. The content floor applies on every request.'),
     ], { flush: true })}</section>`);
