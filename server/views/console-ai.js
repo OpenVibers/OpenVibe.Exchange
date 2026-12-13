@@ -224,6 +224,26 @@ ${presets.length ? `<section class="exc-sec"><h3>Ready to add <span class="exc-n
 // A catalogue above this many models shows one provider at a time (12-13: ~1,200 rows, each with its forms, made the page
 // ~2 MB; Codex's admin review could not read it). Below it, every provider as before.
 const MODELS_ALL_MAX = 200;
+// A page of one provider's models (12-13, Codex's admin review: one provider's few hundred models, each with its forms,
+// still made a page over a megabyte that the desk could not read in 15 s). Prices waiting for the owner come first.
+const MODELS_PAGE = 60;
+/** One provider's models for the page: only when paged (over MODELS_ALL_MAX), else all of them. Waiting prices first,
+ *  then models not routed, then live ones; a name search narrows them. → the list, with .nav (markup) and .total. */
+function pageOf(provider, list, data) {
+    if (!data.models_paged) return Object.assign(list, { nav: '', total: list.length });
+    const q = String(data.models_q || '').toLowerCase();
+    const rank = (m) => (m.route && (m.route.pending_prices || 0) > 0 ? 0 : m.route && !m.route.live ? 1 : 2);
+    const found = list.filter((m) => !q || [m.display_name, m.model, m.model_key, m.id].some((v) => String(v || '').toLowerCase().includes(q)))
+        .map((m, i) => [m, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([m]) => m);
+    const pages = Math.max(1, Math.ceil(found.length / MODELS_PAGE));
+    const page = Math.min(pages, Math.max(1, Number(data.models_page) || 1));
+    const shown = found.slice((page - 1) * MODELS_PAGE, page * MODELS_PAGE);
+    const href = (p) => `/console/models?provider=${encodeURIComponent(provider)}${q ? `&q=${encodeURIComponent(data.models_q)}` : ''}${p > 1 ? `&page=${p}` : ''}`;
+    const links = pages > 1 ? `<nav class="exc-chips" aria-label="Pages of ${esc(provider)}">${Array.from({ length: pages }, (_, i) => i + 1).map((p) => `<a class="exc-chip${p === page ? ' is-on' : ''}" href="${href(p)}"${p === page ? ' aria-current="page"' : ''}>${p}</a>`).join('')}</nav>` : '';
+    const search = `<form class="exc-search" method="get" action="/console/models" role="search"><input type="hidden" name="provider" value="${esc(provider)}"><label><span>Find a model</span><input name="q" type="search" value="${esc(data.models_q || '')}" placeholder="Name or id" maxlength="80"></label><button class="ovk-btn ovk-btn--quiet" type="submit">Find</button></form>`;
+    const words = `<p class="exc-note">${found.length === list.length ? `${list.length} models` : `${found.length} of ${list.length} models`}${pages > 1 ? `, ${MODELS_PAGE} a page (page ${page} of ${pages})` : ''}; prices waiting for you come first.</p>`;
+    return Object.assign(shown, { nav: search + words + links, total: found.length });
+}
 function modelsSection(data = {}) {
     const models = Array.isArray(data.models) ? data.models : [];
     const byProvider = new Map();
@@ -236,6 +256,7 @@ function modelsSection(data = {}) {
         const waiting = (k) => byProvider.get(k).some((m) => m.route && (m.route.pending_prices || 0) > 0);
         const pick = byProvider.has(data.selected_provider) ? data.selected_provider : (providerKeys.find(waiting) || providerKeys[0]);
         shownKeys = [pick];
+        data = { ...data, models_paged: true, models_pick: pick };
         chips = `<nav class="exc-chips" aria-label="Providers">${providerKeys.map((k) => `<a class="exc-chip${k === pick ? ' is-on' : ''}" href="/console/models?provider=${encodeURIComponent(k)}"${k === pick ? ' aria-current="page"' : ''}>${esc(k)} <small>${byProvider.get(k).length}${waiting(k) ? ' · prices waiting' : ''}</small></a>`).join('')}</nav>
 <p class="exc-note">${models.length} models from ${providerKeys.length} providers, one provider at a time.</p>`;
     }
@@ -283,7 +304,7 @@ function modelsSection(data = {}) {
     };
     return `<div class="exc">
 <header class="exc-head"><h2>Models</h2><p>Every model by provider. The accepted price is what the price book confirmed on the provider's own page; your price, with its reason, replaces it until you clear it. The provider's markup applies on top.</p></header>
-${chips}${models.length ? shownKeys.map((k) => [k, byProvider.get(k)]).map(([prov, list]) => `<section class="exc-sec"><h3>${mark(prov, 24)} ${esc(prov)} <span class="exc-n">${list.length}</span></h3><ul class="exc-list">${list.map(row).join('')}</ul></section>`).join('') : '<p class="exc-note">No models yet: add a provider and its models arrive.</p>'}
+${chips}${models.length ? shownKeys.map((k) => [k, pageOf(k, byProvider.get(k), data)]).map(([prov, list]) => `<section class="exc-sec"><h3>${mark(prov, 24)} ${esc(prov)} <span class="exc-n">${list.total}</span></h3>${list.nav}<ul class="exc-list">${list.map(row).join('')}</ul></section>`).join('') : '<p class="exc-note">No models yet: add a provider and its models arrive.</p>'}
 ${Array.isArray(data.sync_log) ? syncSection(data) : ''}
 </div>`;
 }

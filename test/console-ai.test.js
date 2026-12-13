@@ -91,6 +91,31 @@ assert.ok(routed.includes('Live route') && !routed.includes('action="/console/mo
     assert.ok(!routed.includes('exc-chips'), 'a small catalogue shows every provider, no chips');
 }
 
+// 12-13 (Codex's admin review): one provider's few hundred models, each with its forms, still made a page too big to
+// read in 15 s. Within a provider: 60 a page, prices waiting first, a name search, page links that keep both.
+{
+    const { MODELS_ALL_MAX } = require('../server/views/console-ai');
+    const big = Array.from({ length: MODELS_ALL_MAX + 50 }, (_, i) => ({ provider: i < 150 ? 'openrouter' : `p${i % 5}`, model: `m${i}`, display_name: i === 140 ? 'Special Coder' : `Model ${i}`,
+        accepted_price: { in_per_mtok: 1, out_per_mtok: 2 }, route: { live: i !== 120, reasons: [], key_present: true, pending_prices: i === 149 ? 1 : 0 } }));
+    const rows = (html) => (html.match(/<li class="exc-model">/g) || []).length;
+    const first = modelsSection({ models: big, selected_provider: 'openrouter' });
+    assert.strictEqual(rows(first), 60, 'sixty a page');
+    assert.ok(first.indexOf('m149') < first.indexOf('m120') && first.indexOf('m120') < first.indexOf('m0<'), 'waiting prices first, then not routed, then live');
+    assert.ok(first.includes('150 models, 60 a page (page 1 of 3)'));
+    assert.ok(first.includes('href="/console/models?provider=openrouter&page=3"'), 'page links keep the provider');
+    assert.ok(first.includes('<span class="exc-n">150</span>'));
+    const last = modelsSection({ models: big, selected_provider: 'openrouter', models_page: 3 });
+    assert.strictEqual(rows(last), 30);
+    const beyond = modelsSection({ models: big, selected_provider: 'openrouter', models_page: 99 });
+    assert.strictEqual(rows(beyond), 30, 'a page past the end shows the last');
+    const found = modelsSection({ models: big, selected_provider: 'openrouter', models_q: 'special' });
+    assert.strictEqual(rows(found), 1);
+    assert.ok(found.includes('1 of 150 models') && found.includes('value="special"'), 'the search says what it found and keeps the words');
+    assert.ok(Buffer.byteLength(first) < 400 * 1024, `the page stays small (${Math.round(Buffer.byteLength(first) / 1024)} KB)`);
+    const small = modelsSection({ models: big.slice(0, 30) });
+    assert.ok(!small.includes('exc-search'), 'a small catalogue is not paged');
+}
+
 // GPU supply: fixed per-token prices, the approved ceilings, the selected host and the fixed route it serves.
 const supply = supplySection({ gate: { ok: true }, live: true, settings: [{ model: 'deepseek-r1-32b-abliterated', runtime: 'vllm',
     input_per_million: 1, output_per_million: 2, hourly_ceiling_usd: 0.5, monthly_ceiling_usd: 300, required_vram_mb: 24000, idle_minutes: 10, enabled: true }],
