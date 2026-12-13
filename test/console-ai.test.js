@@ -76,6 +76,21 @@ assert.ok(routed.includes('Approve prices and open route') && routed.includes('2
 assert.ok(routed.includes('Add the provider key first'), 'a missing key disables the action with its reason');
 assert.ok(routed.includes('Live route') && !routed.includes('action="/console/models/openai/gpt-5-mini/open"'), 'a live route needs no open action');
 
+// 12-13: a catalogue of more than 200 models shows one provider at a time (~1,200 rows made the page ~2 MB): chips for
+// every provider with its count, the provider with prices waiting first, ?provider= picks another; small ones unchanged.
+{
+    const { MODELS_ALL_MAX } = require('../server/views/console-ai');
+    const many = Array.from({ length: MODELS_ALL_MAX + 100 }, (_, i) => ({ provider: `p${i % 10}`, model: `m${i}`, accepted_price: { in_per_mtok: 1, out_per_mtok: 2 },
+        route: { live: true, reasons: [], key_present: true, pending_prices: i === 33 ? 1 : 0 } }));
+    const paged = modelsSection({ models: many });
+    assert.strictEqual((paged.match(/<a class="exc-chip/g) || []).length, 10, 'a chip per provider');
+    assert.ok(paged.includes('aria-current="page">p3 <small>30 · prices waiting'), 'the provider with prices waiting first');
+    assert.strictEqual((paged.match(/<li class="exc-model">/g) || []).length, 30, 'only that provider\'s models');
+    const other = modelsSection({ models: many, selected_provider: 'p7' });
+    assert.ok(other.includes('aria-current="page">p7') && other.includes('href="/console/models?provider=p3"'), '?provider= picks another');
+    assert.ok(!routed.includes('exc-chips'), 'a small catalogue shows every provider, no chips');
+}
+
 // GPU supply: fixed per-token prices, the approved ceilings, the selected host and the fixed route it serves.
 const supply = supplySection({ gate: { ok: true }, live: true, settings: [{ model: 'deepseek-r1-32b-abliterated', runtime: 'vllm',
     input_per_million: 1, output_per_million: 2, hourly_ceiling_usd: 0.5, monthly_ceiling_usd: 300, required_vram_mb: 24000, idle_minutes: 10, enabled: true }],

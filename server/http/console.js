@@ -224,6 +224,8 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
                     data.caps = Object.fromEntries((inf.providers || []).map((p) => [p.key, { spend_cap: p.spend_cap || null, spend: p.spend || null }]));
                 } catch { data.caps = null; }
             }
+            // The Models page shows one provider at a time when the catalogue is large (?provider=, 12-13).
+            if (section === 'models' && data && typeof data === 'object' && !Array.isArray(data)) data.selected_provider = String(req.query.provider || '').slice(0, 80);
             if (section === 'supply') {
                 // The GPU supply section also shows the owner's provider policy and what the provisioner
                 // is doing. A read that fails leaves the rest of the page usable.
