@@ -530,8 +530,10 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         if (!signedIn(req)) return res.sendStatus(404);
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
         const cap = Number((req.body && req.body.task_cap_vibes) || 100);
+        // 12-13: the daily limit, when the form sends one (0 = none); left out, AI keeps what the yes had.
+        const day = req.body && req.body.day_cap_vibes !== undefined ? Number(req.body.day_cap_vibes) || 0 : undefined;
         try {
-            await ai.meRequest(req.viewer.token, `/api/v1/me/spend/${encodeURIComponent(req.params.service)}`, { method: 'PUT', body: { task_cap_vibes: cap } });
+            await ai.meRequest(req.viewer.token, `/api/v1/me/spend/${encodeURIComponent(req.params.service)}`, { method: 'PUT', body: { task_cap_vibes: cap, ...(day !== undefined ? { day_cap_vibes: day } : {}) } });
             return res.redirect(303, `/privacy/spending#spend-${encodeURIComponent(req.params.service)}`);
         } catch (err) { return spendingPage(req, res, { error: err && err.status === 422 ? (err.message || 'That cap was not accepted.') : 'OpenVibe.AI could not save that.' }); }
     });
