@@ -92,12 +92,11 @@ const glyph = (name) => require('openvibe-shared/glyphs').svg(name);
 const PRICING = [
     ['key', 'Your own provider key', "The provider's price. OpenVibe adds 0%, with no cap and no end date."],
     ['coin', 'Managed models', 'The input and output price per million tokens shown on each model, before you call.'],
-    ['chip', "Open models on OpenVibe's GPUs", 'A fixed price per million tokens, the same on every call. Coming next.'],
     ['server', 'Your own endpoint', 'An hourly price, quoted before it starts; it stops when idle.'],
     ['search', 'Search', "Each engine's price per 1,000 searches; the free engines first."],
 ];
 const pricingRows = () => `<ul class="xpr-list">${PRICING.map(([icon, name, what]) => `<li><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-t"><strong>${esc(name)}</strong><span>${esc(what)}</span></span></li>`).join('')}</ul>`
-    + '<p class="xpr-note">Paid models open soon. Every price shows before you call, and nothing is charged until then.</p>';
+    + '<p class="xpr-note">Every price shows before you call, and you pay only for what you use, from your Vibes.</p>';
 function pricing() {
     return section('Pricing', pricingRows());
 }
