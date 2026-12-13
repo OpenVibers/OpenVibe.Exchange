@@ -225,7 +225,12 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
                 } catch { data.caps = null; }
             }
             // The Models page shows one provider at a time when the catalogue is large (?provider=, 12-13).
-            if (section === 'models' && data && typeof data === 'object' && !Array.isArray(data)) data.selected_provider = String(req.query.provider || '').slice(0, 80);
+            if (section === 'models' && data && typeof data === 'object' && !Array.isArray(data)) {
+                data.selected_provider = String(req.query.provider || '').slice(0, 80);
+                // Within a provider (12-13): a page of models and a name search, so no page holds hundreds of forms.
+                data.models_page = Math.max(1, Math.min(1000, parseInt(req.query.page, 10) || 1));
+                data.models_q = String(req.query.q || '').trim().slice(0, 80);
+            }
             if (section === 'supply') {
                 // The GPU supply section also shows the owner's provider policy and what the provisioner
                 // is doing. A read that fails leaves the rest of the page usable.
