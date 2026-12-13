@@ -939,3 +939,13 @@ html[data-ov-motion="off"] #xs-live .xs-hit.is-new, html[data-ov-motion="off"] .
 .xl .ovk-table th.is-primary a { font-weight: 650; }
 .xl-own > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; font-size: .9rem; color: var(--ovk-accent); }
 .xl-own[open] > summary { margin-bottom: 6px; }
+
+/* Questions, calmer (12-13, the owner: "look a bit weird … improve"): one card per question; open is a light tint and a
+   hairline over the answer, not a bar and a glow; the link a small pill; no deep indent on a phone. */
+.ov-base .xp-q::before { display: none; }
+.ov-base .xp-q[open] { background: color-mix(in srgb, var(--ovk-accent) 6%, var(--ovk-panel)); border-color: color-mix(in srgb, var(--ovk-accent) 30%, var(--ovk-line)); box-shadow: none; }
+.xp-q[open] > summary { border-bottom: 1px solid color-mix(in srgb, var(--ovk-line) 70%, transparent); }
+.xp-q-a { padding: 12px 16px 14px 56px; }
+.xp-q-a a { min-height: 36px; margin-top: 6px; padding: 0 14px; border-radius: 999px; background: color-mix(in srgb, var(--ovk-accent) 12%, transparent); }
+.xp-q-a a:hover, .xp-q-a a:focus-visible { background: color-mix(in srgb, var(--ovk-accent) 20%, transparent); }
+@media (max-width: 480px) { .xp-q-a { padding-left: 16px; } }
