@@ -9,7 +9,7 @@ const { createServer } = require('http');
 const { createPageRoutes } = require('../server/http/pages');
 
 const calls = [];
-let consents = [{ service: 'codes', name: 'OpenVibe.Codes', task_cap_vibes: 250, task_cap_usd: 2.5 }];
+let consents = [{ service: 'codes', name: 'OpenVibe.Codes', task_cap_vibes: 250, task_cap_usd: 2.5, day_cap_vibes: 1000 }];
 let creditsOn = false;
 const app = express();
 app.use((req, _res, next) => {
@@ -25,7 +25,7 @@ app.use(createPageRoutes({
             const m = /^\/api\/v1\/me\/spend\/([a-z-]+)$/.exec(path);
             if (m && method === 'PUT') {
                 if (body.task_cap_vibes > 10000) { const e = new Error('task_cap_vibes must be a whole number from 1 to 10000'); e.status = 422; throw e; }
-                consents = consents.filter((c) => c.service !== m[1]).concat([{ service: m[1], task_cap_vibes: body.task_cap_vibes }]);
+                consents = consents.filter((c) => c.service !== m[1]).concat([{ service: m[1], task_cap_vibes: body.task_cap_vibes, day_cap_vibes: body.day_cap_vibes || null }]);
                 return consents[consents.length - 1];
             }
             if (m && method === 'DELETE') { consents = consents.filter((c) => c.service !== m[1]); return { service: m[1], on: false }; }
@@ -52,13 +52,21 @@ app.use(createPageRoutes({
         assert.match(html, /Services that may spend your Vibes/);
         assert.match(html, /id="spend-codes"[\s\S]*?May spend your Vibes[\s\S]*?<option value="250" selected>250 Vibes \(\$2\.50\)/, 'Codes is on at 250 Vibes');
         assert.match(html, /id="spend-actor"[\s\S]*?Free allowance only[\s\S]*?Let it spend my Vibes/, 'Actor is off');
+        // 12-13: a daily limit beside the task's; Codes's is 1,000 Vibes, a new yes starts at $5 a day.
+        assert.match(html, /id="spend-codes"[\s\S]*?At most, a day<select name="day_cap_vibes">[\s\S]*?<option value="1000" selected>1,000 Vibes \(\$10\.00\)/, 'Codes: 1,000 Vibes a day');
+        assert.match(html, /id="spend-actor"[\s\S]*?<option value="500" selected>500 Vibes \(\$5\.00\)/, 'a new yes starts at $5 a day');
+        assert.match(html, /<option value="0">No daily limit<\/option>/);
         assert.match(html, /not switched on yet/, 'says when paying with Vibes is not on yet');
         assert.ok(calls.every((c) => c.token === 'alice-session'), "always the person's own session");
 
-        const yes = await post('/privacy/spending/actor', { task_cap_vibes: '100' });
+        const yes = await post('/privacy/spending/actor', { task_cap_vibes: '100', day_cap_vibes: '500' });
         assert.strictEqual(yes.status, 303);
         assert.strictEqual(yes.headers.get('location'), '/privacy/spending#spend-actor');
-        assert.deepStrictEqual(calls.at(-1), { token: 'alice-session', path: '/api/v1/me/spend/actor', method: 'PUT', body: { task_cap_vibes: 100 } });
+        assert.deepStrictEqual(calls.at(-1), { token: 'alice-session', path: '/api/v1/me/spend/actor', method: 'PUT', body: { task_cap_vibes: 100, day_cap_vibes: 500 } });
+        await post('/privacy/spending/actor', { task_cap_vibes: '100', day_cap_vibes: '0' });
+        assert.strictEqual(calls.at(-1).body.day_cap_vibes, 0, 'No daily limit is 0');
+        await post('/privacy/spending/actor', { task_cap_vibes: '100' });
+        assert.ok(!('day_cap_vibes' in calls.at(-1).body), 'a form without the field leaves the daily limit as it was');
 
         const off = await post('/privacy/spending/codes/off', {});
         assert.strictEqual(off.status, 303);
