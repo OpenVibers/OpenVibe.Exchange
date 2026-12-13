@@ -149,7 +149,7 @@ function cardForm({ card = null, action = '/companions/new', title = 'Make a cha
     return '<div class="ex-wrap ex-narrow">'
         + '<h1>' + esc(title) + '</h1>'
         + (problem ? kit.notice({ kind: 'error', text: problem }) : '')
-        + '<form class="ex-form" method="post" action="' + esc(action) + '" enctype="multipart/form-data">'
+        + '<form class="ex-form" method="post" action="' + esc(action) + '" enctype="multipart/form-data" data-ov-upload>'
         + field('name', 'Name', c.name, 'required maxlength="80"')
         + field('slug', 'Address (optional)', c.slug, 'maxlength="60" placeholder="your-character"')
         + area('description', 'Short description', c.description, 2)
@@ -289,7 +289,7 @@ function lorebookPage({ card = {}, books = [], chat = null, problem = null, noti
             + '<label class="ex-label" for="ex-a-priority-' + esc(book.id) + '">Priority</label><input id="ex-a-priority-' + esc(book.id) + '" name="priority" type="number" value="0">'
             + '<label class="ex-check"><input type="checkbox" name="constant" value="1"> Always in the context</label>'
             + '<button type="submit" class="ex-act ex-act-strong">Add the entry</button></form></details>'
-            + '<details class="ex-menu"><summary class="ex-act">Import World Info</summary><form class="ex-menu-body" method="post" enctype="multipart/form-data" action="' + esc(base + '/import') + '">'
+            + '<details class="ex-menu"><summary class="ex-act">Import World Info</summary><form class="ex-menu-body" method="post" enctype="multipart/form-data" data-ov-upload action="' + esc(base + '/import') + '">'
             + '<label class="ex-label" for="ex-wi-' + esc(book.id) + '">Paste a SillyTavern World Info JSON, or choose the file</label>'
             + '<textarea id="ex-wi-' + esc(book.id) + '" name="world_info" rows="4"></textarea>'
             + '<input type="file" name="file" accept=".json,application/json">'
