@@ -221,10 +221,24 @@ ${presets.length ? `<section class="exc-sec"><h3>Ready to add <span class="exc-n
 }
 
 // ── Models ──
+// A catalogue above this many models shows one provider at a time (12-13: ~1,200 rows, each with its forms, made the page
+// ~2 MB; Codex's admin review could not read it). Below it, every provider as before.
+const MODELS_ALL_MAX = 200;
 function modelsSection(data = {}) {
     const models = Array.isArray(data.models) ? data.models : [];
     const byProvider = new Map();
     for (const m of models) { if (!byProvider.has(m.provider)) byProvider.set(m.provider, []); byProvider.get(m.provider).push(m); }
+    const providerKeys = [...byProvider.keys()];
+    let shownKeys = providerKeys;
+    let chips = '';
+    if (models.length > MODELS_ALL_MAX) {
+        // The provider asked for (?provider=), else the first with prices waiting for an owner, else the first.
+        const waiting = (k) => byProvider.get(k).some((m) => m.route && (m.route.pending_prices || 0) > 0);
+        const pick = byProvider.has(data.selected_provider) ? data.selected_provider : (providerKeys.find(waiting) || providerKeys[0]);
+        shownKeys = [pick];
+        chips = `<nav class="exc-chips" aria-label="Providers">${providerKeys.map((k) => `<a class="exc-chip${k === pick ? ' is-on' : ''}" href="/console/models?provider=${encodeURIComponent(k)}"${k === pick ? ' aria-current="page"' : ''}>${esc(k)} <small>${byProvider.get(k).length}${waiting(k) ? ' · prices waiting' : ''}</small></a>`).join('')}</nav>
+<p class="exc-note">${models.length} models from ${providerKeys.length} providers, one provider at a time.</p>`;
+    }
     const row = (m) => {
         const id = m.model || m.model_key || m.id;
         const path = `/console/models/${encodeURIComponent(m.provider)}/${encodeURIComponent(id)}`;
@@ -269,7 +283,7 @@ function modelsSection(data = {}) {
     };
     return `<div class="exc">
 <header class="exc-head"><h2>Models</h2><p>Every model by provider. The accepted price is what the price book confirmed on the provider's own page; your price, with its reason, replaces it until you clear it. The provider's markup applies on top.</p></header>
-${models.length ? [...byProvider.entries()].map(([prov, list]) => `<section class="exc-sec"><h3>${mark(prov, 24)} ${esc(prov)} <span class="exc-n">${list.length}</span></h3><ul class="exc-list">${list.map(row).join('')}</ul></section>`).join('') : '<p class="exc-note">No models yet: add a provider and its models arrive.</p>'}
+${chips}${models.length ? shownKeys.map((k) => [k, byProvider.get(k)]).map(([prov, list]) => `<section class="exc-sec"><h3>${mark(prov, 24)} ${esc(prov)} <span class="exc-n">${list.length}</span></h3><ul class="exc-list">${list.map(row).join('')}</ul></section>`).join('') : '<p class="exc-note">No models yet: add a provider and its models arrive.</p>'}
 ${Array.isArray(data.sync_log) ? syncSection(data) : ''}
 </div>`;
 }
@@ -573,4 +587,4 @@ function setupSection(data = {}) {
 
 const SECTIONS = { providers: providersSection, models: modelsSection, pricebook: pricebookSection, supply: supplySection, sync: syncSection, orientation: orientationSection, setup: setupSection, runs: require('./console-runs').runsSection,
     usage: require('./console-usage').usageSection };
-module.exports = { providersSection, modelsSection, pricebookSection, supplySection, gpuPolicySection, syncSection, orientationSection, setupSection, creditPlansPanel, SECTIONS, CSS: marks.CSS };
+module.exports = { MODELS_ALL_MAX, providersSection, modelsSection, pricebookSection, supplySection, gpuPolicySection, syncSection, orientationSection, setupSection, creditPlansPanel, SECTIONS, CSS: marks.CSS };
