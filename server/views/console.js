@@ -35,6 +35,18 @@ function safe(value) {
     }));
 }
 
+// The raw JSON goes in the page only while it is small (12-13, Codex's admin review: Providers and Models put ~11 MB of
+// pretty-printed JSON in the page, which stalled the browser and its tools). Above this it is a link to the same data,
+// scrubbed, on its own (GET /console/data/:section).
+const INLINE_JSON_MAX = 64 * 1024;
+function rawJson(section, json, fold) {
+    if (json.length <= INLINE_JSON_MAX) {
+        return fold ? `<details class="exc-fold exc-raw"><summary>The data as JSON (${esc(String(json.length))} characters)</summary><pre><code>${json}</code></pre></details>` : `<pre><code>${json}</code></pre>`;
+    }
+    const size = json.length >= 1048576 ? `${(json.length / 1048576).toFixed(1)} MB` : `${Math.round(json.length / 1024)} KB`;
+    return `<p class="exc-fold exc-raw">The data as JSON is ${size}, too much to put in this page: <a href="/console/data/${encodeURIComponent(section)}">open it on its own</a>.</p>`;
+}
+
 function consolePage({ section = 'overview', data = {}, error = null }) {
     const active = `/console${section === 'overview' ? '' : `/${section}`}`;
     const nav = SECTIONS.map(([label, href]) => `<a class="ex-console-tab${active === href ? ' is-active' : ''}" href="${href}">${label}</a>`).join('');
@@ -67,8 +79,8 @@ function consolePage({ section = 'overview', data = {}, error = null }) {
 <header class="ex-console-head"><p class="ex-eyebrow">Owner</p><h1>AI operator console</h1><p class="ex-prose">Manage the AI router through its JSON admin API. Provider secrets are never shown here.</p></header>
 <nav class="ex-console-nav" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script>
 ${error ? `<p class="ex-console-error" role="alert">${esc(error)}</p>` : ''}
-${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-console-panel--designed">${designed.SECTIONS[section](data)}<details class="exc-fold exc-raw"><summary>The data as JSON (${esc(String(json.length))} characters)</summary><pre><code>${json}</code></pre></details></section>` : `<section class="ex-console-panel"><h2>${esc(section[0].toUpperCase() + section.slice(1))}</h2>${actions}<pre><code>${json}</code></pre></section>`}
+${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-console-panel--designed">${designed.SECTIONS[section](data)}${rawJson(section, json, true)}</section>` : `<section class="ex-console-panel"><h2>${esc(section[0].toUpperCase() + section.slice(1))}</h2>${actions}${rawJson(section, json, false)}</section>`}
 </div>`;
 }
 
-module.exports = { consolePage, SECTIONS, safe };
+module.exports = { INLINE_JSON_MAX, consolePage, SECTIONS, safe };
