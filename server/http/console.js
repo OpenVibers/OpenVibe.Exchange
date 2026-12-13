@@ -104,7 +104,8 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
     // provider, model and pricebook sections can be arranged by the console owner without changing the API shape.
     r.get('/console/data/:section', async (req, res) => {
         const section = req.params.section;
-        if (!['providers', 'models', 'pricebook'].includes(section)) return res.sendStatus(404);
+        // Every section's data on its own (12-13): a page too big to carry its JSON links here instead.
+        if (!Object.hasOwn(READS, section)) return res.sendStatus(404);
         try {
             const data = await ai.adminRequest(READS[section]);
             const scrub = (value) => Array.isArray(value) ? value.map(scrub) : value && typeof value === 'object'

@@ -142,6 +142,18 @@ check('everything from AI and Network is escaped', () => {
     assert.ok(!named.includes('<script>alert(1)</script>') && named.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && named.includes('@a&quot;b'));
 });
 
+check('a section too big for the page links its JSON instead of carrying it (12-13: ~11 MB on Providers and Models)', () => {
+    const { INLINE_JSON_MAX } = require('../server/views/console');
+    const big = { providers: Array.from({ length: 3000 }, (_, i) => ({ key: `p${i}`, name: `Provider ${i}`, notes: 'x'.repeat(40) })) };
+    const html = consolePage({ section: 'providers', data: big });
+    assert.ok(!html.includes('&quot;Provider 2999&quot;'), 'the data is not in the page');
+    assert.ok(html.includes('href="/console/data/providers">open it on its own</a>'), 'a link to it instead');
+    assert.ok(!html.includes('&quot;notes&quot;'), 'no part of the JSON is in the page');
+    void INLINE_JSON_MAX;
+    const small = consolePage({ section: 'overview', data: { ok: true } });
+    assert.ok(small.includes('&quot;ok&quot;: true'), 'small data stays inline');
+});
+
 check('the console page draws the section with the JSON fold below, counts readable', () => {
     const html = consolePage({ section: 'usage', data: { ...report(), names: NAMES } });
     assert.ok(html.includes('ex-console-panel--designed') && html.includes('<h2>Usage</h2>'));
