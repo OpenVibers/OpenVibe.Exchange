@@ -14,6 +14,8 @@ const SERVICES = [
     ['space', 'OpenVibe.Space', 'Spaces you build with AI.'],
     ['design', 'OpenVibe.Design', 'Pictures and designs you make.'],
     ['live', 'OpenVibe.Live', 'AI in your streams: titles, captions, clips.'],
+    // 12-13 (Blog plan B4): drafts from what you fed your blog, on the model you chose there.
+    ['blog', 'OpenVibe.Blog', 'Drafts of your posts and their pictures, on the models you chose.'],
 ];
 const CAPS = [25, 50, 100, 250, 500, 1000];
 // 12-13 (the owner turned Codes on at "$5 a day"): a daily limit beside the task's, every task of the day counted (AI's
