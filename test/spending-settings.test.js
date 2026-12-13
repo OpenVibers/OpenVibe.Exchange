@@ -52,6 +52,7 @@ app.use(createPageRoutes({
         assert.match(html, /Services that may spend your Vibes/);
         assert.match(html, /id="spend-codes"[\s\S]*?May spend your Vibes[\s\S]*?<option value="250" selected>250 Vibes \(\$2\.50\)/, 'Codes is on at 250 Vibes');
         assert.match(html, /id="spend-actor"[\s\S]*?Free allowance only[\s\S]*?Let it spend my Vibes/, 'Actor is off');
+        assert.match(html, /id="spend-blog"[\s\S]*?OpenVibe\.Blog/, 'Blog is listed (12-13)');
         // 12-13: a daily limit beside the task's; Codes's is 1,000 Vibes, a new yes starts at $5 a day.
         assert.match(html, /id="spend-codes"[\s\S]*?At most, a day<select name="day_cap_vibes">[\s\S]*?<option value="1000" selected>1,000 Vibes \(\$10\.00\)/, 'Codes: 1,000 Vibes a day');
         assert.match(html, /id="spend-actor"[\s\S]*?<option value="500" selected>500 Vibes \(\$5\.00\)/, 'a new yes starts at $5 a day');
