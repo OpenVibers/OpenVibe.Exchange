@@ -647,7 +647,7 @@ body.ex-companion-shell > main.ex { flex: 1; min-height: 0; display: flex; }
 .ex-pool-detail, .ex-pool-link, .ex-pool-why, .ex-pool-note, .ex-pool-head { margin: 0; font-size: .9rem; line-height: 1.5; color: var(--text-secondary, #96a7c2); overflow-wrap: anywhere; }
 .ex-pool-why, .ex-pool-note { color: var(--text-muted, #7386a3); }
 .ex-pool-link.is-good { color: var(--success-text, #22c55e); font-weight: 700; }
-.ex-pool-link.is-bad { color: var(--error, #ef4444); font-weight: 700; }
+.ex-pool-link.is-bad { color: var(--error-text, var(--error, #ef4444)); font-weight: 700; }
 .ex-pool-head b { color: var(--text-primary, #e6edf7); }
 .ex-pool-approvals { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ex-pool-approval { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--border, #1f2d47); }
@@ -868,7 +868,7 @@ html[data-ov-motion="off"] .ex-working::before { animation: none; }
 .ddl-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 9px; border-radius: 999px; font-size: .8rem; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; color: var(--accent-light, var(--accent)); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .ddl-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .ddl-chip.is-running .ddl-dot, .ddl-chip.is-queued .ddl-dot { animation: ddl-pulse 1.6s ease-out infinite; }
-.ddl-chip.is-failed, .ddl-chip.is-cancelled { color: var(--danger, #f26d6d); background: color-mix(in srgb, var(--danger, #f26d6d) 14%, transparent); }
+.ddl-chip.is-failed, .ddl-chip.is-cancelled { color: var(--danger-text, var(--danger, #f26d6d)); background: color-mix(in srgb, var(--danger, #f26d6d) 14%, transparent); }
 .ddl-now { flex: 1 1 200px; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
 .ddl-time { color: var(--text-secondary); font-variant-numeric: tabular-nums; font-size: .9rem; }
 .ddl-pct { font-size: 1.35rem; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
@@ -924,7 +924,7 @@ html[data-ov-motion="off"] .ex-working::before { animation: none; }
 .ddl-site.is-now .ddl-site-state { color: var(--accent-light, var(--accent)); font-weight: 650; }
 .ddl-caps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 .ddl-caps:empty { display: none; }
-.ddl-cap { padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 650; color: var(--success, #3fb950); background: color-mix(in srgb, var(--success, #3fb950) 14%, transparent); }
+.ddl-cap { padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 650; color: var(--success-text, var(--success, #3fb950)); background: color-mix(in srgb, var(--success, #3fb950) 14%, transparent); }
 .ddl-cap.is-skip { color: var(--text-muted); background: color-mix(in srgb, var(--text-muted, #7386a3) 14%, transparent); }
 .ddl-cap.is-new { animation: ddl-pop .45s cubic-bezier(.34, 1.56, .64, 1) both; }
 .ddl-gapfold { margin-top: 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; }
@@ -971,8 +971,8 @@ html[data-ov-motion="off"] .ddl-chip .ddl-dot, html[data-ov-motion="off"] .ddl-b
 .rs-q[open] summary { border-bottom: 1px solid var(--border); }
 .rs-q p { margin: 0; padding: 12px 14px 14px; line-height: 1.6; animation: ddl-in .25s ease both; }
 .rs-conf { padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 700; white-space: nowrap; color: var(--accent-light, var(--accent)); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.rs-conf.is-high { color: var(--success, #3fb950); background: color-mix(in srgb, var(--success, #3fb950) 14%, transparent); }
-.rs-conf.is-low { color: var(--warning, #d29922); background: color-mix(in srgb, var(--warning, #d29922) 14%, transparent); }
+.rs-conf.is-high { color: var(--success-text, var(--success, #3fb950)); background: color-mix(in srgb, var(--success, #3fb950) 14%, transparent); }
+.rs-conf.is-low { color: var(--warning-text, var(--warning, #d29922)); background: color-mix(in srgb, var(--warning, #d29922) 14%, transparent); }
 .rs-disagree { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; line-height: 1.55; }
 .rs-sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .rs-src { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-secondary); scroll-margin-top: 96px; }
