@@ -3,8 +3,9 @@
 const express = require('express');
 const { raw } = require('../render/html');
 const { send, asset } = require('../render/layout');
-const { consolePage } = require('../views/console');
+const { consolePage, consoleNav } = require('../views/console');
 const { defaultsPage } = require('../views/task-defaults');
+const { imagesPage } = require('../views/console-images');
 const { createConsoleNames } = require('../console-names');
 
 const READS = Object.freeze({
@@ -116,6 +117,49 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
     r.get('/console/providers/:key/models', async (req, res) => {
         try { return page(req, res, 'models', await ai.adminRequest(`/api/v1/admin/console/models?provider=${encodeURIComponent(req.params.key)}`)); }
         catch { return page(req, res, 'models', {}, 'The models could not be read.', 502); }
+    });
+    // Images (12-13, the owner: "make the image model options and configuration completely and vastly adjustable via the
+    // admin panel … budget … paid models over free preference for some … not more than like $1 per day"): the budget, every
+    // image job's policy, every image model's price and switch, and the last pictures (OpenVibe.AI server/images/admin.js).
+    const IMAGES_HEAD = raw(`<link rel="stylesheet" href="${asset('css/console-images.css')}">`);
+    const imagesView = async (req, res, { error = null, saved = null } = {}, status = 200) => {
+        let data = {};
+        try { data = await ai.adminRequest('/api/v1/admin/console/images'); } catch (err) { error = error || `OpenVibe.AI did not answer: ${err.message}`; status = err.status || 502; }
+        return send(res, status, { viewer: req.viewer, config, path: req.originalUrl, index: false, title: 'Images', head: IMAGES_HEAD,
+            body: raw(consoleNav('images') + imagesPage({ data, error, saved })) });
+    };
+    const dollars = (v) => (v == null || String(v).trim() === '' ? null : Number(v));
+    r.get('/console/images', (req, res) => imagesView(req, res, { saved: req.query.saved ? 'Saved.' : null }));
+    r.post('/console/images/budget', async (req, res) => {
+        if (!sameOrigin(req)) return res.sendStatus(403);
+        try {
+            await ai.adminRequest('/api/v1/admin/console/images/budget', { method: 'POST', subject: req.viewer.subject, body: { daily_usd: dollars(req.body.daily_usd), monthly_usd: dollars(req.body.monthly_usd) } });
+            return res.redirect(303, '/console/images?saved=1#budget');
+        } catch (err) { return imagesView(req, res, { error: err.message }, err.status || 422); }
+    });
+    r.post('/console/images/model', async (req, res) => {
+        if (!sameOrigin(req)) return res.sendStatus(403);
+        try {
+            await ai.adminRequest('/api/v1/admin/console/images/models', { method: 'POST', subject: req.viewer.subject, body: {
+                provider: String(req.body.provider || ''), model: String(req.body.model || ''), on: req.body.on === '1',
+                ...(String(req.body.price_per_picture_usd || '').trim() === '' ? {} : { price_per_picture_usd: Number(req.body.price_per_picture_usd) }) } });
+            return res.redirect(303, '/console/images?saved=1#models');
+        } catch (err) { return imagesView(req, res, { error: err.message }, err.status || 422); }
+    });
+    // A job's policy is its owner default on AI's tasks (the same row Defaults edits): the rest of the row is kept.
+    r.post('/console/images/task', async (req, res) => {
+        if (!sameOrigin(req)) return res.sendStatus(403);
+        try {
+            const task = String(req.body.task || '');
+            const all = await ai.meRequest(req.viewer.token, '/api/v1/admin/task-defaults');
+            const auto = { model: 'openvibe/auto', source: 'openvibe' };
+            const current = (all.defaults && all.defaults[task]) || { signed_out: auto, signed_in: auto, fallbacks: [] };
+            const prefer = ['free', 'quality', 'order'].includes(req.body.prefer) ? req.body.prefer : 'free';
+            const size = /^[0-9]{3,4}x[0-9]{3,4}$/.test(String(req.body.size || '')) ? String(req.body.size) : null;
+            const value = { ...current, prefer, size, max_cost_usd: dollars(req.body.max_usd_per_picture), budget_usd_per_day: dollars(req.body.budget_usd_per_day) };
+            await ai.meRequest(req.viewer.token, '/api/v1/admin/task-defaults', { method: 'PUT', body: { defaults: [{ task, value }] } });
+            return res.redirect(303, `/console/images?saved=1#tasks`);
+        } catch (err) { return imagesView(req, res, { error: err.message }, err.status || 422); }
     });
     r.get('/console/:section/:key', async (req, res) => {
         const { section, key } = req.params;

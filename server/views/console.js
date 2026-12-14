@@ -4,7 +4,7 @@ const { esc } = require('../render/html');
 const designed = require('./console-ai');
 
 const SECTIONS = [
-    ['Overview', '/console'], ['Setup', '/console/setup'], ['Defaults', '/console/defaults'], ['Orientation', '/console/orientation'], ['GPU supply', '/console/supply'], ['Providers', '/console/providers'], ['Models', '/console/models'],
+    ['Overview', '/console'], ['Setup', '/console/setup'], ['Defaults', '/console/defaults'], ['Images', '/console/images'], ['Orientation', '/console/orientation'], ['GPU supply', '/console/supply'], ['Providers', '/console/providers'], ['Models', '/console/models'],
     ['Routes', '/console/routes'], ['Templates', '/console/templates'], ['Workflows', '/console/workflows'],
     ['Runs', '/console/runs'], ['Quotas', '/console/quotas'], ['Usage', '/console/usage'],
     ['Cache', '/console/cache'], ['GPUs', '/console/gpus'], ['Price book', '/console/pricebook'],
@@ -47,6 +47,13 @@ function rawJson(section, json, fold) {
     return `<p class="exc-fold exc-raw">The data as JSON is ${size}, too much to put in this page: <a href="/console/data/${encodeURIComponent(section)}">open it on its own</a>.</p>`;
 }
 
+/** The console's section tabs alone, for a page drawn by its own view (Defaults, Images): the active one scrolled into view. */
+function consoleNav(section) {
+    const active = `/console${section === 'overview' ? '' : `/${section}`}`;
+    const nav = SECTIONS.map(([label, href]) => `<a class="ex-console-tab${active === href ? ' is-active' : ''}" href="${href}">${label}</a>`).join('');
+    return `<div class="ex-wrap ex-console ex-console-navwrap"><nav class="ex-console-nav" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script></div>`;
+}
+
 function consolePage({ section = 'overview', data = {}, error = null }) {
     const active = `/console${section === 'overview' ? '' : `/${section}`}`;
     const nav = SECTIONS.map(([label, href]) => `<a class="ex-console-tab${active === href ? ' is-active' : ''}" href="${href}">${label}</a>`).join('');
@@ -83,4 +90,4 @@ ${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-co
 </div>`;
 }
 
-module.exports = { INLINE_JSON_MAX, consolePage, SECTIONS, safe };
+module.exports = { INLINE_JSON_MAX, consolePage, consoleNav, SECTIONS, safe };
