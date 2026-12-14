@@ -6,6 +6,7 @@ const { send, asset } = require('../render/layout');
 const { consolePage, consoleNav } = require('../views/console');
 const { defaultsPage } = require('../views/task-defaults');
 const { imagesPage } = require('../views/console-images');
+const { creditsPage } = require('../views/console-credits');
 const { createConsoleNames } = require('../console-names');
 
 const READS = Object.freeze({
@@ -160,6 +161,25 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
             await ai.meRequest(req.viewer.token, '/api/v1/admin/task-defaults', { method: 'PUT', body: { defaults: [{ task, value }] } });
             return res.redirect(303, `/console/images?saved=1#tasks`);
         } catch (err) { return imagesView(req, res, { error: err.message }, err.status || 422); }
+    });
+    // Plan credits (12-13, the owner: "free API credits that are included with our Codex and Claude plans … keep track …
+    // preference those when we can"): each provider's monthly credit, what it used, today's pace, and the form to set it.
+    const creditsView = async (req, res, { error = null, saved = null } = {}, status = 200) => {
+        let data = {};
+        try { data = await ai.adminRequest('/api/v1/admin/console/credits'); } catch (err) { error = error || `OpenVibe.AI did not answer: ${err.message}`; status = err.status || 502; }
+        return send(res, status, { viewer: req.viewer, config, path: req.originalUrl, index: false, title: 'Plan credits', head: IMAGES_HEAD,
+            body: raw(consoleNav('credits') + creditsPage({ data, error, saved })) });
+    };
+    r.get('/console/credits', (req, res) => creditsView(req, res, { saved: req.query.saved ? 'Saved.' : null }));
+    r.post('/console/credits', async (req, res) => {
+        if (!sameOrigin(req)) return res.sendStatus(403);
+        try {
+            const b = req.body || {};
+            await ai.adminRequest('/api/v1/admin/console/credits', { method: 'POST', subject: req.viewer.subject, body: {
+                provider_key: String(b.provider_key || ''), monthly_usd: Number(b.monthly_usd), resets_day: Number(b.resets_day || 1),
+                label: String(b.label || '').trim() || null, source_url: String(b.source_url || '').trim() || null, status: b.on === '1' ? 'active' : 'disabled' } });
+            return res.redirect(303, '/console/credits?saved=1');
+        } catch (err) { return creditsView(req, res, { error: err.message }, err.status || 422); }
     });
     r.get('/console/:section/:key', async (req, res) => {
         const { section, key } = req.params;
