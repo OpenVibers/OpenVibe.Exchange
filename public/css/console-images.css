@@ -64,3 +64,14 @@ html[data-ov-motion=off] .ex-img-meter > span { transition: none; }
 .ex-img-recent-what span { font-size: 12px; }
 .ex-img-recent-cost, .ex-img-recent time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ex-img-recent time { color: var(--ovk-muted); font-size: 12px; }
+
+/* Plan credits (12-13): the same cards as the jobs, with text fields and an in-use switch. */
+.ex-credit-text { display: grid; gap: 4px; grid-column: 1 / -1; min-width: 0; }
+.ex-credit-text > span, .ex-credit-day > span:first-child { font-size: 13px; color: var(--ovk-muted); }
+.ex-credit-text input, .ex-credit-day input { min-width: 0; width: 100%; height: 44px; box-sizing: border-box; margin: 0; padding: 0 10px; border: 1px solid var(--ovk-line);
+    border-radius: var(--ov-radius-1, 8px); background: var(--ovk-input); color: var(--ovk-text); font: inherit; }
+.ex-credit-day { grid-template-columns: 1fr; }
+.ex-credit-on { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.ex-credit-state { margin: 0; font-size: 13px; line-height: 1.45; }
+.ex-credit-state .ovk-badge { margin-right: 6px; }
+.ex-credit .ovk-stats { margin: 0; }
