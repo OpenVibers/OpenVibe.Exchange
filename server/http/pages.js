@@ -202,6 +202,9 @@ function createPageRoutes(ctx) {
             description: `${model.name}: ${model.offers.length} live offers with price, speed and uptime.`.slice(0, 160), siteUrl: config.baseUrl,
         });
         return page(req, res, {
+            // One canonical per model (12-15): /models/<id> serves the same page for older links and the compare site's
+            // paths, and names /m/<org>/<model>, the address the sitemap lists, so search sees one page.
+            canonical: `${String(config.baseUrl).replace(/\/+$/, '')}${modelPath(model)}`,
             index: true, cache: req.method === 'GET' ? PUBLIC_CACHE : null, agentLayer: true,
             title: model.name, description: `${model.name}: price, speed, uptime and data policy of every offer.`,
             jsonLd: [jsonLd, { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: model.name,
