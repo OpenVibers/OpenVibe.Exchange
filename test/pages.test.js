@@ -142,6 +142,9 @@ const contracts = require('openvibe-contracts');
             assert.ok(r.text.includes('openvibe.chat/vibe?models=deepseek%2Fdeepseek-chat'));
             assert.ok(r.text.includes('openvibe.report/ai/models/deepseek%2Fdeepseek-chat'), 'How it ranks');
             assert.ok(r.text.includes('api.openvibe.exchange'));
+            // 12-15: one canonical per model, the /m/ address the sitemap lists.
+            assert.match(r.text, /<link rel="canonical" href="https:\/\/[^"]+\/m\/deepseek\/deepseek-chat">/, 'canonical is /m/<org>/<model>');
+            assert.match((await t.get('/m/deepseek/deepseek-chat')).text, /<link rel="canonical" href="https:\/\/[^"]+\/m\/deepseek\/deepseek-chat">/);
             assert.strictEqual((await t.get('/models/nope%2Fnope')).status, 404);
         });
 
