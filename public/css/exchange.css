@@ -211,6 +211,10 @@ html, body { overflow-x: clip; }
     text-decoration: none; font-size: .82rem;
 }
 .ex-mini:hover { border-color: var(--ovk-accent); }
+/* The kit's cells break anywhere so a long id never overflows; a provider's name and Try it break only between words,
+   and Try it stays on one line (12-16, UI note #1393: "Tr / y / it", "Open / AI" at 1280 px). */
+.ovk-table .ex-offer-name, .ovk-table .ex-mini { overflow-wrap: normal; }
+.ex-mini { white-space: nowrap; }
 
 .ex-presets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
 @media (min-width: 720px) { .ex-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
