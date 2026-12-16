@@ -191,7 +191,7 @@ function settingsPage() {
         item('/privacy/spending', 'Services that may spend your Vibes', 'When your free AI allowance is spent, let a service you use (Codes, Actor, Chat) pay from your Vibes, with a cap a run.'),
         item('/api#privacy', 'Routing and strict privacy', 'Prefer the cheapest or the fastest route; keep prompts out of every log.'),
         item('/uncensored', 'Adult models (18+)', 'Opt in to uncensored models. The content floor applies on every request.'),
-    ], { flush: true })}</section>`);
+    ], { flush: true })}<p class="xd-note">This account stores no routing or privacy default: API callers choose both on each request, and the API document explains the choices.</p></section>`);
 }
 
 function unavailablePage() {
