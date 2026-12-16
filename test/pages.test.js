@@ -10,6 +10,26 @@ const { createFakeAi, downAi } = require('./helpers/ai');
 const contracts = require('openvibe-contracts');
 
 (async () => {
+    await check('live model rows and /why never treat a down quote as free or callable', async () => {
+        const { table } = require('../server/views/platform');
+        const { whyPage } = require('../server/views/exchange');
+        const m = createFakeAi().catalogData.models[0];
+        const down = { ...m.offers[0], provider: 'offline', provider_name: 'Alpine Cloud', status: 'down' };
+        const row = (offers, meta) => table([{ ...m, offers }], meta);
+        const unavailable = row([down]);
+        assert.match(unavailable, /Unavailable/);
+        assert.doesNotMatch(unavailable, /Free to try|free capacity|Try in Chat|0\.28/);
+        const up = { ...down, provider: 'other', provider_name: 'Acme Cloud', status: 'up', free_tier: false, price: { in: 4, out: 8 } };
+        const meta = new Map([[m.slug, { provider: 'offline', price: down.price }]]);
+        assert.doesNotMatch(row([down, up], meta), /0\.28|Free to try|Unavailable/);
+        assert.match(row([down, up], meta), /Try in Chat/);
+        assert.match(row([{ ...up, price: null, free: true }]), /free capacity/);
+        assert.match(row([{ ...up, price: null, free: false }]), /Price unknown/);
+        const why = whyPage({ catalog: { models: [{ ...m, offers: [down, up] }] } });
+        assert.doesNotMatch(why, /Alpine Cloud/);
+        assert.match(why, /Acme Cloud/);
+    });
+
     const ai = createFakeAi();
     const t = await boot({ ai });
     try {

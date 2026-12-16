@@ -3,6 +3,7 @@ const kit = require('openvibe-shared/kit');
 const glyphs = require('openvibe-shared/glyphs');
 const thread = require('openvibe-shared/thread');
 const legacy = require('./exchange');
+const available = (m) => (m.offers || []).filter(legacy.availableOffer);
 const listed = (catalog) => legacy.chatModels(catalog);
 const unavailable = (catalog) =>
     catalog.unavailable
@@ -22,12 +23,12 @@ const metric = (v, unit = '') =>
         ? 'Not measured'
         : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`;
 const best = (m) =>
-    [...(m.offers || [])]
+    available(m)
         .filter((o) => o.price)
         .sort(
             (a, b) => a.price.in + a.price.out - b.price.in - b.price.out,
         )[0] ||
-    (m.offers || [])[0] ||
+    available(m)[0] ||
     {};
 const chat = (m) =>
     `https://openvibe.chat/vibe?models=${encodeURIComponent(id(m))}`;
@@ -73,10 +74,17 @@ function table(models, searchMeta = null) {
         text: 'The registry below lists every model a provider names, routed or not.',
         action: { href: '/models#directory-more', label: 'See the registry', kind: 'quiet' } });
     return `<ul class="xm-list">${models.map((m) => {
-        const found = searchMeta && searchMeta.get(id(m));
+        const offers = available(m);
+        const match = searchMeta && searchMeta.get(id(m));
+        // A search snapshot may still quote a provider the catalogue now marks down.
+        const matchedOffer = match && offers.find((a) => a.provider === match.provider || a.provider_name === match.provider);
+        const allUp = offers.length > 0 && offers.length === m.offers.length;
+        const found = matchedOffer || allUp ? match : null;
         const o = found ? { price: found.price, speed: found.speed, provider_name: found.provider } : best(m);
+        const quote = found ? (matchedOffer || {}) : o;
         const badges = [
-            (m.offers || []).some(free) ? kit.badge('Free to try') : (m.offers || []).some(paused) ? kit.badge('Free paused') : '',
+            !offers.length ? kit.badge('Unavailable') : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
+            offers.some(free) ? kit.badge('Free to try') : offers.some(paused) ? kit.badge('Free paused') : '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
         ].filter(Boolean).join(' ');
@@ -84,7 +92,7 @@ function table(models, searchMeta = null) {
         const fact = (label, value) => (value == null || value === '–' || value === '– / –' ? '' : `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`);
         return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}">${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${badges ? `<span class="xm-badges">${badges}</span>` : ''}</div>`
             + `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${found ? fact('Quality', found.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : 'Not measured') : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`
-            + `<p class="xm-acts">${kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } })} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
+            + `<p class="xm-acts">${offers.length ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
     }).join('')}</ul>`;
 }
 // What each way of calling costs, in the reader's words (home's Pricing section and /pricing). Opus, 11-09.
@@ -239,7 +247,7 @@ function home({ catalog, usage, viewer, fresh = [], directory = null }) {
     const stat = ([v, label, icon, href]) => (v == null || v === 0 || v === '' ? '' : `<li>${href ? `<a href="${href}">` : '<span>'}<span class="xh-st-ic" aria-hidden="true">${glyph(icon)}</span><span class="xh-st-t">${count(v)}<small>${esc(label)}</small></span>${href ? '</a>' : '</span>'}</li>`);
     // A figure nobody has measured is left out, never shown as "Not measured".
     const numbers = `<ul class="xh-stats" aria-label="Exchange in numbers" data-ov-reveal>${[
-        [models.length || null, 'ready to call', 'check', '/models'],
+        [models.filter((m) => available(m).length).length || null, 'ready to call', 'check', '/models'],
         [tracked.length || null, providers ? `tracked · ${providers} providers` : 'models tracked', 'layers', '/models#directory-more'],
         [tokens ? compact(tokens) : null, 'tokens this week', 'chart', null],
         [catalog.median_reply_ms == null ? null : metric(catalog.median_reply_ms, ' ms'), 'median reply', 'clock', '/status'],
@@ -325,7 +333,7 @@ function modelsPage({ catalog, query = {}, searchResults = null }) {
     const filters = modelSearch(query, true, suggest);
     // Filters that match nothing go last (still there, still saying 0), so the row starts with what narrows.
     const ordered = [...chips.filter((c) => !c.includes('is-empty')), ...chips.filter((c) => c.includes('is-empty'))];
-    const sub = rows.length ? `${rows.length} to call now · live prices, measured speed` : 'None to call now match · the registry is below';
+    const sub = rows.length ? `${rows.filter((m) => available(m).length).length} to call now · live prices, measured speed` : 'None to call now match · the registry is below';
     return `<div class="ex-wrap xp xm-page">${kit.head({ title: 'Models', sub })}${unavailable(catalog)}<div class="xm-find">${filters}<nav class="ex-chips" aria-label="Model filters">${ordered.join('')}</nav></div>${table(rows, searchMeta)}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
 }
 module.exports = { computePage, home, modelsPage, pricing, pricingPage, table };
