@@ -260,6 +260,10 @@ const contracts = require('openvibe-contracts');
         await check('status is measured: down and degraded carry a plain reason and since when', async () => {
             const offer = ai.catalogData.models[0].offers[0];
             try {
+                // Up says it is the state now, beside a period's uptime and errors (UI note #1430).
+                const up = await t.get('/m/deepseek/deepseek-chat');
+                assert.ok(up.text.includes('Up now') && up.text.includes('the last hour'), 'up is labelled now');
+                assert.ok(/<th[^>]*>Now<\/th>/.test(up.text), 'the column says Now');
                 offer.status = 'down';
                 offer.status_reason = 'the provider says the account is out of credit';
                 offer.status_since = '2026-11-09T09:00:00.000Z';

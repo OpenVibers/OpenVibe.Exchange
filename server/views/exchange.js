@@ -147,10 +147,12 @@ function answerPrivacy(result) {
 const freeTier = (o) => Boolean(o && (o.free_now !== undefined ? o.free_now === true : o.free_tier === true));
 // A free-tier offer whose provider cannot answer right now (out of credit, or down): said, never promised.
 const freePaused = (o) => Boolean(o && o.free_tier === true && o.free_now === false);
-/** An offer's measured status: up, degraded (over 5% of the last hour's requests) or down (its circuit is open), with the plain reason and since when. */
+/** An offer's measured status: up, degraded (over 5% of the last hour's requests) or down (its circuit is open), with the plain reason and since when.
+ *  It is the state now (the last hour), said so beside a period's uptime and errors (12-16, UI note #1430: a green Up sat
+ *  beside 0.0% uptime and 100.0% errors over 7 days, and a reader could not tell which was now). */
 const statusCell = (o) => {
     const s = String((o && o.status) || 'up');
-    if (s === 'up') return kit.badge('Up', 'ok');
+    if (s === 'up') return `${kit.badge('Up now', 'ok')}<br><small class="ex-muted">the last hour</small>`;
     const why = o.status_reason ? `<br><small>${esc(o.status_reason)}</small>` : '';
     const since = o.status_since ? `<br><small class="ex-muted">since ${esc(String(o.status_since).slice(0, 16).replace('T', ' '))} UTC</small>` : '';
     return `${kit.badge(s === 'down' ? 'Down' : 'Degraded', s === 'down' ? 'bad' : 'warn')}${why}${since}`;
@@ -423,7 +425,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
 
     const columns = [
         { key: 'provider', label: 'Offer', primary: true, html: true },
-        { key: 'status', label: 'Status', html: true },
+        { key: 'status', label: 'Now', html: true },
         { key: 'price', label: 'In / out per M', html: true },
         { key: 'speed', label: 'Speed', html: true },
         { key: 'first', label: 'First token' },
@@ -1071,7 +1073,7 @@ ${unavailable(catalog, 'The status board')}
 ${panel({ title: 'Uptime per offer', note: `Status is measured: down while an offer's circuit is open (with the plain reason), degraded when more than 5% of at least 10 requests in the last hour failed, up otherwise. Uptime is measured from real requests in ${windowSaid(window)}; an offer with no traffic has no uptime to show, and says so.`, id: 'uptime', body: windowSwitch('/status', window, 'uptime') + (rows.length ? kit.table({ columns: [
         { key: 'model', label: 'Model', primary: true, html: true },
         { key: 'provider', label: 'Offer' },
-        { key: 'status', label: 'Status', html: true },
+        { key: 'status', label: 'Now', html: true },
         { key: 'uptime', label: 'Uptime', html: true },
         { key: 'traffic', label: `Requests, ${windowShort(window)}` },
         { key: 'speed', label: 'p95' },
