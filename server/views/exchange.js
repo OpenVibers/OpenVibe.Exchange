@@ -1132,7 +1132,11 @@ ${panel({ title: 'Where those things live now', body: `<ul class="ex-list">
 function ownPage({ status = null, endpoints = [], quote = null, viewer = null, error = null, signedIn = false }) {
     const models = (status && status.models) || [];
     const off = !status || status.enabled !== true;
-    const why = (status && (status.reason || (status.reasons || []).join(' '))) || 'The endpoint service is not reachable right now.';
+    // Why it is off, in its own words: AI that answers "off" without a reason is switched off, not unreachable (12-16, UI
+    // note #1303: the page said "not reachable" while AI answered and quotes worked). Unreachable only when it did not answer.
+    const why = status
+        ? ((status.reason || (status.reasons || []).join(' ')) || 'Private endpoints are switched off for now: nothing can be rented yet. You can still compare today\'s GPU prices below.')
+        : 'The endpoint service is not reachable right now.';
     const modelOptions = models.map((m) => `<option value="${esc(m.key)}">${esc(m.display_name)}${m.vram_mb ? ` · ${Math.round(m.vram_mb / 1024)} GB` : ''}</option>`).join('');
     const statusWords = (e) => {
         const s = String(e.status || '');
