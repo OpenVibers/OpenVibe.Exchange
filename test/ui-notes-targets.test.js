@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('assert'), fs=require('fs'), path=require('path');
+const views=fs.readFileSync(path.join(__dirname,'..','server','views','exchange.js'),'utf8');
+const dash=fs.readFileSync(path.join(__dirname,'..','server','views','dashboard.js'),'utf8');
+const platform=fs.readFileSync(path.join(__dirname,'..','server','views','platform.js'),'utf8');
+const css=fs.readFileSync(path.join(__dirname,'..','public','css','exchange.css'),'utf8');
+assert.ok(views.includes("label: '95% of requests faster than (ms)'"), 'the latency header says what p95 means');
+assert.ok(views.includes("label: 'Status changed'"), 'the timestamp header says what changed');
+assert.ok(dash.includes('This account stores no routing or privacy default'), 'settings states the per-request rule');
+assert.ok(platform.includes("'data-ov-trending': 'off'"), 'model search keeps one stable prompt');
+assert.ok(css.includes('.ex-depths-table :is(th, td):first-child { white-space: nowrap; }'), 'depth names stay whole');
+console.log('ui-notes-targets: Exchange labels and search pass');

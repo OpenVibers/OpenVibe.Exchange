@@ -1035,3 +1035,5 @@ html[data-ov-motion="off"] .rs-cite { transition: none; }
 }
 .xs-acc { display: inline-flex; align-items: center; min-height: 44px; font-size: .85rem; color: var(--ovk-muted); }
 .xs-acc:hover { color: var(--ovk-accent); }
+
+.ex-depths-table :is(th, td):first-child { white-space: nowrap; }

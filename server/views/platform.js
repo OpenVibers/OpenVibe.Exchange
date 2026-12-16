@@ -49,7 +49,7 @@ const modelSearch = (query = {}, filters = false, suggest = null) => {
         options, attrs: { 'data-ovc-no-draft': '', 'data-ovc-no-more': '', 'data-ovc-no-files': '', style: '--ovt-line:var(--border,#1f2d47);--ovt-accent:var(--accent,#3b82f6)',
             // What rotates in the box (openvibe-shared ov-trending, 4.284.0): this page's own models, never the network's
             // trending people (the owner, 11-16: "the suggestions … animated … shared with the other sites").
-            ...(Array.isArray(suggest) && suggest.length ? { 'data-ov-trending-items': JSON.stringify(suggest.slice(0, 12)) } : {}) },
+            ...(Array.isArray(suggest) && suggest.length ? { 'data-ov-trending-items': JSON.stringify(suggest.slice(0, 12)), 'data-ov-trending': 'off' } : {}) },
         commands: [{ name: 'gemini', hint: 'Find Gemini models', insert: 'gemini' },
             { name: 'gpt', hint: 'Find GPT models', insert: 'gpt' }],
     });
