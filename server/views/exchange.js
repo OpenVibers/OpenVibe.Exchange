@@ -885,7 +885,7 @@ function sellPage({ catalog, usage, pool = null, community = null, signedIn = fa
     // The pool card sits under the single-machine one, only for a signed-in person. With fewer than two machines
     // it is one line and the install link (part 4 of the design).
     const poolSection = !signedIn || !pool ? '' : pool.error
-        ? panel({ title: 'Pool your machines', id: 'pool', body: kit.notice({ kind: 'warn', text: esc(pool.error) }) })
+        ? panel({ title: 'Pool your machines', id: 'pool', body: kit.notice({ kind: 'warn', text: pool.error }) })
         : (pool.candidates || []).length < 2
             ? panel({ title: 'Pool your machines', id: 'pool', body: `<p class="ex-prose">Pooling needs two or more of your machines on the same network. Add one with <a href="https://openvibe.link">OpenVibe Link</a>.</p>` })
             : poolPanel({ pool, community });
@@ -1163,14 +1163,14 @@ function ownPage({ status = null, endpoints = [], quote = null, viewer = null, e
         : kit.empty({ icon: 'spark', title: 'No endpoint yet', text: 'Pick a model below, or bring your own weights, and your private endpoint starts when a GPU is free.' });
     return `<div class="ex-wrap ex-page">
 ${kit.head({ title: 'Your own endpoint', sub: 'A private GPU for one model, or your own weights. It scales to zero when you stop using it.' })}
-${error ? kit.notice({ kind: 'warn', text: esc(error) }) : ''}
+${error ? kit.notice({ kind: 'warn', text: error }) : ''}
 ${panel({ title: 'Compare before renting', id: 'quote', body: `<p class="ex-prose">A quote does not start a GPU or charge your Vibes. Prices and availability can change before launch.</p>
 <form method="get" action="/own/quote" class="ovk-form"><label for="quote-model">Model</label><select id="quote-model" name="model">${modelOptions}</select>
 <label for="quote-strategy">Placement</label><select id="quote-strategy" name="strategy"><option value="cheapest">Cheapest</option><option value="fastest">Fastest</option><option value="automatic">Automatic across marketplaces</option><option value="private">Most private</option><option value="own">On my machine</option></select>${kit.button({ label: 'Get a quote', type: 'submit' })}</form>
 ${quote ? `<div role="status"><p>${quote.selected ? `${esc(quote.selected.marketplace)} · ${esc(quote.selected.gpu_name)} · ${esc(quote.selected.region)} · $${esc(quote.selected.price_per_hour)} per hour` : 'No eligible marketplace GPU.'}</p><p>${esc((quote.reasons || []).join(' · '))}</p><p>Base GPU price; storage and network charges may add to it. Quote only. Nothing was rented.</p></div>` : ''}
 <p class="ex-small">Most private and On my machine require your Link machine or OpenVibe capacity; a private endpoint on a third-party GPU does not meet those placement rules. <a href="https://openvibe.link">Connect your machine</a>.</p>` })}
 
-${off ? `<div class="ex-card"><div class="ex-sec-body">${kit.notice({ kind: 'warn', text: esc(why) })}<p class="ex-prose">It turns on when the owner adds a GPU provider key and a monthly cap in the admin panel, and turns pay-as-you-go on. Nothing is rented before then.</p></div></div>` : ''}
+${off ? `<div class="ex-card"><div class="ex-sec-body">${kit.notice({ kind: 'warn', text: why })}<p class="ex-prose">It turns on when the owner adds a GPU provider key and a monthly cap in the admin panel, and turns pay-as-you-go on. Nothing is rented before then.</p></div></div>` : ''}
 ${!off && !signedIn ? `${kit.notice({ kind: 'info', text: 'Sign in to start a private endpoint.' })}<p>${kit.button({ href: '/auth/login?next=%2Fown', label: 'Sign in' })}</p>` : ''}
 ${!off ? `${panel({ title: 'Pick a model', id: 'model', body: models.length ? `<p class="ex-prose">The GPU is yours alone: only your own sign-in can call it, and it is never listed as an offer. The price is the cheapest GPU that fits, per hour; your Vibes pay for the seconds it runs.</p>
 <form method="post" action="/own" class="ovk-form">
@@ -1351,7 +1351,7 @@ ${kit.button({ label: 'Ask and see why', type: 'submit' })}</form>`
 ${kit.head({ title: 'Why this model', sub: 'Every answer carries its receipt: what the router optimised, who answered, and why the others did not.', actions: [kit.button({ href: '/models', label: 'Models', kind: 'quiet' })] })}
 ${panel({ title: 'The rule', id: 'rule', body: `<ol class="ex-list">${EXPLAIN_WHY.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
 <p class="ex-prose">It is the same router behind every Chat answer, every model page and every call to the endpoint; the receipt on a run is the router's own explanation, not a copy written for the page.</p>` })}
-${problem ? kit.notice({ kind: 'warn', text: esc(problem) }) : ''}
+${problem ? kit.notice({ kind: 'warn', text: problem }) : ''}
 ${result ? explainPanel(result) : ''}
 ${panel({ title: result ? 'Ask another' : 'Try it', id: 'try', body: form })}
 ${panel({ title: 'The live offers it is choosing between', id: 'offers', note: 'The cheapest priced offers in the catalog right now, with their measured speed and uptime.', body: sampleRows.length ? kit.table({ columns: [{ key: 'model', label: 'Model', primary: true, html: true }, { key: 'offer', label: 'Offer' }, { key: 'price', label: 'In / out per M' }, { key: 'speed', label: 'Speed' }, { key: 'uptime', label: 'Uptime' }], rows: sampleRows, label: 'Live offers', stack: true }) : kit.empty({ icon: 'spark', title: 'No priced offer right now', text: 'When an offer is live, it appears here with its price, speed and uptime.' }) })}
