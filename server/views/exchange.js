@@ -51,7 +51,7 @@ const lifecycleLines = (offers) => {
     return lines;
 };
 const blended = (price) => (price ? (Number(price.in) + Number(price.out)) / 2 : Number.POSITIVE_INFINITY);
-const cheapest = (m) => (m.offers || []).filter((o) => o.price).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
+const cheapest = (m) => (m.offers || []).filter((o) => o.price && String((o && o.status) || 'up') !== 'down').sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
 const hrefOf = (m) => `/m/${String(m.slug).split('/').map(encodeURIComponent).join('/')}`;
 const providerCount = (models) => new Set(models.flatMap((m) => (m.offers || []).map((o) => o.provider))).size;
 const offerCount = (models) => models.reduce((n, m) => n + (m.offers || []).length, 0);
