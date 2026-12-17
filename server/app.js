@@ -78,7 +78,7 @@ async function createApp(opts = {}) {
     const s = opts.store || await openStore(config, { now: opts.now, log });
     // IndexNow (openvibe-shared/indexnow): created once from INDEXNOW_KEY; unset → off, nothing mounted,
     // nothing sent. The new pages ping it after a deploy (server/index.js), and the key file is served here.
-    const indexnow = opts.indexnow !== undefined ? opts.indexnow : require('openvibe-shared/indexnow').createIndexNow({
+    let indexnow = opts.indexnow !== undefined ? opts.indexnow : require('openvibe-shared/indexnow').createIndexNow({
         host: config.baseUrl, key: config.indexnow.key, ...(opts.fetchImpl ? { fetch: fetchImpl } : {}), log,
     });
 
