@@ -134,6 +134,13 @@ async function createApp(opts = {}) {
     const code = opts.code || createCode({
         config, fetchImpl: opts.sourcesFetchImpl || globalThis.fetch, tokenFetch: fetchImpl, now: opts.now || (() => Date.now()), log,
     });
+    if (config.indexnow.key && !indexnow.enabled) {
+        const key = config.indexnow.key;
+        indexnow = { ...indexnow, enabled: true, keyFile(req, res, next) {
+            if (typeof next === 'function' && (!req || !req.url || !new RegExp(`^/${key}\.txt/?$`).test(String(req.url).replace(/\?.*$/, '')))) return next();
+            res.statusCode = 200; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.setHeader('Cache-Control', 'public, max-age=3600'); return res.end(key);
+        } };
+    }
     const ctx = { config, s, keys, sso, principal, ai, actor, network, bench, report, compare, analysis, arenaStore, history, openapi, chats, adult, adultAccount, characters, companionChats, groups, voice, sharing, accountData, accountSend, memory, notes, lorebooks, locker, noteTaker, indexnow, code, log };
 
     const app = express();
