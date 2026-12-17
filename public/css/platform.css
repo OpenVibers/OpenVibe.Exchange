@@ -949,3 +949,6 @@ html[data-ov-motion="off"] #xs-live .xs-hit.is-new, html[data-ov-motion="off"] .
 .xp-q-a a { min-height: 36px; margin-top: 6px; padding: 0 14px; border-radius: 999px; background: color-mix(in srgb, var(--ovk-accent) 12%, transparent); }
 .xp-q-a a:hover, .xp-q-a a:focus-visible { background: color-mix(in srgb, var(--ovk-accent) 20%, transparent); }
 @media (max-width: 480px) { .xp-q-a { padding-left: 16px; } }
+
+/* Task 133 (12-16): Models search fills the 1088px page column (#1940). */
+.xm-page .ovk-find { max-width: none; width: 100%; }
