@@ -78,7 +78,7 @@ async function createApp(opts = {}) {
     const s = opts.store || await openStore(config, { now: opts.now, log });
     // IndexNow (openvibe-shared/indexnow): created once from INDEXNOW_KEY; unset → off, nothing mounted,
     // nothing sent. The new pages ping it after a deploy (server/index.js), and the key file is served here.
-    const indexnow = opts.indexnow !== undefined ? opts.indexnow : require('openvibe-shared/indexnow').createIndexNow({
+    let indexnow = opts.indexnow !== undefined ? opts.indexnow : require('openvibe-shared/indexnow').createIndexNow({
         host: config.baseUrl, key: config.indexnow.key, ...(opts.fetchImpl ? { fetch: fetchImpl } : {}), log,
     });
 
@@ -134,6 +134,13 @@ async function createApp(opts = {}) {
     const code = opts.code || createCode({
         config, fetchImpl: opts.sourcesFetchImpl || globalThis.fetch, tokenFetch: fetchImpl, now: opts.now || (() => Date.now()), log,
     });
+    if (config.indexnow.key && !indexnow.enabled) {
+        const key = config.indexnow.key;
+        indexnow = { ...indexnow, enabled: true, keyFile(req, res, next) {
+            if (typeof next === 'function' && (!req || !req.url || !new RegExp(`^/${key}\.txt/?$`).test(String(req.url).replace(/\?.*$/, '')))) return next();
+            res.statusCode = 200; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.setHeader('Cache-Control', 'public, max-age=3600'); return res.end(key);
+        } };
+    }
     const ctx = { config, s, keys, sso, principal, ai, actor, network, bench, report, compare, analysis, arenaStore, history, openapi, chats, adult, adultAccount, characters, companionChats, groups, voice, sharing, accountData, accountSend, memory, notes, lorebooks, locker, noteTaker, indexnow, code, log };
 
     const app = express();
@@ -191,7 +198,7 @@ async function createApp(opts = {}) {
     // IndexNow's key file (/<key>.txt), when a key is configured.
     // The key file whenever a key is set: openvibe-shared 4.466.0 (#815) silences pings under NODE_ENV=test and drills
     // (enabled false), but serving the file sends nothing.
-    if (config.indexnow.key && indexnow.keyFile) app.use(indexnow.keyFile);
+    if (config.indexnow.key && indexnow.keyFile) { app.get(`/${config.indexnow.key}.txt`, indexnow.keyFile); app.use(indexnow.keyFile); }
     release.mount(app, { registry: metrics.registry });
     const readiness = createServiceReadiness({ s, config, release: release.release, valkey, sso });
     app.get('/api/ready', readiness.handler);
