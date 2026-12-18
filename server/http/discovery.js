@@ -91,11 +91,12 @@ function createDiscoveryRoutes(ctx) {
         const [catalog, directory] = await Promise.all([ai.catalog(), ai.directory?.() || { models: [] }]);
         const active = new Set((catalog.models || []).map(m => m.slug));
         const listed = new Map((directory.models || []).map(m => [String(m.id || '').toLowerCase(), m]));
-        const generated = catalog.generated_at || null;
+        // Per-model dates only: a catalog refresh time is not a model's publication time, and undated models stay
+        // undated (items without dates sort after dated ones; a generated_at-only refresh must not churn the feed).
         return [...(catalog.models || []).slice(0, 5000).map((m) => {
             const d = listed.get(String(m.slug || '').toLowerCase()) || {};
             const offerUpdated = (m.offers || []).map(o => o.updated_at).filter(Boolean).sort().pop();
-            const at = stampOf(d.first_seen_at, d.updated_at, offerUpdated, d.price?.checked_at, generated);
+            const at = stampOf(d.first_seen_at, d.updated_at, m.updated_at, m.last_seen_at, offerUpdated, d.price?.checked_at, m.price?.checked_at);
             return {
                 id: m.slug,
                 path: `/m/${m.slug.split('/').map(encodeURIComponent).join('/')}`,
@@ -105,7 +106,7 @@ function createDiscoveryRoutes(ctx) {
                 changefreq: 'daily', priority: 0.7,
             };
         }), ...(directory.models || []).filter(m => !active.has(m.id)).slice(0, 5000).map(m => {
-            const at = stampOf(m.first_seen_at, m.updated_at, m.retired_at, m.price?.checked_at, generated);
+            const at = stampOf(m.first_seen_at, m.updated_at, m.retired_at, m.price?.checked_at);
             return {
                 id: m.id,
                 path: require('../model-directory').href(m.id), title: m.name,
@@ -121,7 +122,13 @@ function createDiscoveryRoutes(ctx) {
     const modelFeedItems = async () => {
         let rows = [];
         try { rows = await modelPages(); } catch (e) { rows = []; }
-        return rows.filter((r) => r && r.id && r.path && r.title).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
+        return rows.filter((r) => r && r.id && r.path && r.title)
+            .sort((a, b) => {
+                if (a.at && b.at) return b.at.localeCompare(a.at) || String(a.path).localeCompare(String(b.path));
+                if (a.at) return -1;
+                if (b.at) return 1;
+                return String(a.path).localeCompare(String(b.path));
+            })
             .slice(0, 100).map((r) => ({
                 title: String(r.title).slice(0, 160),
                 link: abs(r.path),

@@ -53,6 +53,31 @@ const { createFakeAi, downAi } = require('./helpers/ai');
             assert.ok(llms.text.includes('https://openvibe.exchange/feed.atom'));
         });
 
+        await check('catalog refresh time is not a model date and does not churn the feed', async () => {
+            const ai = createFakeAi();
+            const firstBoot = await boot({ ai });
+            let baseline;
+            try { baseline = await firstBoot.get('/feed.xml'); } finally { await firstBoot.close(); }
+            const refreshedAi = createFakeAi();
+            const original = refreshedAi.catalog.bind(refreshedAi);
+            refreshedAi.catalog = async () => ({ ...(await original()), generated_at: '2026-12-18T12:00:00.000Z' });
+            const second = await boot({ ai: refreshedAi });
+            try {
+                const rss = await second.get('/feed.xml');
+                assert.strictEqual(rss.text, baseline.text, 'a refresh changing only generated_at leaves the feed identical');
+                assert.strictEqual(rss.headers.get('etag'), baseline.headers.get('etag'), 'ETag does not churn on a refresh timestamp');
+                const block = (name) => {
+                    const at = rss.text.indexOf(`<item><title>${name}</title>`);
+                    assert.ok(at >= 0, `${name} is listed`);
+                    return rss.text.slice(at, rss.text.indexOf('</item>', at) + 7);
+                };
+                assert.ok(!block('DeepSeek Chat').includes('<pubDate>'), 'undated models do not get an invented date');
+                assert.ok(block('Qwen3 32B').includes('<pubDate>'), 'a model with its own dated offer keeps that date');
+                const items = [...rss.text.matchAll(/<item><title>([^<]*)<\/title>/g)].map((m) => m[1]);
+                assert.strictEqual(items[0], 'anonymous-silver', 'a genuinely new dated model outranks undated catalog entries');
+            } finally { await second.close(); }
+        });
+
         await check('an AI outage answers an honest empty feed, not a 500', async () => {
             const down = await boot({ ai: downAi });
             try {
