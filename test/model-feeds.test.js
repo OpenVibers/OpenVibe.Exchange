@@ -35,7 +35,11 @@ const { createFakeAi, downAi } = require('./helpers/ai');
             assert.ok(atom.text.includes('<feed xmlns="http://www.w3.org/2005/Atom"'));
             assert.ok(atom.text.includes('<id>https://openvibe.exchange/models</id>'));
             assert.ok(atom.text.includes('<link rel="self" href="https://openvibe.exchange/feed.atom"/>'));
-            assert.ok(atom.text.includes('<entry><id>urn:openvibe.exchange:model:deepseek/deepseek-chat</id><title>DeepSeek Chat</title><link href="https://openvibe.exchange/m/deepseek/deepseek-chat"/>'));
+            const entries = [...atom.text.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((m) => m[1]);
+            assert.ok(entries.length >= 2, `dated Atom entries: ${entries.length}`);
+            for (const entry of entries) assert.match(entry, /<updated>\d{4}-\d{2}-\d{2}T[^<]+<\/updated>/, 'every Atom entry carries its own updated date');
+            assert.ok(!atom.text.includes('urn:openvibe.exchange:model:deepseek/deepseek-chat'), 'undated models stay out of Atom');
+            assert.ok(atom.text.includes('<entry><id>urn:openvibe.exchange:model:qwen/qwen3-32b</id><title>Qwen3 32B</title><link href="https://openvibe.exchange/m/qwen/qwen3-32b"/><published>2026-11-06T00:00:00.000Z</published><updated>2026-11-06T00:00:00.000Z</updated>'), 'a dated model is in Atom');
             assert.ok(atom.text.includes('<updated>2026-11-11T00:00:00.000Z</updated>'), 'latest dated item');
 
             const cached = await t.get('/feed.xml', { headers: { 'If-None-Match': rss.headers.get('etag') } });
@@ -56,8 +60,11 @@ const { createFakeAi, downAi } = require('./helpers/ai');
         await check('catalog refresh time is not a model date and does not churn the feed', async () => {
             const ai = createFakeAi();
             const firstBoot = await boot({ ai });
-            let baseline;
-            try { baseline = await firstBoot.get('/feed.xml'); } finally { await firstBoot.close(); }
+            let baseline, baselineAtom;
+            try {
+                baseline = await firstBoot.get('/feed.xml');
+                baselineAtom = await firstBoot.get('/feed.atom');
+            } finally { await firstBoot.close(); }
             const refreshedAi = createFakeAi();
             const original = refreshedAi.catalog.bind(refreshedAi);
             refreshedAi.catalog = async () => ({ ...(await original()), generated_at: '2026-12-18T12:00:00.000Z' });
@@ -66,6 +73,10 @@ const { createFakeAi, downAi } = require('./helpers/ai');
                 const rss = await second.get('/feed.xml');
                 assert.strictEqual(rss.text, baseline.text, 'a refresh changing only generated_at leaves the feed identical');
                 assert.strictEqual(rss.headers.get('etag'), baseline.headers.get('etag'), 'ETag does not churn on a refresh timestamp');
+                const atom = await second.get('/feed.atom');
+                assert.strictEqual(atom.text, baselineAtom.text, 'a generated_at-only refresh leaves the Atom feed identical');
+                assert.strictEqual(atom.headers.get('etag'), baselineAtom.headers.get('etag'), 'Atom ETag does not churn');
+                assert.ok(atom.text.includes('<entry>') && !atom.text.includes('<title>DeepSeek Chat</title>'), 'undated models are excluded from Atom');
                 const block = (name) => {
                     const at = rss.text.indexOf(`<item><title>${name}</title>`);
                     assert.ok(at >= 0, `${name} is listed`);

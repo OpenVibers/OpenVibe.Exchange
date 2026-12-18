@@ -119,26 +119,28 @@ function createDiscoveryRoutes(ctx) {
 
     // The model listing as RSS and Atom (openvibe-shared/seo.feedXml): every public model, newest first, with the
     // same paths and wording the sitemap and llms.txt use. An AI outage leaves an honest empty feed, never a 500.
-    const modelFeedItems = async () => {
+    const modelFeedItems = async (format) => {
         let rows = [];
         try { rows = await modelPages(); } catch (e) { rows = []; }
-        return rows.filter((r) => r && r.id && r.path && r.title)
+        const sorted = rows.filter((r) => r && r.id && r.path && r.title)
             .sort((a, b) => {
                 if (a.at && b.at) return b.at.localeCompare(a.at) || String(a.path).localeCompare(String(b.path));
                 if (a.at) return -1;
                 if (b.at) return 1;
                 return String(a.path).localeCompare(String(b.path));
-            })
-            .slice(0, 100).map((r) => ({
-                title: String(r.title).slice(0, 160),
-                link: abs(r.path),
-                guid: `urn:openvibe.exchange:model:${r.id}`,
-                description: String(r.text || r.title).replace(/\s+/g, ' ').trim().slice(0, 500),
-                ...(r.at ? { published: r.at, updated: r.at } : {}),
-            }));
+            });
+        // Atom requires <updated> on every entry, so undated models stay in RSS only (unless they gain a stable date).
+        const selected = (format === 'atom' ? sorted.filter((r) => r.at) : sorted).slice(0, 100);
+        return selected.map((r) => ({
+            title: String(r.title).slice(0, 160),
+            link: abs(r.path),
+            guid: `urn:openvibe.exchange:model:${r.id}`,
+            description: String(r.text || r.title).replace(/\s+/g, ' ').trim().slice(0, 500),
+            ...(r.at ? { published: r.at, updated: r.at } : {}),
+        }));
     };
     const sendModelFeed = async (req, res, format) => {
-        const items = await modelFeedItems();
+        const items = await modelFeedItems(format);
         const updated = items.map(it => it.updated || it.published).filter(Boolean).sort().pop() || siteUpdated() || undefined;
         const xml = seo.feedXml({
             title: 'OpenVibe.Exchange: AI models and prices',
