@@ -7,6 +7,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('node:crypto');
 const seo = require('openvibe-shared/seo');
 const cache = require('openvibe-shared/cache-policy');
 const { asyncRouter } = require('./router');
@@ -78,20 +79,77 @@ function createDiscoveryRoutes(ctx) {
         } catch (e) { return []; }
     }
 
+    const stampOf = (...values) => {
+        for (const value of values) {
+            if (value == null || value === '') continue;
+            const t = Date.parse(String(value));
+            if (Number.isFinite(t)) return new Date(t).toISOString();
+        }
+        return null;
+    };
     async function modelPages() {
         const [catalog, directory] = await Promise.all([ai.catalog(), ai.directory?.() || { models: [] }]);
         const active = new Set((catalog.models || []).map(m => m.slug));
-        return [...(catalog.models || []).slice(0, 5000).map((m) => ({
-            path: `/m/${m.slug.split('/').map(encodeURIComponent).join('/')}`,
-            title: m.name,
-            text: `${m.family} · ${m.offers.length} offers${m.uncensored ? ' · 18+' : ''}`,
-            changefreq: 'daily', priority: 0.7,
-        })), ...(directory.models || []).filter(m => !active.has(m.id)).slice(0, 5000).map(m => ({
-            path: require('../model-directory').href(m.id), title: m.name,
-            text: `${m.provider_name || m.provider} · ${m.status} · ${m.context_window || 'unknown'} context`,
-            changefreq: m.status === 'retired' ? 'monthly' : 'daily', priority: 0.5,
-        }))];
+        const listed = new Map((directory.models || []).map(m => [String(m.id || '').toLowerCase(), m]));
+        const generated = catalog.generated_at || null;
+        return [...(catalog.models || []).slice(0, 5000).map((m) => {
+            const d = listed.get(String(m.slug || '').toLowerCase()) || {};
+            const offerUpdated = (m.offers || []).map(o => o.updated_at).filter(Boolean).sort().pop();
+            const at = stampOf(d.first_seen_at, d.updated_at, offerUpdated, d.price?.checked_at, generated);
+            return {
+                id: m.slug,
+                path: `/m/${m.slug.split('/').map(encodeURIComponent).join('/')}`,
+                title: m.name,
+                text: `${m.family} · ${m.offers.length} offers${m.uncensored ? ' · 18+' : ''}`,
+                ...(at ? { at } : {}),
+                changefreq: 'daily', priority: 0.7,
+            };
+        }), ...(directory.models || []).filter(m => !active.has(m.id)).slice(0, 5000).map(m => {
+            const at = stampOf(m.first_seen_at, m.updated_at, m.retired_at, m.price?.checked_at, generated);
+            return {
+                id: m.id,
+                path: require('../model-directory').href(m.id), title: m.name,
+                text: `${m.provider_name || m.provider} · ${m.status} · ${m.context_window || 'unknown'} context`,
+                ...(at ? { at } : {}),
+                changefreq: m.status === 'retired' ? 'monthly' : 'daily', priority: 0.5,
+            };
+        })];
     }
+
+    // The model listing as RSS and Atom (openvibe-shared/seo.feedXml): every public model, newest first, with the
+    // same paths and wording the sitemap and llms.txt use. An AI outage leaves an honest empty feed, never a 500.
+    const modelFeedItems = async () => {
+        let rows = [];
+        try { rows = await modelPages(); } catch (e) { rows = []; }
+        return rows.filter((r) => r && r.id && r.path && r.title).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
+            .slice(0, 100).map((r) => ({
+                title: String(r.title).slice(0, 160),
+                link: abs(r.path),
+                guid: `urn:openvibe.exchange:model:${r.id}`,
+                description: String(r.text || r.title).replace(/\s+/g, ' ').trim().slice(0, 500),
+                ...(r.at ? { published: r.at, updated: r.at } : {}),
+            }));
+    };
+    const sendModelFeed = async (req, res, format) => {
+        const items = await modelFeedItems();
+        const updated = items.map(it => it.updated || it.published).filter(Boolean).sort().pop() || siteUpdated() || undefined;
+        const xml = seo.feedXml({
+            title: 'OpenVibe.Exchange: AI models and prices',
+            link: abs('/models'),
+            description: 'Models on OpenVibe.Exchange, newest first, with their live offers, prices, speed and uptime.',
+            language: 'en',
+            publisher: { name: SITE_NAME, url: `${site}/` },
+            ...(updated ? { updated } : {}),
+            selfUrl: abs(format === 'rss' ? '/feed.xml' : '/feed.atom'),
+            items,
+        }, { format });
+        const etag = `"${crypto.createHash('sha256').update(xml).digest('hex').slice(0, 32)}"`;
+        res.type(format === 'rss' ? 'application/rss+xml' : 'application/atom+xml')
+            .set('Cache-Control', 'public, max-age=300').set('ETag', etag);
+        const inm = req.headers['if-none-match'];
+        if (inm && String(inm).split(',').some(t => t.trim() === etag || t.trim() === `W/${etag}`)) return res.status(304).end();
+        return res.send(xml);
+    };
 
     r.get('/robots.txt', (_req, res) => {
         res.type('text/plain').set('Cache-Control', TEXT).send(
@@ -137,6 +195,7 @@ function createDiscoveryRoutes(ctx) {
                 { title: 'Models', links: models.slice(0, 60).map((m) => ({ title: m.title, url: abs(m.path), note: m.text })) },
             ],
             optional: [
+                { title: 'Feeds', url: abs('/feed.xml'), note: `RSS, and Atom at ${abs('/feed.atom')}` },
                 { title: 'Sitemap', url: abs('/sitemap.xml') },
                 { title: 'Full text for language models', url: abs('/llms-full.txt') },
                 { title: 'Release metadata (JSON)', url: abs('/release.json') },
@@ -174,6 +233,9 @@ function createDiscoveryRoutes(ctx) {
         ];
         res.type('application/xml').set('Cache-Control', TEXT).send(seo.sitemapXml(urls));
     });
+
+    r.get('/feed.xml', (req, res) => sendModelFeed(req, res, 'rss'));
+    r.get('/feed.atom', (req, res) => sendModelFeed(req, res, 'atom'));
 
     return r;
 }
