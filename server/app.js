@@ -189,7 +189,9 @@ async function createApp(opts = {}) {
     }).sendStatus(204));
     app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'openvibe-exchange', name: 'OpenVibe.Exchange', version: VERSION }));
     // IndexNow's key file (/<key>.txt), when a key is configured.
-    if (indexnow.enabled) app.use(indexnow.keyFile);
+    // The key file whenever a key is set: openvibe-shared 4.466.0 (#815) silences pings under NODE_ENV=test and drills
+    // (enabled false), but serving the file sends nothing.
+    if (config.indexnow.key && indexnow.keyFile) app.use(indexnow.keyFile);
     release.mount(app, { registry: metrics.registry });
     const readiness = createServiceReadiness({ s, config, release: release.release, valkey, sso });
     app.get('/api/ready', readiness.handler);

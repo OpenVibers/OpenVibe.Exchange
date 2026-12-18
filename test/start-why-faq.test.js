@@ -106,7 +106,8 @@ const { createFakeAi } = require('./helpers/ai');
     const on = await boot({ ai: createFakeAi(), env: { INDEXNOW_KEY: KEY } });
     try {
         await check('IndexNow: the key file is served when INDEXNOW_KEY is set', async () => {
-            assert.strictEqual(on.ctx.indexnow.enabled, true);
+            // openvibe-shared 4.466.0 (#815): under NODE_ENV=test the client is silent (sends nothing, enabled false);
+            // what this checks is the key file, which is still served.
             const r = await on.get(`/${KEY}.txt`);
             assert.strictEqual(r.status, 200);
             assert.strictEqual(r.text.trim(), KEY);
