@@ -51,7 +51,10 @@ const lifecycleLines = (offers) => {
     return lines;
 };
 const blended = (price) => (price ? (Number(price.in) + Number(price.out)) / 2 : Number.POSITIVE_INFINITY);
-const cheapest = (m) => (m.offers || []).filter((o) => o.price && String((o && o.status) || 'up') !== 'down').sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
+const availableOffer = (o) => Boolean(o && o.status !== 'down');
+const unpricedLabel = (o) => !availableOffer(o) ? 'Unavailable' : o.free === true ? 'free capacity' : 'Price unknown';
+const fallbackOffer = (m) => (m.offers || []).find(availableOffer);
+const cheapest = (m) => (m.offers || []).filter((o) => availableOffer(o) && o.price).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
 const hrefOf = (m) => `/m/${String(m.slug).split('/').map(encodeURIComponent).join('/')}`;
 const providerCount = (models) => new Set(models.flatMap((m) => (m.offers || []).map((o) => o.provider))).size;
 const offerCount = (models) => models.reduce((n, m) => n + (m.offers || []).length, 0);
@@ -144,7 +147,7 @@ function answerPrivacy(result) {
 }
 
 // Free to try now: AI's free_now (a free-tier offer whose provider can answer); free_tier alone on an older AI.
-const freeTier = (o) => Boolean(o && (o.free_now !== undefined ? o.free_now === true : o.free_tier === true));
+const freeTier = (o) => Boolean(availableOffer(o) && (o.free_now !== undefined ? o.free_now === true : o.free_tier === true));
 // A free-tier offer whose provider cannot answer right now (out of credit, or down): said, never promised.
 const freePaused = (o) => Boolean(o && o.free_tier === true && o.free_now === false);
 /** An offer's measured status: up, degraded (over 5% of the last hour's requests) or down (its circuit is open), with the plain reason and since when.
@@ -199,17 +202,21 @@ function modelRow(m, { withTry = true } = {}) {
     const bits = [];
     // A stat not measured yet is left out, never printed as a dash ("– · –" read as noise in a row).
     if (best) bits.push(providerLabel(best), inOut(best.price), ...(best.speed && best.speed.p50_ms != null ? [ms(best.speed.p50_ms)] : []), ...(best.uptime != null ? [`${pct(best.uptime)} up`] : []));
-    else if (m.offers[0]) bits.push(providerLabel(m.offers[0]), 'free capacity');
+    else {
+        const offer = fallbackOffer(m);
+        if (offer) bits.push(providerLabel(offer));
+        bits.push(unpricedLabel(offer));
+    }
     const refuses = refusalText(best);
     if (refuses) bits.push(refuses);
-    const pv = privacyOf(best || m.offers[0]);
+    const pv = privacyOf(best || fallbackOffer(m));
     if (pv) bits.push(pv.short);
     if (best && tierOf(best)) bits.push(tierOf(best));
     if (best && latencyOf(best)) bits.push(latencyOf(best) + ' only');
     if (best && freeAllowanceOf(best)) bits.push(freeAllowanceOf(best));
     return `<li class="ex-mrow">
 <a class="ex-mrow-main" href="${hrefOf(m)}">${mark(familyLabel(m))}<span class="ex-mrow-text"><span class="ex-mrow-title"><b>${esc(m.name)}</b>${badgesOf(m, best)}</span><small>${bits.map((b) => esc(b)).join(' · ')}</small></span></a>
-${withTry ? `<a class="ex-try-link" href="${chatModel(m)}">Try it</a>` : ''}
+${withTry && (best || fallbackOffer(m)) ? `<a class="ex-try-link" href="${chatModel(m)}">Try it</a>` : ''}
 </li>`;
 }
 
@@ -291,7 +298,7 @@ function previewCard(preview) {
     const cells = preview.map(({ m, o }) => `<article class="ex-preview-cell">
 <header>${mark(familyLabel(m), { size: 22, label: false })}<b>${esc(m.name)}</b></header>
 <p>${esc(answerFor(m))}</p>
-<footer>${o ? `${money(o.price.in)} in · ${money(o.price.out)} out · ${ms(o.speed.p50_ms)}` : 'free capacity'}</footer>
+<footer>${o ? `${money(o.price.in)} in · ${money(o.price.out)} out · ${ms(o.speed.p50_ms)}` : unpricedLabel(fallbackOffer(m))}</footer>
 </article>`).join('');
     return `<aside class="ex-preview" aria-label="A preview of the side-by-side chat">
 <p class="ex-preview-tag">A side-by-side answer <span>example words · live prices</span></p>
@@ -446,7 +453,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
         return {
             provider: `<a class="ex-offer-name" href="#try">${esc(providerLabel(o))}</a> ${communityBadge}${freeTier(o) ? ` ${kit.badge('Free to try')}` : (freePaused(o) ? ` ${kit.badge('Free paused')}` : '')}`,
             status: statusCell(o),
-            price: (o.price ? `<b>${money(o.price.in)}</b> / ${money(o.price.out)}${o.fixed_price ? ` ${kit.badge('Fixed price')}` : ''}` : '<span class="ex-muted">free capacity</span>')
+            price: (o.price ? `<b>${money(o.price.in)}</b> / ${money(o.price.out)}${o.fixed_price ? ` ${kit.badge('Fixed price')}` : ''}` : `<span class="ex-muted">${unpricedLabel(o)}</span>`)
                 + (tierOf(o) ? `<br>${kit.badge(tierOf(o), 'accent')}` : '')
                 + (freeAllowanceOf(o) ? `<br><small>${esc(freeAllowanceOf(o))}</small>` : ''),
             speed: `${ms(o.speed.p50_ms)} <small>p50</small> · ${ms(o.speed.p95_ms)} <small>p95</small>`,
@@ -1334,7 +1341,7 @@ ${rows.length ? `<h3 class="ex-h3">Every candidate</h3>${kit.table({ columns: [{
 function whyPage({ catalog = null, viewer = null, result = null, problem = null, text = '' }) {
     const signedIn = viewer && viewer.kind === 'user' && viewer.subject;
     const offers = (catalog && catalog.models ? chatModels(catalog) : []).flatMap((m) => (m.offers || []).map((o) => ({ m, o })));
-    const sample = offers.filter((x) => x.o.price).sort((a, b) => blended(a.o.price) - blended(b.o.price)).slice(0, 6);
+    const sample = offers.filter((x) => availableOffer(x.o) && x.o.price).sort((a, b) => blended(a.o.price) - blended(b.o.price)).slice(0, 6);
     const sampleRows = sample.map(({ m, o }) => ({
         model: `<a href="${hrefOf(m)}">${esc(m.name)}</a>`,
         offer: esc(providerLabel(o)),
@@ -1388,4 +1395,4 @@ ${panel({ title: 'Still building', id: 'next', body: `<p>${kit.button({ href: '/
 </div>`;
 }
 
-module.exports = { windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, providerLabel, familyLabel, chatModels, ENDPOINT };
+module.exports = { availableOffer, unpricedLabel, windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, providerLabel, familyLabel, chatModels, ENDPOINT };
