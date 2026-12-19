@@ -45,6 +45,18 @@ const server = http.createServer((req, res) => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exchange-ddlive-'));
     const browser = await h.launch({ tmpDir });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Poll the page for a condition instead of sleeping a fixed poll cycle (2s) plus margin:
+    // the same arrival is observed as soon as the page renders it, and a condition that never
+    // arrives fails loudly with the last state instead of passing silently.
+    const until = async (page, expr, timeoutMs = 12000) => {
+        const t0 = Date.now();
+        for (;;) {
+            const v = await page.evaluate(expr).catch(() => null);
+            if (v) return v;
+            if (Date.now() - t0 > timeoutMs) throw new Error(`condition never arrived within ${timeoutMs}ms: ${expr} (last: ${JSON.stringify(v)})`);
+            await wait(100);
+        }
+    };
     const text = (sel) => `(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ''`;
     try {
         const p = await h.openPage(browser, await browser.newContext(), { width: 390, height: 844 });
@@ -52,7 +64,7 @@ const server = http.createServer((req, res) => {
         await wait(300);
         const first = await p.evaluate(text('.ddl-time'));
         assert.match(first, /^[12]:[0-5]\d so far$/, `the time running, at once (${first})`);   // 75 s ago, plus however long the page took
-        await wait(1300);
+        await until(p, `(${text('.ddl-time')}) !== ${JSON.stringify(first)}`);
         assert.notStrictEqual(await p.evaluate(text('.ddl-time')), first, 'and it ticks');
         const names = await p.evaluate("[...document.querySelectorAll('.ddl-name')].map((x) => x.textContent)");
         assert.deepStrictEqual(names, ['Planning', 'Searching', 'Choosing sites', 'Capturing', 'Analysing', 'Writing it up', 'The report'], 'every step has its own name');
@@ -61,7 +73,7 @@ const server = http.createServer((req, res) => {
         await p.evaluate('window.__same = 1');
         row.step = 'search'; row.progress = 0.2;
         row.steps = [{ key: 'plan', status: 'done', detail: '8 questions, 5 searches' }, { key: 'search', status: 'running', detail: '4 searches out' }];
-        await wait(2600);
+        await until(p, `(${text('.ddl-pct')}) === '20%' && (${text('.ddl-now')}).startsWith('Searching')`, 6000);
         assert.strictEqual(await p.evaluate('window.__same'), 1, 'a new step does not reload');
         assert.strictEqual(await p.evaluate(text('.ddl-pct')), '20%');
         assert.match(await p.evaluate(text('.ddl-now')), /Searching · 4 searches out/);
@@ -70,7 +82,7 @@ const server = http.createServer((req, res) => {
         row.steps = [{ key: 'plan', status: 'done' }, { key: 'search', status: 'done', detail: '37 sources from 6 engines' }, { key: 'choose', status: 'done', detail: '2 sites' }, { key: 'capture', status: 'running', detail: '1/2 sites' }];
         row.candidates = [{ url: 'https://linear.app', title: 'Linear', reason: 'Calm and dense', source_id: 's1', chosen: true }, { url: 'https://stripe.com', title: 'Stripe', reason: 'Clear tiers', source_id: 's2', chosen: true }];
         row.captures = [{ id: 'cap_1', source_id: 's1', url: 'https://linear.app', viewport: 390, theme: 'light' }, { id: 'cap_2', source_id: 's1', url: 'https://linear.app', viewport: 1280, theme: 'light' }];
-        await wait(2600);
+        await until(p, `[...document.querySelectorAll('.ddl-v')].map((x) => x.textContent).slice(0, 3).join(',') === '37,2,2'`, 6000);
         const s = await p.evaluate(`({ same: window.__same, det: ${text('[data-key="capture"] .ddl-det')}, tiles: [...document.querySelectorAll('.ddl-v')].map((x) => x.textContent),
             shots: document.querySelectorAll('[data-key="capture"] .ddl-cap').length, now: ${text('.ddl-site.is-now .ddl-site-name')}, why: ${text('[data-key="choose"] .ddl-site-why')} })`);
         assert.deepStrictEqual([s.same, s.det, s.shots, s.now, s.why], [1, '1/2 sites', 2, 'Stripe', 'Calm and dense'], `the capture count moves and the sites show (${JSON.stringify(s)})`);
@@ -79,7 +91,9 @@ const server = http.createServer((req, res) => {
 
         // A slow state read: one at a time, given up after 8 s.
         slow = true; const before = stateReads; maxInFlight = inFlight;
-        await wait(10500);
+        // Wait for the second read to start (the page gives the first up after 8s, then polls
+        // again) rather than a fixed 10.5s: the assertions below then read the same counters.
+        { const t0 = Date.now(); while (stateReads - before < 2 && Date.now() - t0 < 16000) await wait(100); }
         assert.ok(maxInFlight <= 1, `one read at a time (${maxInFlight})`);
         assert.ok(stateReads - before <= 2, `no reads stacked behind a slow one (${stateReads - before})`);
 
