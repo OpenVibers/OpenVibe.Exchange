@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {boot}=require('./helpers/boot');
 const {createFakeAi}=require('./helpers/ai');
+const {computePage}=require('../server/views/platform');
 (async()=>{
  const t=await boot({ai:createFakeAi()});
  try {
@@ -11,9 +12,12 @@ const {createFakeAi}=require('./helpers/ai');
   const data=JSON.parse(r.text);assert.equal(data.prices.length,14);
   assert.equal(data.prices.find(p=>p.id==='daytona-4090-preemptible').interruptible,true);
   for(const p of data.prices){assert.ok(p.hourly>0);assert.ok(p.expires_at>Date.parse(p.checked_at));assert.ok(p.source.startsWith('https://'));assert.equal(p.per_second,p.hourly/3600);}
-  // The book says where each price was read and when, and it is not yet past its review date.
+  // Review dates are fixed data; exercise freshness on both sides of the deadline, not on the CI clock.
   assert.equal(data.checked_at,'2026-12-12T00:00:00Z');   // re-read from each provider's page on 2026-12-12
-  assert.ok(data.prices.every(p=>p.expires_at>Date.now()),'the refreshed book is not expired');
+  const reviewDue=Date.parse(data.checked_at)+7*24*60*60*1000;
+  assert.ok(data.prices.every(p=>p.expires_at===reviewDue),'the book carries its one-week review date');
+  assert.doesNotMatch(computePage({...data,now:reviewDue-1}),/past their review date/);
+  assert.match(computePage({...data,now:reviewDue+1}),/past their review date/);
   for(const p of data.prices){assert.equal(p.checked_at,data.checked_at);assert.equal(p.source,{'baseten':'https://www.baseten.co/pricing','daytona':'https://www.daytona.io/pricing','e2b':'https://e2b.dev/pricing','fly':'https://docs.fly.io/about/pricing','tierhive':'https://tierhive.com/api/pricing.php','runpod':'https://www.runpod.io/pricing'}[p.provider]);}
   // TierHive's hourly VPS (12-05): its own kind, priced from its feed, billed by the hour, a whole small server.
   const vps=data.prices.filter(p=>p.kind==='vps');assert.equal(vps.length,4);
