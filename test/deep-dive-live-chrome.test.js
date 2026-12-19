@@ -19,14 +19,17 @@ if (process.env.OV_SKIP_BROWSER === '1' || !h.findChrome()) { console.log('deep-
 const ID = 'run_01TESTDEEPDIVE000000000000';
 const row = { id: ID, question: 'a pricing page', depth: 'quick', status: 'running', step: 'plan', progress: 0.05, price_usd: 0.2, site_limit: 2, created_at: new Date(Date.now() - 75000).toISOString(), steps: [{ key: 'plan', status: 'running', detail: 'Writing the questions', started_at: new Date(Date.now() - 70000).toISOString() }], candidates: [], captures: [] };
 let stateReads = 0, inFlight = 0, maxInFlight = 0, slow = false;
+const readLog = [];   // 'start:N' per read, 'abort:N' when its connection closes before an answer
 const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === `/deep-dive/${ID}/state`) {
         // In flight until the browser has the answer or has given up on it (an aborted read closes its connection).
         stateReads++; inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
-        let open = true;
-        res.on('close', () => { if (open) { open = false; inFlight--; } });
-        const answer = () => { if (!open) return; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ deep_dive: { id: ID, status: row.status, step: row.step, progress: row.progress, steps: row.steps, candidates: row.candidates, captures: row.captures, gaps: [] } })); };
+        const seq = stateReads;
+        readLog.push(`start:${seq}`);
+        let open = true, answered = false;
+        res.on('close', () => { if (open) { open = false; inFlight--; if (!answered) readLog.push(`abort:${seq}`); } });
+        const answer = () => { if (!open) return; answered = true; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ deep_dive: { id: ID, status: row.status, step: row.step, progress: row.progress, steps: row.steps, candidates: row.candidates, captures: row.captures, gaps: [] } })); };
         return slow ? setTimeout(answer, 12000) : answer();
     }
     if (u.pathname.startsWith('/js/deep-dive')) {
@@ -64,7 +67,7 @@ const server = http.createServer((req, res) => {
         await wait(300);
         const first = await p.evaluate(text('.ddl-time'));
         assert.match(first, /^[12]:[0-5]\d so far$/, `the time running, at once (${first})`);   // 75 s ago, plus however long the page took
-        await until(p, `(${text('.ddl-time')}) !== ${JSON.stringify(first)}`);
+        await until(p, `(${text('.ddl-time')}) !== ${JSON.stringify(first)}`, 1300);
         assert.notStrictEqual(await p.evaluate(text('.ddl-time')), first, 'and it ticks');
         const names = await p.evaluate("[...document.querySelectorAll('.ddl-name')].map((x) => x.textContent)");
         assert.deepStrictEqual(names, ['Planning', 'Searching', 'Choosing sites', 'Capturing', 'Analysing', 'Writing it up', 'The report'], 'every step has its own name');
@@ -91,9 +94,18 @@ const server = http.createServer((req, res) => {
 
         // A slow state read: one at a time, given up after 8 s.
         slow = true; const before = stateReads; maxInFlight = inFlight;
-        // Wait for the second read to start (the page gives the first up after 8s, then polls
-        // again) rather than a fixed 10.5s: the assertions below then read the same counters.
-        { const t0 = Date.now(); while (stateReads - before < 2 && Date.now() - t0 < 16000) await wait(100); }
+        // Require both network events in order: the first slow read is given up (its connection
+        // closed unanswered, at the page's 8 s abort), and only then does the next poll start a
+        // second read. The bound is the worst honest case (a poll tick to start the first read,
+        // the 8 s abort, a poll tick to start the second) plus margin for loaded timers; if the
+        // events never arrive the assertion fails instead of falling through.
+        { const t0 = Date.now(); let ordered = false;
+          while (Date.now() - t0 < 14000) {
+              const a = readLog.indexOf(`abort:${before + 1}`), b = readLog.indexOf(`start:${before + 2}`);
+              if (a >= 0 && b > a) { ordered = true; break; }
+              await wait(100);
+          }
+          assert.ok(ordered, `the slow read is aborted and only then read again (${readLog.slice(-6).join(' ')})`); }
         assert.ok(maxInFlight <= 1, `one read at a time (${maxInFlight})`);
         assert.ok(stateReads - before <= 2, `no reads stacked behind a slow one (${stateReads - before})`);
 
