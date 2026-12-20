@@ -71,8 +71,17 @@ function v2Body(body, filters) {
     const depth = DEPTHS.includes(body.depth) ? body.depth : 'fast';
     const more = String(body.more || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, 500)).slice(0, 5);
     const include = listOf(body.include, 20, SITE), exclude = listOf(body.exclude, 20, SITE);
-    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(body.from || '')) ? body.from : null;
-    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(body.to || '')) ? body.to : null;
+    // Real calendar dates only (2026-02-30 is not a date), and an inverted range drops BOTH ends:
+    // keeping `from` alone would silently narrow an impossible range into a one-sided one.
+    const realDate = (v) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))) return null;
+        const [y, m, d] = String(v).split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? String(v) : null;
+    };
+    let from = realDate(body.from);
+    let to = realDate(body.to);
+    if (from && to && to < from) { from = null; to = null; }
     const must = linesOf(body.must, 5, 100), mustNot = linesOf(body.mustnot, 5, 100);
     const similar = pageOf(body.similar);
     const objective = String(body.objective || '').trim().slice(0, 1000);
@@ -90,7 +99,7 @@ function v2Body(body, filters) {
         ...(stepsOf(body) ? { steps: stepsOf(body) } : {}),
         ...(CATEGORIES.includes(body.category) ? { category: body.category } : {}),
         ...(yes(body.highlights) ? { highlights: true } : {}), ...(yes(body.summary) ? { summary: true } : {}),
-        ...(to && (!from || to >= from) ? { to } : {}),
+        ...(to ? { to } : {}),
         ...(must.length ? { include_text: must } : {}), ...(mustNot.length ? { exclude_text: mustNot } : {}),
         ...(similar ? { similar_to: similar } : {}), ...(objective ? { objective } : {}), ...(decisions ? { decisions } : {}),
     };
@@ -98,13 +107,26 @@ function v2Body(body, filters) {
 /** One engine by default; compare is explicit and runs two or three distinct engines. */
 function selectedEngines(body, engines, kind) {
     const mode = body.mode === 'compare' ? 'compare' : 'single';
-    if (mode === 'single') return { mode, engines: [(body.engine || body.first) && (body.engine || body.first) !== 'auto' ? one(body.engine || body.first) : 'auto'] };
-    const serving = engines.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(kind));
+    // An explicit pick may only name an engine that serves this kind AND is available right now;
+    // anything else (unknown, wrong kind, unavailable) falls back to auto/defaults, never through.
+    const list = Array.isArray(engines) ? engines : [];
+    const usable = (id) => list.some((e) => e.id === id && Array.isArray(e.kinds) && e.kinds.includes(kind) && e.available !== false);
+    if (mode === 'single') {
+        const named = one(body.engine || body.first);
+        return { mode, engines: [named && named !== 'auto' && usable(named) ? named : 'auto'] };
+    }
+    const serving = list.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(kind) && e.available !== false);
     const picks = [body.first, body.second, body.third]
         .map((x) => one(x)).filter((x) => x && x !== 'auto');
-    const unique = [...new Set(picks)].filter((id) => serving.some((e) => e.id === id)).slice(0, 3);
-    if (!unique.length) unique.push(...serving.filter((e) => e.available !== false).slice(0, 3).map((e) => e.id));
+    const unique = [...new Set(picks)].filter((id) => usable(id)).slice(0, 3);
+    if (!unique.length) unique.push(...serving.slice(0, 3).map((e) => e.id));
     return { mode, engines: unique };
+}
+/** The engines a built payload may actually carry: the selected ones, or none for auto (the v2 default). */
+function payloadEngines(payload, chosen) {
+    if (!chosen || chosen.mode !== 'single') return payload;
+    if (chosen.engines[0] === 'auto') delete payload.engines; else payload.engines = chosen.engines;
+    return payload;
 }
 function why(err) {
     const status = err && err.status;
@@ -126,7 +148,7 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
     // A web search on the page is one search v2 call: its engines side by side, merged, and an answer when asked.
     // Compare stays what it was: two or three engines, each its own list, to see how they differ.
     if (kind === 'web' && chosen.mode === 'single') {
-        const payload = v2Body(body, filters);
+        const payload = payloadEngines(v2Body(body, filters), chosen);
         if (cap != null) payload.max_cost_usd = cap;
         try {
             const multi = await ai.meRequest(token, '/v1/search', { method: 'POST', body: payload, timeoutMs: Math.max(timeoutMs || 0, DEPTH_WAIT_MS[payload.depth]) });
@@ -149,7 +171,7 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
             results.push({ engine, meta: engines.find((e) => e.id === engine) || null, error: 'The one combined cap is spent; this engine was not called.' });
             continue;
         }
-        const payload = { q: one(body.q, 500), engine, limit: 6, ...filters };
+        const payload = { q: one(body.q, 500), engine, limit: 6, ...filters, ...(yes(body.free_only) ? { free_only: true } : {}) };
         if (remaining != null) payload.max_cost_usd = remaining;
         try {
             const out = await ai.meRequest(token, '/v1/search' + (kind === 'web' ? '' : '/' + kind), { method: 'POST', body: payload, ...(timeoutMs ? { timeoutMs } : {}) });
@@ -174,7 +196,7 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
  */
 async function streamSearch({ ai, token, body, engines, apiBase, dive, write, signal = null }) {
     const filters = filterBody(body, 'web');
-    const payload = { ...v2Body(body, filters), stream: true };
+    const payload = { ...payloadEngines(v2Body(body, filters), selectedEngines(body, engines, 'web')), stream: true };
     const cap = capOf(body.max_cost_usd);
     if (cap != null) payload.max_cost_usd = cap;
     const wantsAnswer = payload.output === 'answer';
@@ -379,4 +401,4 @@ function createSearchRoutes({ config, ai }) {
     });
     return r;
 }
-module.exports = { stepsOf, createSearchRoutes, selectedEngines, runSearch, streamSearch, saveWebWatch, filterBody, v2Body, DEPTHS, CATEGORIES, pageOf, decisionsOf };
+module.exports = { stepsOf, createSearchRoutes, selectedEngines, runSearch, streamSearch, saveWebWatch, filterBody, v2Body, DEPTHS, CATEGORIES, pageOf, decisionsOf, payloadEngines };

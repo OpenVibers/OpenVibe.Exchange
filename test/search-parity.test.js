@@ -72,3 +72,71 @@ assert.deepStrictEqual(selectedEngines({ mode: 'compare' }, engines, 'web'), { m
     'compare with no picks takes the serving available engines, still capped');
 
 console.log('search-parity: categories and depths match AI, v2Body clamps fail closed, engine selection is bounded');
+
+// ── Review FIX (Exchange#528): real dates, unsupported engines never pass, free-only through compare,
+//    signed-out POSTs refuse before any engine call ──
+const express = require('express');
+const { createSearchRoutes, runSearch, payloadEngines } = require('../server/http/search');
+const { createServer } = require('http');
+(async () => {
+    // Dates: impossible calendar dates never reach the wire; an inverted range drops BOTH ends.
+    const feb30 = v2Body({ q: 'x', from: '2026-02-30', to: '2026-03-01' }, {});
+    assert.strictEqual(feb30.from, undefined, '2026-02-30 is not a date: from dropped');
+    assert.strictEqual(feb30.to, '2026-03-01', 'the valid end survives alone');
+    assert.strictEqual(v2Body({ q: 'x', from: '2024-02-29' }, {}).from, '2024-02-29', 'leap day is real');
+    assert.strictEqual(v2Body({ q: 'x', from: '2026-02-29' }, {}).from, undefined, '2026 is not a leap year');
+    assert.strictEqual(v2Body({ q: 'x', from: '2026-13-01' }, {}).from, undefined, 'month 13 dropped');
+    const inverted = v2Body({ q: 'x', from: '2026-02-01', to: '2026-01-01' }, {});
+    assert.strictEqual(inverted.from, undefined, 'inverted range: from dropped too, not kept one-sided');
+    assert.strictEqual(inverted.to, undefined, 'inverted range: to dropped');
+
+    // Engines: explicit modes may only name serving, available engines.
+    assert.deepStrictEqual(selectedEngines({ engine: 'tavily' }, engines, 'web'), { mode: 'single', engines: ['auto'] },
+        'single: an unavailable named engine falls back to auto');
+    assert.deepStrictEqual(selectedEngines({ engine: 'pics' }, engines, 'web'), { mode: 'single', engines: ['auto'] },
+        'single: an engine that does not serve this kind falls back to auto');
+    assert.deepStrictEqual(selectedEngines({ engine: 'nosuch' }, engines, 'web'), { mode: 'single', engines: ['auto'] },
+        'single: an unknown engine falls back to auto');
+    assert.deepStrictEqual(selectedEngines({ mode: 'compare', first: 'exa', second: 'tavily', third: 'brave' }, engines, 'web'), { mode: 'compare', engines: ['exa', 'brave'] },
+        'compare: unavailable picks are dropped, never passed through');
+    assert.deepStrictEqual(payloadEngines({ engines: ['tavily'] }, { mode: 'single', engines: ['auto'] }), {}, 'auto selection strips any built engines list');
+    assert.deepStrictEqual(payloadEngines({ engines: ['tavily'] }, { mode: 'single', engines: ['brave'] }), { engines: ['brave'] }, 'a gated pick replaces the built list');
+
+    // runSearch: free-only rides every compare payload; a single-web unsupported pick never reaches the wire.
+    const payloads = [];
+    const aiStub = { meRequest: async (_token, _path, opts) => { payloads.push(opts.body); return { receipt: { cost_usd: 0, engine: opts.body.engine || 'auto' }, results: [] }; } };
+    const cmp = await runSearch({ ai: aiStub, token: 't', body: { q: 'x', mode: 'compare', first: 'exa', second: 'brave', free_only: 'true' }, kind: 'web', engines });
+    assert.strictEqual(cmp.mode, 'compare');
+    assert.strictEqual(payloads.length, 2, 'compare ran both engines');
+    assert.ok(payloads.every((p) => p.free_only === true), 'free_only:true on EVERY compare payload: ' + JSON.stringify(payloads));
+    payloads.length = 0;
+    const single = await runSearch({ ai: aiStub, token: 't', body: { q: 'x', engine: 'tavily' }, kind: 'web', engines });
+    assert.deepStrictEqual(single.engines, ['auto'], 'single-web unsupported pick becomes auto');
+    assert.strictEqual(payloads[0].engines, undefined, 'no engines array crosses the wire for auto');
+
+    // Signed-out: POST /search redirects and POST /search/stream refuses 401 — before any engine call.
+    let engineCalls = 0;
+    const aiRoutes = {
+        searchEngines: async () => engines, deepDiveDepths: async () => null, searchDepths: () => [],
+        meRequest: async () => { engineCalls++; return { receipt: { cost_usd: 0 }, results: [] }; },
+        meStream: async () => { engineCalls++; },
+    };
+    const app = express();
+    const router = createSearchRoutes({ config: { baseUrl: 'http://exchange.test', api: { publicUrl: 'http://api.test' }, ai: { searchTimeoutMs: 1000 } }, ai: aiRoutes });
+    app.use(router);
+    const srv = createServer(app);
+    await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+    try {
+        const base = `http://127.0.0.1:${srv.address().port}`;
+        const form = 'q=lanterns';
+        const streamRes = await fetch(base + '/search/stream', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form, redirect: 'manual' });
+        assert.strictEqual(streamRes.status, 401, 'signed-out POST /search/stream is refused 401');
+        const postRes = await fetch(base + '/search', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form, redirect: 'manual' });
+        assert.strictEqual(postRes.status, 303, 'signed-out POST /search redirects to sign-in');
+        assert.match(postRes.headers.get('location') || '', /\/auth\/login/, 'redirect target is the sign-in page');
+        assert.strictEqual(engineCalls, 0, 'no engine was called for a signed-out visitor');
+    } finally { srv.close(); }
+
+    console.log('search-parity FIX: real dates only with whole-range drops, unsupported engines gated, free-only through compare, signed-out POSTs refuse before any engine call');
+})().catch((err) => { console.error(err); process.exit(1); });
+
