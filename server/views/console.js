@@ -51,7 +51,7 @@ function rawJson(section, json, fold) {
 function consoleNav(section) {
     const active = `/console${section === 'overview' ? '' : `/${section}`}`;
     const nav = SECTIONS.map(([label, href]) => `<a class="ex-console-tab${active === href ? ' is-active' : ''}" href="${href}">${label}</a>`).join('');
-    return `<div class="ex-wrap ex-console ex-console-navwrap"><nav class="ex-console-nav" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script></div>`;
+    return `<div class="ex-wrap ex-console ex-console-navwrap"><nav class="ex-console-nav" data-ov-scroll="strip" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script></div>`;
 }
 
 function consolePage({ section = 'overview', data = {}, error = null }) {
@@ -84,7 +84,7 @@ function consolePage({ section = 'overview', data = {}, error = null }) {
     }
     return `<div class="ex-wrap ex-page ex-console">
 <header class="ex-console-head"><p class="ex-eyebrow">Owner</p><h1>AI operator console</h1><p class="ex-prose">Manage the AI router through its JSON admin API. Provider secrets are never shown here.</p></header>
-<nav class="ex-console-nav" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script>
+<nav class="ex-console-nav" data-ov-scroll="strip" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script>
 ${error ? `<p class="ex-console-error" role="alert">${esc(error)}</p>` : ''}
 ${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-console-panel--designed">${designed.SECTIONS[section](data)}${rawJson(section, json, true)}</section>` : `<section class="ex-console-panel"><h2>${esc(section[0].toUpperCase() + section.slice(1))}</h2>${actions}${rawJson(section, json, false)}</section>`}
 </div>`;
