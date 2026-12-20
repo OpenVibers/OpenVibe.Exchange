@@ -54,7 +54,7 @@ const views = require('../server/views/search');
     ok('each result shows its summary and key passages; the questions are decided with how sure and their sources');
 
     const page = views.searchPage({ engines: [], query: { kind: 'web', q: 'x', category: 'news', highlights: true, objective: 'a goal', decide: 'Is it open?' } });
-    assert.match(page, /<fieldset class="xs-cats"><legend class="ex-sr">What kind of page<\/legend>/);
+    assert.match(page, /<fieldset class="xs-cats"[^>]*><legend class="ex-sr">What kind of page<\/legend>/);
     assert.match(page, /value="news" checked><span>News<\/span>/);
     assert.match(page, /name="highlights" value="true" role="switch" checked/);
     assert.match(page, /name="summary" value="true" role="switch">/);
