@@ -61,6 +61,7 @@ const { raw } = require('./render/html');
 
 const accountDataLib = require('./identity/account-data');
 const { createNetworkSender } = require('openvibe-sdk/account-data');
+const { createAnalyticsCollector } = require('./analytics');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const VERSION = require('../package.json').version;
@@ -152,6 +153,10 @@ async function createApp(opts = {}) {
     app.locals.metrics = metrics.registry;
     ctx.telemetry = createHttpTelemetry({ service: 'exchange', sink: opts.telemetrySink || createPgTelemetrySink({ db: s.db, log }), skipPrefixes: ['/shared'], intervalMs: 60_000 });
     app.use(ctx.telemetry.middleware());
+    // Analytics P1 (plan-analytics-1219): one bounded event per finished request, env-gated and inert
+    // when unconfigured. Created once per app from config.analytics (see server/analytics.js).
+    ctx.analytics = opts.analytics !== undefined ? opts.analytics : createAnalyticsCollector({ config, fetchImpl, log });
+    if (ctx.analytics) app.use(ctx.analytics);
     app.locals.ctx = ctx;
 
     const valkey = opts.valkey !== undefined ? opts.valkey : (config.valkey.url ? require('openvibe-sdk/valkey').createValkey({ url: config.valkey.url, prefix: config.valkey.prefix, log }) : null);
