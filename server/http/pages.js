@@ -21,7 +21,7 @@ const kit = require('openvibe-shared/kit');
 const thread = require('openvibe-shared/thread');
 const ovServe = require('openvibe-shared/serve');
 const { asyncRouter } = require('./router');
-const { createDiscoveryRoutes, homeJsonLd } = require('./discovery');
+const { createDiscoveryRoutes, homeJsonLd, breadcrumbs } = require('./discovery');
 const { sameOrigin } = require('./principal');
 const { esc, raw } = require('../render/html');
 const marks = require('../views/marks');
@@ -81,7 +81,7 @@ function createPageRoutes(ctx) {
 
     r.get('/compute', (req, res) => {
         const { prices, checked_at } = require('../compute-prices');
-        return page(req, res, { title: 'Compute prices', description: 'What an hour of a computer, a GPU or a small VPS costs at Baseten, Daytona, E2B, Fly.io, RunPod and TierHive: base compute, checked weekly.', body: raw(platform.computePage({ prices, checked_at })) });
+        return page(req, res, { title: 'GPU & Computer Prices per Hour', description: 'GPU and computer rental prices per hour at Baseten, Daytona, E2B, Fly.io, RunPod and TierHive: the reviewed tariff, checked weekly, as JSON too.', body: raw(platform.computePage({ prices, checked_at })) });
     });
 
     // ── Exchange v1, retired ──────────────────────────────────
@@ -105,9 +105,9 @@ function createPageRoutes(ctx) {
             .send(JSON.stringify(doc));
     });
 
-    r.get('/pricing', (req, res) => page(req, res, { title: 'Pricing', description: 'What a call to OpenVibe.Exchange costs: your own key at 0%, managed models at their listed price, your own endpoint by the hour, search per 1,000.', body: raw(platform.pricingPage()) }));
+    r.get('/pricing', (req, res) => page(req, res, { title: 'AI API Pricing, Per Token', description: 'AI API pricing before you call: your own provider key at the provider price (OpenVibe adds 0%), managed models per million tokens, your own GPU endpoint by the hour, search per 1,000.', body: raw(platform.pricingPage()) }));
     r.get('/decisions', (req, res) => page(req, res, {
-        title: 'Decisions',
+        title: 'AI Decisions API: Yes/No Answers',
         description: "Yes/no, one-of-a-list and rubric questions about one input in one call, with calibrated probabilities from Google's Decisions API or the router's cheapest structured model.",
         cache: PUBLIC_CACHE,
         body: raw(decisionsView.decisionsPage()),
@@ -126,7 +126,7 @@ function createPageRoutes(ctx) {
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
             title: null,
-            description: 'Every AI model, one account: live prices, speed and uptime of every offer, from the families on sale today and more as their providers join. Chat, or call one OpenAI-compatible endpoint.',
+            description: 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, one OpenAI-compatible endpoint. Free daily allowance.',
             jsonLd: homeJsonLd(config),
             head: COMPOSER_HEAD,
             body: raw(platform.home({ catalog, usage, viewer: req.viewer, q, config, fresh, directory })),
@@ -153,8 +153,9 @@ function createPageRoutes(ctx) {
         }
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
-            title: q ? `Models: ${q}` : 'Models',
-            description: 'Every model on OpenVibe.Exchange with its live offers: price in and out per million tokens, measured speed and uptime, context length and data policy.',
+            title: q ? `AI models: ${q}` : 'AI Models & LLM Prices',
+            description: 'Compare every AI model and LLM API price per million tokens: live offers, measured speed, uptime, context length and data policy.',
+            jsonLd: [breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }])],
             head: raw(String(COMPOSER_HEAD) + seo.feedLinkTags({ rss: `${config.baseUrl}/feed.xml`, atom: `${config.baseUrl}/feed.atom`, title: 'OpenVibe.Exchange: newest models' })),
             body: raw(platform.modelsPage({ catalog: req.query.status && req.query.status !== 'available' ? { ...catalog, models: [] } : catalog, query: req.query, searchResults })
                 + require('../model-directory').directoryList(directory.models || [], req.query, (catalog.models || []).map(m => m.slug))),
@@ -176,8 +177,9 @@ function createPageRoutes(ctx) {
             const id = `${req.params.org}/${req.params.model}`.toLowerCase();
             const listed = (directory.models || []).find(m => m.id.toLowerCase() === id);
             if (listed) return page(req, res, { index: true, cache: PUBLIC_CACHE, title: listed.name,
-                description: `${listed.name}: status, limits, dated prices and sources.`,
-                jsonLd: [{ '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: listed.name,
+                description: `${listed.name}: AI model status, limits, dated API prices and sources.`,
+                jsonLd: [breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }, { name: listed.name, path: require('../model-directory').href(listed.id) }]),
+                    { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: listed.name,
                     url: `${config.baseUrl}${require('../model-directory').href(listed.id)}` }],
                 body: raw(require('../model-directory').directoryDetail(listed)) });
             if (catalog.unavailable) {
@@ -206,10 +208,11 @@ function createPageRoutes(ctx) {
             // paths, and names /m/<org>/<model>, the address the sitemap lists, so search sees one page.
             canonical: `${String(config.baseUrl).replace(/\/+$/, '')}${modelPath(model)}`,
             index: true, cache: req.method === 'GET' ? PUBLIC_CACHE : null, agentLayer: true,
-            title: model.name, description: `${model.name}: price, speed, uptime and data policy of every offer.`,
-            jsonLd: [jsonLd, { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: model.name,
-                url: `${config.baseUrl}${modelPath(model)}`, description: `${model.name}: context, model limits, price and available providers.`,
-                applicationCategory: 'DeveloperApplication' }], head: metricsView.HEAD,
+            title: model.name, description: `${model.name}: live API price per million tokens, measured speed, uptime and data policy across ${model.offers.length} offers.`,
+            jsonLd: [jsonLd, breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }, { name: model.name, path: modelPath(model) }]),
+                { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: model.name,
+                url: `${config.baseUrl}${modelPath(model)}`, description: `${model.name}: context, model limits, live price per million tokens and available providers.`,
+                applicationCategory: 'DeveloperApplication', featureList: ['Live price per million tokens (in, out and cached) for every offer', 'Measured speed and uptime from real requests', 'One OpenAI-compatible endpoint with this exact model id'] }], head: metricsView.HEAD,
             body: raw(views.modelPage({ model, viewer: req.viewer, result, problem, text, adult: isAdult, community, analysis, measured, window, path: modelPath(model) })),
         }, status);
     }
@@ -781,8 +784,8 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         }
         return page(req, res, {
             index: true, cache: signedIn(req) ? null : PUBLIC_CACHE, agentLayer: true,
-            title: 'The API',
-            description: 'One OpenAI- and Anthropic-compatible endpoint for every model on OpenVibe.Exchange: keys, model ids, usage.',
+            title: 'OpenAI-Compatible AI API',
+            description: 'One OpenAI- and Anthropic-compatible API endpoint for every AI model: one key, model ids, live prices per million tokens and usage.',
             body: raw(views.apiPage({ catalog, usage, viewer: req.viewer, keyPrivacy, depths: typeof ai.searchDepths === 'function' ? ai.searchDepths() : [] })),
         });
     });
@@ -794,8 +797,8 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         const catalog = await catalogOf();
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
-            title: 'Start building',
-            description: 'Start with one key and one OpenAI- and Anthropic-compatible endpoint; every answer says which model ran and why.',
+            title: 'AI API Quickstart: One Key',
+            description: 'Start with one key and one OpenAI-compatible endpoint; every answer says which model ran and why. A small free daily allowance comes with an account.',
             body: raw(views.startPage({ catalog })),
         });
     });
@@ -804,7 +807,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         const catalog = await catalogOf();
         return page(req, res, {
             index: true, cache: signedIn(req) ? null : PUBLIC_CACHE, agentLayer: true,
-            title: 'Why this model',
+            title: 'Why the Router Picked This AI Model',
             description: 'Why the router chose the model that answered: the objective, the candidates, their estimated cost and latency, and the reason each was passed over.',
             body: raw(views.whyPage({ catalog, viewer: req.viewer })),
         });
@@ -835,8 +838,8 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
 
     r.get('/faq', (req, res) => page(req, res, {
         index: true, cache: PUBLIC_CACHE, agentLayer: true,
-        title: 'Questions',
-        description: 'The questions developers and people ask about OpenVibe.Exchange: the endpoint, SDKs, keys, prices, privacy, the uncensored tier and the move from ai.openvibe.services.',
+        title: 'AI API FAQ: Prices, Keys, Privacy',
+        description: 'The questions developers ask about OpenVibe.Exchange: the OpenAI-compatible endpoint, SDKs, keys, per-token prices, privacy, the uncensored tier and the move from ai.openvibe.services.',
         jsonLd: [seo.jsonLd.faq(views.FAQ.map((p) => ({ q: p.q, a: p.a })))],
         body: raw(views.faqPage()),
     }));
@@ -865,8 +868,8 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         if (error && state.pool) state.pool = { ...state.pool, error };
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
-            title: 'Sell your compute',
-            description: 'Turn a GPU or a spare machine into credits with OpenVibe Link: offer models, hours, concurrency and a price. What is not sold here, said plainly.',
+            title: 'Sell GPU Compute for Credits',
+            description: 'Sell GPU compute: turn a GPU or a spare machine into credits with OpenVibe Link — offer models, hours, concurrency and a price. What is not sold here, said plainly.',
             body: raw(views.sellPage({ ...state, viewer: req.viewer, signedIn: signedIn(req) })),
         });
     }
@@ -927,8 +930,8 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         }
         return page(req, res, {
             index: true, cache: signedIn(req) ? null : PUBLIC_CACHE, agentLayer: true,
-            title: 'Your own endpoint',
-            description: 'A private GPU for one model or your own weights: only you reach it, it scales to zero when idle, and your Vibes pay for the seconds it runs.',
+            title: 'Rent a Private GPU Endpoint',
+            description: 'Rent a private GPU endpoint for one AI model or your own weights: only you reach it, it scales to zero when idle, and you pay by the second.',
             body: raw(views.ownPage({ status, endpoints, quote, viewer: req.viewer, error: problem, signedIn: signedIn(req) })),
         });
     }
@@ -1013,8 +1016,8 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         const [catalog, usage] = await Promise.all([catalogOf(), ai.usage(30)]);
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
-            title: 'AI in OpenVibe',
-            description: 'Which OpenVibe products use which models through the same router, and what each costs a day.',
+            title: 'AI in Every OpenVibe Product',
+            description: 'Which OpenVibe products use which AI models through the same router, and what each costs a day.',
             body: raw(views.aiPage({ catalog, usage })),
         });
     });
@@ -1029,7 +1032,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         ]);
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
-            title: 'Status', description: 'Uptime per offer, the model changelog and incidents on OpenVibe.Exchange.',
+            title: 'AI Model Uptime & Status', description: 'Live uptime per AI model offer, the model changelog and incidents on OpenVibe.Exchange.',
             body: raw(views.statusPage({ catalog, usage, changes, window })),
         });
     });

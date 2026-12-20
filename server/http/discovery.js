@@ -13,25 +13,26 @@ const cache = require('openvibe-shared/cache-policy');
 const { asyncRouter } = require('./router');
 
 const SITE_NAME = 'OpenVibe.Exchange';
-const DESCRIPTION = 'Every AI model, one account: live prices, speed and uptime of every offer, from the families on sale today and more as their providers join; chat with one model or three side by side; one OpenAI- and Anthropic-compatible endpoint.';
+const DESCRIPTION = 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, one OpenAI-compatible endpoint, chat side by side.';
 const DISALLOW = ['/auth/', '/api/', '/internal', '/metrics', '/chat', '/listings', '/submit', '/sandbox', '/installs', '/offers'];
 
 const PUBLIC_PAGES = [
-    { path: '/', changefreq: 'daily', priority: 1.0, title: 'OpenVibe.Exchange home', text: 'Every AI model, one account: live prices, speed and uptime, chat, and one endpoint.' },
-    { path: '/models', changefreq: 'daily', priority: 0.9, title: 'Models', text: 'Every model with every offer that serves it: price in, out and cached per million tokens, measured p50 and p95 speed, uptime and data policy.' },
-    { path: '/api/', changefreq: 'weekly', priority: 0.7, title: 'The API', text: 'One OpenAI- and Anthropic-compatible endpoint, model ids, keys from Network and aggregate usage.' },
+    { path: '/', changefreq: 'daily', priority: 1.0, title: 'OpenVibe.Exchange home', text: 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, chat side by side, and one OpenAI-compatible endpoint.' },
+    { path: '/models', changefreq: 'daily', priority: 0.9, title: 'AI models & LLM prices', text: 'Compare every AI model with every offer that serves it: LLM API price in, out and cached per million tokens, measured p50 and p95 speed, uptime and data policy.' },
+    { path: '/pricing', changefreq: 'weekly', priority: 0.8, title: 'AI API pricing, per token', text: 'What a call costs before you make it: your own key at 0%, managed models at their listed price per million tokens, your own GPU endpoint by the hour, search per 1,000.' },
+    { path: '/api/', changefreq: 'weekly', priority: 0.7, title: 'OpenAI-compatible AI API', text: 'One OpenAI- and Anthropic-compatible API endpoint for every AI model: one key, model ids, live prices and aggregate usage.' },
     { path: '/search/lists', changefreq: 'monthly', priority: 0.6, title: 'Lists', text: 'Find a list on the web: companies, people, papers or places, each checked against your conditions with its sources, the columns you ask for filled in, as CSV; from code at /v1/search/lists.' },
     { path: '/search/accuracy', changefreq: 'monthly', priority: 0.6, title: 'How accurate is search?', text: 'Exchange search measured on SimpleQA questions at each depth: how often the sourced answer is right, the typical time and cost; the data as JSON at /search/accuracy.json.' },
-    { path: '/compute', changefreq: 'weekly', priority: 0.7, title: 'Compute prices', text: 'What an hour of a GPU or a computer costs at each provider: the reviewed tariff with its source, checked and review dates, as JSON at /api/compute/prices.' },
-    { path: '/start', changefreq: 'weekly', priority: 0.8, title: 'Start building', text: 'One key and one endpoint: the OpenAI and Anthropic SDK samples, four steps to a first answer, OpenVibe.AI’s six operations, and the sandbox and production limits.' },
-    { path: '/why', changefreq: 'weekly', priority: 0.7, title: 'Why this model', text: 'Every answer carries its receipt: what the router optimised, the offer that answered, every other candidate’s cost and latency, and why each was passed over.' },
-    { path: '/faq', changefreq: 'weekly', priority: 0.6, title: 'Questions', text: 'The endpoint, the SDKs, keys, prices, privacy, the uncensored tier, selling compute, and the move of OpenVibe.AI’s public pages here.' },
+    { path: '/compute', changefreq: 'weekly', priority: 0.7, title: 'GPU & computer prices per hour', text: 'What an hour of a GPU or a computer costs at each provider: the reviewed tariff with its source, checked and review dates, as JSON at /api/compute/prices.' },
+    { path: '/start', changefreq: 'weekly', priority: 0.8, title: 'AI API quickstart: one key', text: 'One key and one OpenAI-compatible endpoint: the OpenAI and Anthropic SDK samples, four steps to a first answer (a small free daily allowance comes with an account), OpenVibe.AI’s six operations, and the sandbox and production limits.' },
+    { path: '/why', changefreq: 'weekly', priority: 0.7, title: 'Why the router picked this AI model', text: 'Every answer carries its receipt: what the router optimised, the offer that answered, every other candidate’s cost and latency, and why each was passed over.' },
+    { path: '/faq', changefreq: 'weekly', priority: 0.6, title: 'AI API FAQ: prices, keys, privacy', text: 'The questions developers ask: the OpenAI-compatible endpoint, SDKs, keys, per-token prices, privacy, the uncensored tier, selling compute, and the move of OpenVibe.AI’s public pages here.' },
     { path: '/own', changefreq: 'weekly', priority: 0.6, title: 'Your own endpoint', text: 'A private GPU for one model or your own Hugging Face weights; only you reach it, it scales to zero when idle, and your Balance pays for the seconds it runs.' },
     { path: '/uncensored', changefreq: 'weekly', priority: 0.6, title: 'Uncensored & abliterated models (18+)', text: 'Uncensored and abliterated LLMs that don’t over-refuse, through one OpenAI-compatible API, for adults who opt in, with the floor: no minors, no non-consensual content, no mass harm.' },
-    { path: '/rankings', changefreq: 'daily', priority: 0.8, title: 'Rankings', text: 'Model rankings by task category from blind Arena votes, beside each model’s price per million, measured speed and uptime.' },
-    { path: '/code', changefreq: 'daily', priority: 0.8, title: 'Code', text: 'GitHub repositories trending today, new and hot by stars gained, plus a deep repository search: read through OpenVibe.Sources.' },
-    { path: '/decisions', changefreq: 'weekly', priority: 0.7, title: 'Decisions', text: 'Yes/no, one-of-a-list and rubric questions about one input — text, pictures, audio, video or a PDF by link — answered in one call with calibrated probabilities, or the router’s cheapest structured model with calibrated: false.' },
-    { path: '/status', changefreq: 'hourly', priority: 0.5, title: 'Status', text: 'Uptime per offer, the model changelog, and incidents.' },
+    { path: '/rankings', changefreq: 'daily', priority: 0.8, title: 'AI model rankings by task & price', text: 'Model rankings by task category from blind Arena votes, beside each model’s price per million, measured speed and uptime.' },
+    { path: '/code', changefreq: 'daily', priority: 0.8, title: 'GitHub trending repositories', text: 'GitHub repositories trending today, new and hot by stars gained, plus a deep repository search: read through OpenVibe.Sources.' },
+    { path: '/decisions', changefreq: 'weekly', priority: 0.7, title: 'AI decisions API: yes/no answers', text: 'Yes/no, one-of-a-list and rubric questions about one input — text, pictures, audio, video or a PDF by link — answered in one call with calibrated probabilities, or the router’s cheapest structured model with calibrated: false.' },
+    { path: '/status', changefreq: 'hourly', priority: 0.5, title: 'AI model uptime & status', text: 'Uptime per offer, the model changelog, and incidents.' },
 ];
 
 function dayOf(ts) {
@@ -45,10 +46,20 @@ function siteUpdated() {
 function homeJsonLd(config) {
     const site = String(config.baseUrl).replace(/\/+$/, '');
     return [
-        seo.jsonLd.website({ name: SITE_NAME, url: site, description: DESCRIPTION }),
-        seo.jsonLd.softwareApp({ name: SITE_NAME, url: site, description: DESCRIPTION, category: 'BusinessApplication', keywords: 'openvibe exchange, ai models, deepseek, qwen, kimi, glm, minimax, openrouter, api, chat, uncensored' }),
+        seo.jsonLd.website({ name: SITE_NAME, url: site, description: DESCRIPTION, searchUrl: `${site}/models?q={q}` }),
+        { ...seo.jsonLd.softwareApp({ name: SITE_NAME, url: site, description: DESCRIPTION, category: 'BusinessApplication', keywords: 'ai models, LLM API pricing, cheap LLM API, pay per token, OpenAI-compatible API, Anthropic API, AI model marketplace, deepseek, qwen, kimi, glm, minimax, openrouter alternative, chat, uncensored API' }),
+          featureList: ['Every AI model through one account and one API key', 'Live price per million tokens (in, out and cached) for every offer', 'Measured speed and uptime per offer', 'One OpenAI- and Anthropic-compatible endpoint', 'Chat with one model or up to three side by side', 'A small free daily allowance with an account', 'Your own provider key at the provider price — OpenVibe adds 0%', 'Uncensored and abliterated models for adults who opt in'] },
         seo.jsonLd.webPage({ name: SITE_NAME, url: `${site}/`, description: DESCRIPTION, siteUrl: site }),
     ];
+}
+
+/** BreadcrumbList JSON-LD for a public listing or model page: Home, then the crumb for the page itself. */
+function breadcrumbs(config, items) {
+    const site = String(config.baseUrl).replace(/\/+$/, '');
+    return seo.jsonLd.breadcrumbs([
+        { name: 'Home', url: `${site}/` },
+        ...items.map((it) => ({ name: it.name, url: `${site}${it.path}` })),
+    ]);
 }
 
 function publicPages() { return PUBLIC_PAGES; }
@@ -184,7 +195,9 @@ function createDiscoveryRoutes(ctx) {
             sections: [
                 { title: 'Start here', links: [
                     { title: 'OpenVibe.Exchange', url: abs('/'), note: 'every model, one account' },
-                    { title: 'Models', url: abs('/models'), note: 'prices and measured latency' },
+                    { title: 'Models', url: abs('/models'), note: 'every AI model with its live LLM price per million tokens, measured speed and uptime' },
+                    { title: 'Pricing', url: abs('/pricing'), note: 'AI API pricing before you call: your own key at the provider price (OpenVibe adds 0%), managed models per million tokens, GPU endpoints by the hour' },
+                    { title: 'Chat with models side by side (OpenVibe.Chat Vibe)', url: 'https://openvibe.chat/vibe', note: 'talk to any model on this site, or two side by side in one chat' },
                     { title: 'Rankings', url: abs('/rankings'), note: 'blind Arena votes by task, beside price and speed' },
                     { title: 'Code', url: abs('/code'), note: 'GitHub trending, hot and new repositories, and a deep search' },
                     { title: 'Decisions', url: abs('/decisions'), note: 'yes/no, choice and rubric answers about one input' },
@@ -209,8 +222,10 @@ function createDiscoveryRoutes(ctx) {
                 { title: 'Full text for language models', url: abs('/llms-full.txt') },
                 { title: 'Release metadata (JSON)', url: abs('/release.json') },
                 { title: 'AI router API', url: 'https://ai.openvibe.services', note: 'the API and run receipts' },
+                { title: 'OpenVibe Services — API docs, SDK and developer platform', url: 'https://openvibe.services', note: 'the building blocks every OpenVibe product runs on: one console, one account, one SDK' },
                 { title: 'Your keys and accounts', url: abs('/privacy/keys'), note: 'manage your own provider keys and supported browser session cookies' },
-                { title: 'OpenVibe Link', url: 'https://openvibe.link', note: 'offer a machine to the network' },
+                { title: 'OpenVibe Link', url: 'https://openvibe.link', note: 'offer a GPU or a spare machine to the network and earn credits' },
+                { title: 'OpenVibe.Compare — GPU and computer prices per hour', url: 'https://openvibe.compare', note: 'compare compute prices across providers beside the reviewed tariff at /compute' },
             ],
         }));
     });
@@ -249,4 +264,4 @@ function createDiscoveryRoutes(ctx) {
     return r;
 }
 
-module.exports = { createDiscoveryRoutes, homeJsonLd, publicPages, DESCRIPTION, SITE_NAME, PUBLIC_PAGES };
+module.exports = { createDiscoveryRoutes, homeJsonLd, breadcrumbs, publicPages, DESCRIPTION, SITE_NAME, PUBLIC_PAGES };

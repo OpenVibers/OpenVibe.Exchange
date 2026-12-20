@@ -12,7 +12,7 @@ const escapeHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => 
 const { renderPage } = require('./render/layout');
 const { homeJsonLd } = require('./http/discovery');
 
-const HOME_DESCRIPTION = 'OpenVibe.Exchange: every AI model, one account. Live prices, speed and uptime of every offer, from the families on sale today and more as their providers join; chat with one model or three side by side; one OpenAI- and Anthropic-compatible endpoint.';
+const HOME_DESCRIPTION = 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, one OpenAI-compatible endpoint. Free daily allowance.';
 
 function createAgentPages(ctx) {
     const { config, ai, bench, history, characters } = ctx;
@@ -32,14 +32,14 @@ function createAgentPages(ctx) {
         if (p === '/') return home('/');
         if (p === '/models') {
             const [catalog, directory] = await Promise.all([ai.catalog(), ai.directory?.() || { models: [] }]);
-            return page(p, { index: true, title: 'Models', description: 'Every model with its live offers: price, speed, uptime, context and data policy.', body: raw(views.modelsPage({ catalog, q: q.get('q') || '', family: q.get('family') || '', sort: q.get('sort') || '' })
+            return page(p, { index: true, title: 'AI Models & LLM Prices', description: 'Compare every AI model and LLM API price per million tokens: live offers, measured speed, uptime, context length and data policy.', body: raw(views.modelsPage({ catalog, q: q.get('q') || '', family: q.get('family') || '', sort: q.get('sort') || '' })
                 + require('./model-directory').directoryList(directory.models || [], Object.fromEntries(q), (catalog.models || []).map(m => m.slug))) });
         }
         if (p.startsWith('/models/')) {
             const id = decodeURIComponent(p.slice('/models/'.length)).toLowerCase();
             const directory = await ai.directory?.();
             const model = (directory?.models || []).find(m => m.id.toLowerCase() === id);
-            if (model) return page(p, { index: true, title: model.name, description: `${model.name}: status, limits and dated prices.`,
+            if (model) return page(p, { index: true, title: model.name, description: `${model.name}: AI model status, limits, dated API prices and sources.`,
                 body: raw(require('./model-directory').directoryDetail(model)) });
         }
         const m = p.match(/^\/m\/([A-Za-z0-9._~-]{1,80})\/([A-Za-z0-9._~:-]{1,120})$/);
@@ -47,42 +47,42 @@ function createAgentPages(ctx) {
             const catalog = await ai.catalog();
             const model = (catalog.models || []).find((x) => x.slug === `${m[1].toLowerCase()}/${m[2].toLowerCase()}`);
             if (!model) return null;
-            return page(p, { index: true, title: model.name, description: `${model.name}: price, speed, uptime and data policy of every offer.`, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false })) });
+            return page(p, { index: true, title: model.name, description: `${model.name}: live API price per million tokens, measured speed, uptime and data policy across ${model.offers.length} offers.`, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false })) });
         }
         if (p === '/api') {
             const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);
-            return page(p, { index: true, title: 'The API', description: 'One OpenAI- and Anthropic-compatible endpoint for every model.', body: raw(views.apiPage({ catalog, usage })) });
+            return page(p, { index: true, title: 'OpenAI-Compatible AI API', description: 'One OpenAI- and Anthropic-compatible API endpoint for every AI model: one key, model ids, live prices per million tokens and usage.', body: raw(views.apiPage({ catalog, usage })) });
         }
         if (p === '/start') {
             const catalog = await ai.catalog();
-            return page(p, { index: true, title: 'Start building', description: 'One key and one OpenAI- and Anthropic-compatible endpoint; every answer says which model ran and why.', body: raw(views.startPage({ catalog })) });
+            return page(p, { index: true, title: 'AI API Quickstart: One Key', description: 'Start with one key and one OpenAI-compatible endpoint; every answer says which model ran and why. A small free daily allowance comes with an account.', body: raw(views.startPage({ catalog })) });
         }
         if (p === '/why') {
             const catalog = await ai.catalog();
-            return page(p, { index: true, title: 'Why this model', description: 'Why the router chose the model that answered: the objective, the candidates and the reason each was passed over.', body: raw(views.whyPage({ catalog, viewer: { kind: 'anonymous' } })) });
+            return page(p, { index: true, title: 'Why the Router Picked This AI Model', description: 'Why the router chose the model that answered: the objective, the candidates, their estimated cost and latency, and the reason each was passed over.', body: raw(views.whyPage({ catalog, viewer: { kind: 'anonymous' } })) });
         }
         if (p === '/faq') {
-            return page(p, { index: true, title: 'Questions', description: 'The endpoint, the SDKs, keys, prices, privacy, the uncensored tier and the move from ai.openvibe.services.', body: raw(views.faqPage()) });
+            return page(p, { index: true, title: 'AI API FAQ: Prices, Keys, Privacy', description: 'The questions developers ask about OpenVibe.Exchange: the OpenAI-compatible endpoint, SDKs, keys, per-token prices, privacy, the uncensored tier and the move from ai.openvibe.services.', body: raw(views.faqPage()) });
         }
         if (p === '/sell') {
             const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);
-            return page(p, { index: true, title: 'Sell your compute', description: 'Turn a GPU or a spare machine into credits with OpenVibe Link.', body: raw(views.sellPage({ catalog, usage })) });
+            return page(p, { index: true, title: 'Sell GPU Compute for Credits', description: 'Sell GPU compute: turn a GPU or a spare machine into credits with OpenVibe Link — offer models, hours, concurrency and a price. What is not sold here, said plainly.', body: raw(views.sellPage({ catalog, usage })) });
         }
         if (p === '/uncensored') {
             const catalog = await ai.catalog();
-            return page(p, { index: true, title: 'Uncensored', description: 'Abliterated models for adults, with the floor.', body: raw(views.uncensoredPage({ catalog, adult: false, signedIn: false })) });
+            return page(p, { index: true, title: 'Uncensored & abliterated AI models (18+)', description: 'Uncensored and abliterated LLMs (also spelled “obliterated”) that don’t over-refuse, through one OpenAI-compatible API, for adults who opt in. The floor still applies: no minors, no non-consensual content, no mass harm.', body: raw(views.uncensoredPage({ catalog, adult: false, signedIn: false })) });
         }
         if (p === '/ai') {
             const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);
-            return page(p, { index: true, title: 'AI in OpenVibe', description: 'Which OpenVibe products use which models, and what each costs a day.', body: raw(views.aiPage({ catalog, usage })) });
+            return page(p, { index: true, title: 'AI in Every OpenVibe Product', description: 'Which OpenVibe products use which AI models through the same router, and what each costs a day.', body: raw(views.aiPage({ catalog, usage })) });
         }
         if (p === '/rankings') {
             const [catalog, usage, board] = await Promise.all([
                 ai.catalog(), ai.usage(30), bench.board({ kind: ARENA_KIND, category: 'all' }),
             ]);
             return page(p, {
-                index: true, title: 'Rankings',
-                description: 'Model rankings by task category from blind Arena votes, beside price, speed and uptime.',
+                index: true, title: 'AI Model Rankings & Prices',
+                description: 'AI model rankings by task category from blind Arena votes, beside each model’s price per million tokens, measured speed and uptime.',
                 body: raw(arenaViews.rankingsPage({ catalog, usage, board, category: 'all', sort: '', categories: ['all', ...CATEGORIES] })),
             });
         }
@@ -91,7 +91,7 @@ function createAgentPages(ctx) {
                 ai.catalog(), ai.usage(30),
                 history ? history.changes().catch(() => null) : Promise.resolve(null),
             ]);
-            return page(p, { index: true, title: 'Status', description: 'Uptime per offer, the model changelog, and incidents.', body: raw(views.statusPage({ catalog, usage, changes })) });
+            return page(p, { index: true, title: 'AI Model Uptime & Status', description: 'Live uptime per AI model offer, the model changelog and incidents on OpenVibe.Exchange.', body: raw(views.statusPage({ catalog, usage, changes })) });
         }
         if (p === '/companions') {
             // The public gallery, always the signed-out view: no "Your characters", no adult cards.
@@ -100,8 +100,8 @@ function createAgentPages(ctx) {
                 characters.allTags(24),
             ]);
             return page(p, {
-                index: true, title: 'Characters',
-                description: 'Character cards on OpenVibe.Exchange: bring a card in as Character Card V2 or V3, talk to it, and take it with you again.',
+                index: true, title: 'AI Character Cards You Can Chat With',
+                description: 'AI character cards you can chat with: bring a card in as Character Card V2 or V3, talk to it on OpenVibe.Exchange, and take it with you again.',
                 body: raw(companionViews.galleryPage({
                     items: gallery.items, total: gallery.total, q: '', tags: [], sort: 'new', tagList,
                     viewer: { kind: 'anonymous' }, adult: false, mine: [], defaults: '',
