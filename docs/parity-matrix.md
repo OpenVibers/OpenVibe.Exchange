@@ -14,7 +14,7 @@ Exchange's search page is a form over AI's search v2 (`POST /v1/search`). Parity
 | Steps (rewrites/second/pages) | Form names → request names, offered values only | AI `steps` | parity test (`stepsOf`) |
 | Time limits | 5/15/30 s offered → `max_time_ms` | AI `max_time_ms` | parity test |
 | Site include/exclude | Hostname-shaped, scheme/path/www stripped, cap 20 | AI `include_domains`/`exclude_domains` | parity test |
-| Date range | Real calendar `YYYY-MM-DD` (2026-02-30 refused); impossible or inverted ranges dropped whole (both ends) | AI `from`/`to` | parity test |
+| Date range | Real calendar `YYYY-MM-DD` (2026-02-30 refused, the valid end kept); an inverted range drops both ends | AI `from`/`to` | parity test |
 | Engine pick / compare mode | Single auto-or-named; explicit picks must serve the kind and be available or they fall back; compare dedupes, serving+available only, cap 3 | AI engine registry (38 adapters: `server/search/adapters/` in AI) | parity test on `selectedEngines` + `runSearch` payloads |
 | Similar-to page | Bare host gains `https://`; non-web refused | AI `similar_to` | parity test (`pageOf`) |
 | Decisions (yes/no questions) | One per line, cap 10 | AI `decisions` | parity test |

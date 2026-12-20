@@ -122,10 +122,14 @@ function selectedEngines(body, engines, kind) {
     if (!unique.length) unique.push(...serving.slice(0, 3).map((e) => e.id));
     return { mode, engines: unique };
 }
-/** The engines a built payload may actually carry: the selected ones, or none for auto (the v2 default). */
+/** The engines a built payload may actually carry: the selected ones, or none for auto (the v2 default).
+ * Compare is gated too: the payload's own list (from the form's first pick) must never carry an engine the
+ * selection refused (unavailable, wrong kind, unknown) — on the ordinary and the streamed path alike. */
 function payloadEngines(payload, chosen) {
-    if (!chosen || chosen.mode !== 'single') return payload;
-    if (chosen.engines[0] === 'auto') delete payload.engines; else payload.engines = chosen.engines;
+    if (!chosen) return payload;
+    if (chosen.mode === 'single') {
+        if (chosen.engines[0] === 'auto') delete payload.engines; else payload.engines = chosen.engines;
+    } else if (chosen.mode === 'compare') payload.engines = chosen.engines;
     return payload;
 }
 function why(err) {

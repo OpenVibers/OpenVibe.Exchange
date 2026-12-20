@@ -100,6 +100,8 @@ const { createServer } = require('http');
     assert.deepStrictEqual(selectedEngines({ mode: 'compare', first: 'exa', second: 'tavily', third: 'brave' }, engines, 'web'), { mode: 'compare', engines: ['exa', 'brave'] },
         'compare: unavailable picks are dropped, never passed through');
     assert.deepStrictEqual(payloadEngines({ engines: ['tavily'] }, { mode: 'single', engines: ['auto'] }), {}, 'auto selection strips any built engines list');
+    assert.deepStrictEqual(payloadEngines({ engines: ['tavily'] }, { mode: 'compare', engines: ['exa', 'brave'] }), { engines: ['exa', 'brave'] },
+        'compare payload carries only the selected serving engines, never the form-built list');
     assert.deepStrictEqual(payloadEngines({ engines: ['tavily'] }, { mode: 'single', engines: ['brave'] }), { engines: ['brave'] }, 'a gated pick replaces the built list');
 
     // runSearch: free-only rides every compare payload; a single-web unsupported pick never reaches the wire.
