@@ -19,6 +19,7 @@ if (process.env.OV_SKIP_BROWSER === '1' || !h.findChrome()) { console.log('deep-
 const ID = 'run_01TESTDEEPDIVE000000000000';
 const row = { id: ID, question: 'a pricing page', depth: 'quick', status: 'running', step: 'plan', progress: 0.05, price_usd: 0.2, site_limit: 2, created_at: new Date(Date.now() - 75000).toISOString(), steps: [{ key: 'plan', status: 'running', detail: 'Writing the questions', started_at: new Date(Date.now() - 70000).toISOString() }], candidates: [], captures: [] };
 let stateReads = 0, inFlight = 0, maxInFlight = 0, slow = false;
+const pendingSlow = new Set();   // slow answers still owed, so the test can release them at once (below)
 const readLog = [];   // 'start:N' per read, 'abort:N' when its connection closes before an answer
 const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -30,7 +31,10 @@ const server = http.createServer((req, res) => {
         let open = true, answered = false;
         res.on('close', () => { if (open) { open = false; inFlight--; if (!answered) readLog.push(`abort:${seq}`); } });
         const answer = () => { if (!open) return; answered = true; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ deep_dive: { id: ID, status: row.status, step: row.step, progress: row.progress, steps: row.steps, candidates: row.candidates, captures: row.captures, gaps: [] } })); };
-        return slow ? setTimeout(answer, 12000) : answer();
+        if (!slow) return answer();
+        const rec = { timer: setTimeout(() => { pendingSlow.delete(rec); answer(); }, 12000), answer };
+        pendingSlow.add(rec);
+        return undefined;
     }
     if (u.pathname.startsWith('/js/deep-dive')) {
         res.writeHead(200, { 'content-type': 'text/javascript' });
@@ -111,7 +115,10 @@ const server = http.createServer((req, res) => {
 
         // The end brings the server's page.
         slow = false; row.status = 'failed'; row.error = { code: 'x', detail: 'it stopped' };
-        // (a slow read may still be out for up to 8 s; the next one sees the end)
+        // Release a slow read still in flight at once (its connection is open, so the answer lands):
+        // waiting out its 8 s abort would only re-test the abort already proven above.
+        for (const rec of pendingSlow) { clearTimeout(rec.timer); rec.answer(); }
+        pendingSlow.clear();
         for (let i = 0; i < 140 && (await p.evaluate('window.__same').catch(() => 1)) === 1; i++) await wait(100);
         assert.strictEqual(await p.evaluate('window.__same').catch(() => undefined), undefined, 'the end reloads the page');
         console.log('deep-dive-live-chrome: the time ticks; the bar, steps, details, numbers, sites and shots move in place; one read at a time; the end reloads');
