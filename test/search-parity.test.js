@@ -62,12 +62,14 @@ assert.strictEqual(v2Body({ q: 'x', free_only: 'true' }, {}).free_only, true);
 // selectedEngines: single is auto-or-named; compare dedupes, keeps only serving engines, caps at three.
 const engines = [
     { id: 'exa', kinds: ['web'], available: true }, { id: 'brave', kinds: ['web'], available: true },
-    { id: 'tavily', kinds: ['web'], available: false }, { id: 'pics', kinds: ['images'], available: true },
+    { id: 'tavily', kinds: ['web'], available: false, byok: true }, { id: 'pics', kinds: ['images'], available: true },
+    { id: 'idle', kinds: ['web'], available: false },
 ];
 assert.deepStrictEqual(selectedEngines({}, engines, 'web'), { mode: 'single', engines: ['auto'] });
 assert.deepStrictEqual(selectedEngines({ engine: 'brave' }, engines, 'web'), { mode: 'single', engines: ['brave'] });
-assert.deepStrictEqual(selectedEngines({ mode: 'compare', first: 'exa', second: 'exa', third: 'pics' }, engines, 'web'), { mode: 'compare', engines: ['exa'] },
-    'compare dedupes and drops engines that do not serve this kind');
+assert.deepStrictEqual(selectedEngines({ mode: 'compare', first: 'exa', second: 'exa', third: 'pics' }, engines, 'web'),
+    { mode: 'compare', engines: ['exa'], notice: 'Not searched: pics does not serve this kind of search.' },
+    'compare dedupes, drops engines that do not serve this kind, and says so');
 assert.deepStrictEqual(selectedEngines({ mode: 'compare' }, engines, 'web'), { mode: 'compare', engines: ['exa', 'brave'] },
     'compare with no picks takes the serving available engines, still capped');
 
@@ -76,7 +78,7 @@ console.log('search-parity: categories and depths match AI, v2Body clamps fail c
 // ── Review FIX (Exchange#528): real dates, unsupported engines never pass, free-only through compare,
 //    signed-out POSTs refuse before any engine call ──
 const express = require('express');
-const { createSearchRoutes, runSearch, payloadEngines } = require('../server/http/search');
+const { createSearchRoutes, runSearch, streamSearch, payloadEngines } = require('../server/http/search');
 const { createServer } = require('http');
 (async () => {
     // Dates: impossible calendar dates never reach the wire; an inverted range drops BOTH ends.
@@ -90,15 +92,28 @@ const { createServer } = require('http');
     assert.strictEqual(inverted.from, undefined, 'inverted range: from dropped too, not kept one-sided');
     assert.strictEqual(inverted.to, undefined, 'inverted range: to dropped');
 
-    // Engines: explicit modes may only name serving, available engines.
-    assert.deepStrictEqual(selectedEngines({ engine: 'tavily' }, engines, 'web'), { mode: 'single', engines: ['auto'] },
-        'single: an unavailable named engine falls back to auto');
-    assert.deepStrictEqual(selectedEngines({ engine: 'pics' }, engines, 'web'), { mode: 'single', engines: ['auto'] },
-        'single: an engine that does not serve this kind falls back to auto');
-    assert.deepStrictEqual(selectedEngines({ engine: 'nosuch' }, engines, 'web'), { mode: 'single', engines: ['auto'] },
-        'single: an unknown engine falls back to auto');
-    assert.deepStrictEqual(selectedEngines({ mode: 'compare', first: 'exa', second: 'tavily', third: 'brave' }, engines, 'web'), { mode: 'compare', engines: ['exa', 'brave'] },
-        'compare: unavailable picks are dropped, never passed through');
+    // Engines (review on be50ab8, point 1): a bring-your-own-key engine is marked unavailable for everyone, yet runs on
+    // the person's own saved key, so a pick of it stays picked, single and compare alike.
+    assert.deepStrictEqual(selectedEngines({ engine: 'tavily' }, engines, 'web'), { mode: 'single', engines: ['tavily'] },
+        'single: a picked own-key engine stays picked');
+    assert.deepStrictEqual(selectedEngines({ mode: 'compare', first: 'exa', second: 'tavily' }, engines, 'web'), { mode: 'compare', engines: ['exa', 'tavily'] },
+        'compare: a picked own-key engine stays picked, so two engines are compared');
+    // Refused only when unknown, the wrong kind, or not set up (and not own-key): said, and nothing runs in its place.
+    const single = (engine) => selectedEngines({ engine }, engines, 'web');
+    assert.deepStrictEqual(single('pics'), { mode: 'single', engines: ['auto'], blocked: true, notice: 'Not searched: pics does not serve this kind of search. Nothing was searched; choose another engine, or Auto.' });
+    assert.deepStrictEqual(single('nosuch'), { mode: 'single', engines: ['auto'], blocked: true, notice: 'Not searched: nosuch does not serve this kind of search. Nothing was searched; choose another engine, or Auto.' });
+    assert.deepStrictEqual(single('idle'), { mode: 'single', engines: ['auto'], blocked: true, notice: 'Not searched: idle is not set up yet. Nothing was searched; choose another engine, or Auto.' });
+    assert.deepStrictEqual(selectedEngines({ mode: 'compare', first: 'exa', second: 'idle', third: 'brave' }, engines, 'web'),
+        { mode: 'compare', engines: ['exa', 'brave'], notice: 'Not searched: idle is not set up yet.' }, 'compare: a refused pick is dropped and said');
+    assert.deepStrictEqual(selectedEngines({ mode: 'compare', first: 'nosuch', second: 'idle' }, engines, 'web').engines, [],
+        'compare: refused picks are never replaced by default engines behind the person\'s back');
+    // Follow-up 1: AI's engine list unreadable (searchEngines() answers []) — a named pick cannot be checked, so it is
+    // said and nothing is searched, instead of silently becoming auto.
+    const unread = selectedEngines({ engine: 'tavily' }, [], 'web');
+    assert.strictEqual(unread.blocked, true, 'a named pick with no engine list is blocked');
+    assert.match(unread.notice, /could not be read from OpenVibe\.AI/);
+    assert.strictEqual(selectedEngines({ mode: 'compare', first: 'exa', second: 'brave' }, [], 'web').blocked, true);
+    assert.deepStrictEqual(selectedEngines({}, [], 'web'), { mode: 'single', engines: ['auto'] }, 'Auto needs no list and still runs');
     assert.deepStrictEqual(payloadEngines({ engines: ['tavily'] }, { mode: 'single', engines: ['auto'] }), {}, 'auto selection strips any built engines list');
     assert.deepStrictEqual(payloadEngines({ engines: ['tavily'] }, { mode: 'compare', engines: ['exa', 'brave'] }), { engines: ['exa', 'brave'] },
         'compare payload carries only the selected serving engines, never the form-built list');
@@ -112,9 +127,43 @@ const { createServer } = require('http');
     assert.strictEqual(payloads.length, 2, 'compare ran both engines');
     assert.ok(payloads.every((p) => p.free_only === true), 'free_only:true on EVERY compare payload: ' + JSON.stringify(payloads));
     payloads.length = 0;
-    const single = await runSearch({ ai: aiStub, token: 't', body: { q: 'x', engine: 'tavily' }, kind: 'web', engines });
-    assert.deepStrictEqual(single.engines, ['auto'], 'single-web unsupported pick becomes auto');
+    const own = await runSearch({ ai: aiStub, token: 't', body: { q: 'x', engine: 'tavily' }, kind: 'web', engines });
+    assert.deepStrictEqual(own.engines, ['tavily'], 'single-web own-key pick stays picked');
+    assert.deepStrictEqual(payloads[0].engines, ['tavily'], 'the own-key engine, and only it, crosses the wire');
+    payloads.length = 0;
+    const ownCmp = await runSearch({ ai: aiStub, token: 't', body: { q: 'x', mode: 'compare', first: 'exa', second: 'tavily' }, kind: 'web', engines });
+    assert.deepStrictEqual(payloads.map((p) => p.engine), ['exa', 'tavily'], 'compare runs the own-key pick');
+    assert.ok(!/Choose two or three/.test(ownCmp.note), 'no "choose two or three" when an own-key engine is the second pick');
+    payloads.length = 0;
+    const refused = await runSearch({ ai: aiStub, token: 't', body: { q: 'x', engine: 'nosuch' }, kind: 'web', engines });
+    assert.strictEqual(payloads.length, 0, 'an unknown pick runs nothing (no other engine on the person\'s allowance)');
+    assert.match(refused.note, /nosuch does not serve/, 'and the page says why');
+    const unreadRun = await runSearch({ ai: aiStub, token: 't', body: { q: 'x', engine: 'exa' }, kind: 'web', engines: [] });
+    assert.strictEqual(payloads.length, 0, 'engine list unreadable: a named pick runs nothing');
+    assert.match(unreadRun.note, /could not be read/, 'and the page shows a notice');
+    const unreadAuto = await runSearch({ ai: aiStub, token: 't', body: { q: 'x' }, kind: 'web', engines: [] });
+    assert.strictEqual(payloads.length, 1, 'Auto still runs without the list');
     assert.strictEqual(payloads[0].engines, undefined, 'no engines array crosses the wire for auto');
+    assert.strictEqual(unreadAuto.note, '');
+    payloads.length = 0;
+    // The streamed path refuses the same way, before any call.
+    const events = [];
+    let streamed = 0;
+    await streamSearch({ ai: { meStream: async () => { streamed++; } }, token: 't', body: { q: 'x', engine: 'nosuch' }, engines, write: (e, d) => events.push([e, d]) });
+    assert.strictEqual(streamed, 0, 'stream: a refused pick never reaches AI');
+    assert.strictEqual(events[0][0], 'failed');
+    assert.match(events[0][1].live, /nosuch does not serve/);
+    await streamSearch({ ai: { meStream: async () => { streamed++; } }, token: 't', body: { q: 'x', engine: 'tavily' }, engines, write: () => {} });
+    assert.strictEqual(streamed, 1, 'stream: an own-key pick runs');
+
+    // Follow-up 2: the CI check that reads AI's live lists parses them out of AI's source text.
+    const { categoryNamesOf, depthsOf, compare } = require('../scripts/check-ai-search-lists');
+    const extrasFixture = "const CATEGORIES = Object.freeze({\n    news: { label: 'News', words: 'news' },\n    tech_news: { label: 'Tech',\n        match: (h) => /x/.test(h) },\n    pdf: { label: 'PDFs' },\n});\nconst CATEGORY_NAMES = Object.keys(CATEGORIES);";
+    assert.deepStrictEqual(categoryNamesOf(extrasFixture), ['news', 'tech_news', 'pdf']);
+    assert.deepStrictEqual(depthsOf("const DEPTHS = ['instant', 'fast', 'standard', 'deep'];"), ['instant', 'fast', 'standard', 'deep']);
+    assert.strictEqual(compare('Depths', DEPTHS, ['instant', 'fast', 'standard', 'deep']), null);
+    assert.match(compare('Categories', CATEGORIES, ['news']), /Categories differ/);
+    assert.throws(() => categoryNamesOf('nothing here'), /not found/);
 
     // Signed-out: POST /search redirects and POST /search/stream refuses 401 — before any engine call.
     let engineCalls = 0;
@@ -139,6 +188,6 @@ const { createServer } = require('http');
         assert.strictEqual(engineCalls, 0, 'no engine was called for a signed-out visitor');
     } finally { srv.close(); }
 
-    console.log('search-parity FIX: real dates only with whole-range drops, unsupported engines gated, free-only through compare, signed-out POSTs refuse before any engine call');
+    console.log('search-parity FIX: real dates only with whole-range drops, own-key picks kept, refused picks said and never replaced, unreadable engine list blocks named picks, AI-list check parses, free-only through compare, signed-out POSTs refuse before any engine call');
 })().catch((err) => { console.error(err); process.exit(1); });
 

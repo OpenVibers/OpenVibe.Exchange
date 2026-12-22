@@ -104,23 +104,38 @@ function v2Body(body, filters) {
         ...(similar ? { similar_to: similar } : {}), ...(objective ? { objective } : {}), ...(decisions ? { decisions } : {}),
     };
 }
-/** One engine by default; compare is explicit and runs two or three distinct engines. */
+/**
+ * One engine by default; compare is explicit and runs two or three distinct engines.
+ * A named pick is kept when AI lists it for this kind and it can run: available, or bring-your-own-key (the person's
+ * own saved key makes it run even though AI marks it unavailable for everyone else). A pick AI does not list for
+ * this kind, or one that is not set up, is refused and said in `notice`; it is never quietly swapped for other
+ * engines (which would run on the person's allowance). When AI's engine list could not be read, no named pick can
+ * be checked: `blocked` is set and nothing is searched.
+ */
 function selectedEngines(body, engines, kind) {
     const mode = body.mode === 'compare' ? 'compare' : 'single';
-    // An explicit pick may only name an engine that serves this kind AND is available right now;
-    // anything else (unknown, wrong kind, unavailable) falls back to auto/defaults, never through.
     const list = Array.isArray(engines) ? engines : [];
-    const usable = (id) => list.some((e) => e.id === id && Array.isArray(e.kinds) && e.kinds.includes(kind) && e.available !== false);
-    if (mode === 'single') {
-        const named = one(body.engine || body.first);
-        return { mode, engines: [named && named !== 'auto' && usable(named) ? named : 'auto'] };
+    const meta = (id) => list.find((e) => e.id === id && Array.isArray(e.kinds) && e.kinds.includes(kind));
+    const usable = (id) => { const e = meta(id); return Boolean(e && (e.available !== false || e.byok)); };
+    const reason = (id) => (meta(id) ? `${id} is not set up yet` : `${id} does not serve this kind of search`);
+    const picks = mode === 'single'
+        ? [one(body.engine || body.first)].filter((x) => x && x !== 'auto')
+        : [...new Set([body.first, body.second, body.third].map((x) => one(x)).filter((x) => x && x !== 'auto'))];
+    if (picks.length && !list.length) {
+        return { mode, engines: mode === 'single' ? ['auto'] : [], blocked: true,
+            notice: 'The list of engines could not be read from OpenVibe.AI just now, so your chosen engine could not be checked. Nothing was searched and nothing was charged. Try again in a moment, or choose Auto.' };
     }
-    const serving = list.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(kind) && e.available !== false);
-    const picks = [body.first, body.second, body.third]
-        .map((x) => one(x)).filter((x) => x && x !== 'auto');
-    const unique = [...new Set(picks)].filter((id) => usable(id)).slice(0, 3);
-    if (!unique.length) unique.push(...serving.slice(0, 3).map((e) => e.id));
-    return { mode, engines: unique };
+    const kept = picks.filter((id) => usable(id));
+    const refused = picks.filter((id) => !usable(id));
+    const notice = refused.length ? `Not searched: ${refused.map(reason).join('; ')}.` : '';
+    if (mode === 'single') {
+        if (refused.length) return { mode, engines: ['auto'], blocked: true, notice: `${notice} Nothing was searched; choose another engine, or Auto.` };
+        return { mode, engines: [picks[0] || 'auto'] };
+    }
+    const chosen = kept.slice(0, 3);
+    // Defaults only when nothing was picked at all: refused picks are never replaced behind the person's back.
+    if (!picks.length) chosen.push(...list.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(kind) && e.available !== false).slice(0, 3).map((e) => e.id));
+    return { mode, engines: chosen, ...(notice ? { notice } : {}) };
 }
 /** The engines a built payload may actually carry: the selected ones, or none for auto (the v2 default).
  * Compare is gated too: the payload's own list (from the form's first pick) must never carry an engine the
@@ -148,6 +163,7 @@ function why(err) {
 async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null }) {
     const chosen = selectedEngines(body, engines, kind);
     const cap = capOf(body.max_cost_usd);
+    if (chosen.blocked) return { mode: chosen.mode, engines: chosen.engines, cap, spent: 0, results: [], multi: null, note: chosen.notice };
     const filters = filterBody(body, kind);
     // A web search on the page is one search v2 call: its engines side by side, merged, and an answer when asked.
     // Compare stays what it was: two or three engines, each its own list, to see how they differ.
@@ -166,7 +182,7 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
     let spent = 0;
     let note = '';
     if (chosen.mode === 'compare' && chosen.engines.length < 2) {
-        note = 'Choose two or three engines to compare. One engine is the default, with one cap.';
+        note = [chosen.notice, 'Choose two or three engines to compare. One engine is the default, with one cap.'].filter(Boolean).join(' ');
         return { mode: chosen.mode, engines: chosen.engines, cap, spent, results, note };
     }
     for (const engine of chosen.engines) {
@@ -188,6 +204,7 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
         }
     }
     if (cap != null && spent > cap + 1e-9) note = 'A provider may already have billed a timed-out attempt; the combined cap is a limit, not a promise about a failed call.';
+    note = [chosen.notice, note].filter(Boolean).join(' ');
     return { mode: chosen.mode, engines: chosen.engines, cap, spent, results, note };
 }
 
@@ -200,7 +217,10 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
  */
 async function streamSearch({ ai, token, body, engines, apiBase, dive, write, signal = null }) {
     const filters = filterBody(body, 'web');
-    const payload = { ...payloadEngines(v2Body(body, filters), selectedEngines(body, engines, 'web')), stream: true };
+    const chosen = selectedEngines(body, engines, 'web');
+    // A pick that cannot be honoured (unknown, not set up, or AI's list unreadable) is said, and nothing runs.
+    if (chosen.blocked) { write('failed', { live: views.liveBlock({ q: one(body.q, 500), kind: 'web', dive, out: `<p class="xs-note">${esc(chosen.notice)}</p>` }) }); return; }
+    const payload = { ...payloadEngines(v2Body(body, filters), chosen), stream: true };
     const cap = capOf(body.max_cost_usd);
     if (cap != null) payload.max_cost_usd = cap;
     const wantsAnswer = payload.output === 'answer';
