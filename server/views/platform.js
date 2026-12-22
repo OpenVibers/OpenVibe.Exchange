@@ -76,14 +76,15 @@ function table(models, searchMeta = null) {
     return `<ul class="xm-list">${models.map((m) => {
         const offers = available(m);
         const match = searchMeta && searchMeta.get(id(m));
-        // A search snapshot may still quote a provider the catalogue now marks down.
+        // A search row shows the offer the search matched, never a stand-in: the cheapest other offer could be outside
+        // the provider, price or speed asked for. A match whose offer is no longer up shows no quote at all.
         const matchedOffer = match && offers.find((a) => a.provider === match.provider || a.provider_name === match.provider);
-        const allUp = offers.length > 0 && offers.length === m.offers.length;
-        const found = matchedOffer || allUp ? match : null;
-        const o = found ? { price: found.price, speed: found.speed, provider_name: found.provider } : best(m);
-        const quote = found ? (matchedOffer || {}) : o;
+        const found = matchedOffer ? match : null;
+        const stale = Boolean(match && !matchedOffer);
+        const o = found ? { price: found.price, speed: found.speed, provider_name: found.provider, fixed_price: matchedOffer.fixed_price } : stale ? {} : best(m);
+        const quote = found ? matchedOffer : o;
         const badges = [
-            !offers.length ? kit.badge('Unavailable') : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
+            !offers.length ? kit.badge('Unavailable') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
             offers.some(free) ? kit.badge('Free to try') : offers.some(paused) ? kit.badge('Free paused') : '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
@@ -278,7 +279,8 @@ function modelsPage({ catalog, query = {}, searchResults = null }) {
                 : best(m).price && best(m).price.in + best(m).price.out <= 2,
         context: (m) => m.context >= 128000,
         uncensored: (m) => m.uncensored,
-        gpu: (m) => (m.offers || []).some((o) => o.on_our_gpus === true),
+        // Down capacity on our GPUs is not capacity: the chip counts only offers that answer now.
+        gpu: (m) => available(m).some((o) => o.on_our_gpus === true),
     };
     const chip = (label, key, value, count) => {
         const q = new URLSearchParams(

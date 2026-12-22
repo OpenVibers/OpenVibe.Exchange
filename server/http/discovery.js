@@ -96,12 +96,14 @@ function createDiscoveryRoutes(ctx) {
         return [...(catalog.models || []).slice(0, 5000).map((m) => {
             const d = listed.get(String(m.slug || '').toLowerCase()) || {};
             const offerUpdated = (m.offers || []).map(o => o.updated_at).filter(Boolean).sort().pop();
+            // The lists agents read count the offers that answer now; a model whose every offer is down says so.
+            const up = (m.offers || []).filter(o => o && o.status !== 'down').length;
             const at = stampOf(d.first_seen_at, d.updated_at, m.updated_at, m.last_seen_at, offerUpdated, d.price?.checked_at, m.price?.checked_at);
             return {
                 id: m.slug,
                 path: `/m/${m.slug.split('/').map(encodeURIComponent).join('/')}`,
                 title: m.name,
-                text: `${m.family} · ${m.offers.length} offers${m.uncensored ? ' · 18+' : ''}`,
+                text: `${m.family} · ${up ? `${up} offer${up === 1 ? '' : 's'}` : 'unavailable now'}${m.uncensored ? ' · 18+' : ''}`,
                 ...(at ? { at } : {}),
                 changefreq: 'daily', priority: 0.7,
             };
