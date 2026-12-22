@@ -68,7 +68,7 @@ app.use(createConsoleRoutes({
         assert.ok(html.includes('$75.00 left this cycle') && html.includes('ends 2026-12-01'), 'the cycle remaining comes from the estimate');
         assert.ok(html.includes('action="/console/provider-credit-plans/7"') && html.includes('role="switch"'), 'a plan has its own on/off switch');
         assert.ok(html.includes('No credit for this cycle yet.'), 'a plan with no cycle yet says so');
-        assert.deepStrictEqual(calls, [READS.providers, '/api/v1/admin/console/owner-inference'], 'the providers and their spend caps');
+        assert.deepStrictEqual(calls, [READS.providers, '/api/v1/admin/console/owner-inference', '/api/v1/admin/console/cap-coverage'], 'the providers, their spend caps and what each cap holds');
         for (const path of consolePaths) {
             const page = await fetch(`${base}${path}`, { headers: { 'x-test-role': 'owner' } });
             assert.strictEqual(page.status, 200, `${path}: ${await page.text()}`);

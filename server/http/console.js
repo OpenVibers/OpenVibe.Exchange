@@ -287,6 +287,9 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
                     const inf = await ai.adminRequest('/api/v1/admin/console/owner-inference');
                     data.caps = Object.fromEntries((inf.providers || []).map((p) => [p.key, { spend_cap: p.spend_cap || null, spend: p.spend || null }]));
                 } catch { data.caps = null; }
+                // What each cap really holds (plan item 36): AI's read-only cap-coverage. A read that fails is said on the
+                // page (coverage null), never shown as caps that cover everything.
+                try { data.coverage = await ai.adminRequest('/api/v1/admin/console/cap-coverage'); } catch { data.coverage = null; }
             }
             // The Models page shows one provider at a time when the catalogue is large (?provider=, 12-13).
             if (section === 'models' && data && typeof data === 'object' && !Array.isArray(data)) {
