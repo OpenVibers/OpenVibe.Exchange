@@ -15,6 +15,7 @@ const express = require('express');
 const contracts = require('openvibe-contracts');
 const blueprint = require('openvibe-sdk/agents/blueprint');
 const dispatch = require('openvibe-sdk/agents/dispatch');
+const { freeNow } = require('../free-now');
 
 const BODY_LIMIT = '200kb';
 const DEFAULT_TURNS = 4;
@@ -124,7 +125,7 @@ function choice(option, group, index, rung = rungOf(option, group)) {
     };
 }
 
-const hasFreeTier = (model) => Boolean(model && Array.isArray(model.offers) && model.offers.some((o) => usableOffer(o) && (o.free_tier === true || o.free === true)));
+const hasFreeTier = (model) => Boolean(model && Array.isArray(model.offers) && model.offers.some((o) => usableOffer(o) && (freeNow(o) || o.free === true)));
 
 /**
  * The choices in AI's GET /api/v1/choices answer, mapped to the Dispatcher's shape. An OpenVibe model that the

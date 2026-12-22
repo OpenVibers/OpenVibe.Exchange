@@ -9,9 +9,7 @@ const unavailable = (catalog) =>
         ? '<p role="status">The live catalogue is not reachable right now.</p>'
         : '';
 const { esc } = require('../render/html');
-const free = (o) =>
-    o.free_now === undefined ? o.free_tier === true : o.free_now === true;
-const paused = (o) => o.free_tier === true && o.free_now === false;
+const { freeNow: free, freePaused: paused } = require('../free-now');
 const id = (m) => m.slug || m.canonical;
 const price = (v) =>
     v == null

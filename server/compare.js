@@ -265,7 +265,7 @@ function summaryOf(model, catalog, quality) {
             community: offers.filter((o) => o.tier === 'community').length,
             authorized: offers.filter((o) => o.tier === 'authorized').length,
             other: offers.filter((o) => o.tier === 'third-party').length,
-            free_offers: offers.filter((o) => o.free || o.free_tier || o.free_now).length,
+            free_offers: offers.filter((o) => o.free || o.free_now).length,
         },
         quality: qualityOf(model, quality),
         measured_at: iso(catalog && catalog.generated_at),

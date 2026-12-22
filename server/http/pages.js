@@ -23,6 +23,7 @@ const ovServe = require('openvibe-shared/serve');
 const { asyncRouter } = require('./router');
 const { createDiscoveryRoutes, homeJsonLd } = require('./discovery');
 const { sameOrigin } = require('./principal');
+const { freeNow } = require('../free-now');
 const { esc, raw } = require('../render/html');
 const marks = require('../views/marks');
 const { send } = require('../render/layout');
@@ -229,7 +230,7 @@ function createPageRoutes(ctx) {
         models.freePaused = catalog.free_available === false;
         return { catalog, models };
     }
-    const modelOptions = (models, selected) => models.slice(0, 40).map((m) => [m.slug, m.name + (m.uncensored ? ' · 18+' : '') + ((m.offers || []).some((o) => (o.free_now !== undefined ? o.free_now === true : o.free_tier === true)) ? ' · Free to try' : ''), (selected || []).includes(m.slug)]);
+    const modelOptions = (models, selected) => models.slice(0, 40).map((m) => [m.slug, m.name + (m.uncensored ? ' · 18+' : '') + ((m.offers || []).some(freeNow) ? ' · Free to try' : ''), (selected || []).includes(m.slug)]);
 
     function chatSidebar(chats, current) {
         const items = chats.map((c) => ({ href: `/chat/${c.id}`, title: c.title, current: c.id === current, at: c.updated_at }));

@@ -18,6 +18,7 @@ const cache = require('openvibe-shared/cache-policy');
 const ovServe = require('openvibe-shared/serve');
 const kit = require('openvibe-shared/kit');
 const { asyncRouter } = require('./router');
+const { freeNow } = require('../free-now');
 const { sameOrigin } = require('./principal');
 const { esc, raw, render } = require('../render/html');
 const { send } = require('../render/layout');
@@ -46,7 +47,7 @@ function candidatesOf(catalog) {
         out.push({
             model, offer,
             modelId: offer.id || model.slug,
-            free: offers.some((o) => o.free_tier === true || o.free === true),
+            free: offers.some((o) => freeNow(o) || o.free === true),
             uptime: uptimes.length ? Math.max(...uptimes) : 0,
             p50: speeds.length ? Math.min(...speeds) : Number.POSITIVE_INFINITY,
             price: offer.price ? blended(offer.price) : Number.POSITIVE_INFINITY,

@@ -143,10 +143,9 @@ function answerPrivacy(result) {
     return { label: name, kind, facts: facts.join(' · ') || (d.known === false ? 'the offer declared no policy' : '') };
 }
 
-// Free to try now: AI's free_now (a free-tier offer whose provider can answer); free_tier alone on an older AI.
-const freeTier = (o) => Boolean(o && (o.free_now !== undefined ? o.free_now === true : o.free_tier === true));
+// Free to try now: only AI's free_now (a free-tier offer whose provider can answer); a missing flag is no claim.
 // A free-tier offer whose provider cannot answer right now (out of credit, or down): said, never promised.
-const freePaused = (o) => Boolean(o && o.free_tier === true && o.free_now === false);
+const { freeNow: freeTier, freePaused, freeAvailable } = require('../free-now');
 /** An offer's measured status: up, degraded (over 5% of the last hour's requests) or down (its circuit is open), with the plain reason and since when.
  *  It is the state now (the last hour), said so beside a period's uptime and errors (12-16, UI note #1430: a green Up sat
  *  beside 0.0% uptime and 100.0% errors over 7 days, and a reader could not tell which was now). */
@@ -233,7 +232,7 @@ function home({ catalog, usage, viewer, q = '', config = null }) {
     if (providerCount(models)) stats.push([providerCount(models), 'providers']);
     if (bestPrice) stats.push([money(bestPrice.price.in), 'cheapest in, per million']);
     // The free allowance is a stat only while some free model can answer it.
-    if (config && catalog.free_available !== false) stats.push([config.chat.perDay, 'messages free every day']);
+    if (config && freeAvailable(catalog)) stats.push([config.chat.perDay, 'messages free every day']);
     if (usage.today && usage.today.requests >= 1000) stats.push([count(usage.today.requests), 'requests today']);
 
     return `<div class="ex-wrap ex-home">

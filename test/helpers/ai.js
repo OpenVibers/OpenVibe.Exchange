@@ -6,7 +6,7 @@
 function createFakeAi({ chat = null, community = [] } = {}) {
     const calls = [];
     const catalog = {
-        generated_at: '2026-11-06T09:00:00.000Z', window_days: 7, count: 3,
+        generated_at: '2026-11-06T09:00:00.000Z', window_days: 7, count: 3, free_available: true,
         families: [{ name: 'DeepSeek', models: 1, offers: 2 }, { name: 'Qwen', models: 1, offers: 1 }, { name: 'Llama', models: 1, offers: 1 }],
         models: [
             {
@@ -17,7 +17,7 @@ function createFakeAi({ chat = null, community = [] } = {}) {
                 offers: [
                     {
                         provider: 'deepseek', provider_name: 'DeepSeek', model: 'deepseek-chat', id: 'deepseek/deepseek-chat@v1',
-                        trust: 'first-party', access: 'OWN_DEPLOYMENT', free: false, free_tier: true,
+                        trust: 'first-party', access: 'OWN_DEPLOYMENT', free: false, free_tier: true, free_now: true, status: 'up',
                         price: { in: 0.28, out: 0.42, cached: 0.028, per: '1M tokens', currency: 'USD' },
                         speed: { p50_ms: 400, p95_ms: 900 }, uptime: 0.99, requests_7d: 100, requests_today: 15,
                         data_policy: { trains: false, retention_days: 0, region: 'cn' }, updated_at: null,
