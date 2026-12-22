@@ -16,6 +16,7 @@
  */
 const { createServiceTokenClient } = require('openvibe-sdk/auth');
 const { createCredentialsClient } = require('openvibe-sdk/credentials');
+const { unknownFree } = require('./free-now');
 
 const CATALOG_MS = 30_000;
 const USAGE_MS = 60_000;
@@ -114,25 +115,31 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     // waited for AI): a read past its freshness answers with the last value at once and refreshes behind it, one fetch
     // at a time; only the very first read of a process waits. A value older than five minutes says stale: true.
     const inflight = new Map();
+    const stale = (value) => ({ ...value, stale: true });
+    // A stale catalog says nothing about now: its free flags are dropped, so no page claims or pauses free on it (plan 376).
+    const staleCatalog = (value) => ({ ...unknownFree(value), stale: true });
+    // A partial answer (no free_available: an older AI, or a copy without current availability) says nothing about
+    // now either; its offers' free flags are dropped the same way.
+    const knownFree = (body) => (typeof body.free_available === 'boolean' ? body : unknownFree(body));
     const refresh = (key, load) => {
         if (!inflight.has(key)) inflight.set(key, Promise.resolve().then(load).finally(() => inflight.delete(key)));
         return inflight.get(key);
     };
-    const served = (hit, freshMs, key, load) => {
+    const served = (hit, freshMs, key, load, staled = stale) => {
         if (!hit || !hit.value) return refresh(key, load);
         const age = now() - hit.at;
         if (age >= freshMs) refresh(key, load).catch(() => {});
-        return age > 5 * 60_000 ? { ...hit.value, stale: true } : hit.value;
+        return age > 5 * 60_000 ? staled(hit.value) : hit.value;
     };
     async function loadCatalog() {
         try {
-            const body = withDisplayNames(await get('/api/v1/exchange/catalog', 'catalog'));
+            const body = knownFree(withDisplayNames(await get('/api/v1/exchange/catalog', 'catalog')));
             catalogHit = { at: now(), value: body };
             keep();
             return body;
         } catch (err) {
             warned('catalog', err);
-            return catalogHit.value ? { ...catalogHit.value, stale: true } : empty('catalog');
+            return catalogHit.value ? staleCatalog(catalogHit.value) : empty('catalog');
         }
     }
     // 2026-11-16: the catalog over another window (?window=24h, 30d, all; AI #627), one cached read per window. The
@@ -141,17 +148,17 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     async function loadWindow(window) {
         const hit = windowHits.get(window) || {};
         try {
-            const body = withDisplayNames(await get(`/api/v1/exchange/catalog?window=${encodeURIComponent(window)}`, 'catalog'));
+            const body = knownFree(withDisplayNames(await get(`/api/v1/exchange/catalog?window=${encodeURIComponent(window)}`, 'catalog')));
             windowHits.set(window, { at: now(), value: body });
             return body;
         } catch (err) {
             warned('catalog', err);
-            return hit.value ? { ...hit.value, stale: true } : empty('catalog');
+            return hit.value ? staleCatalog(hit.value) : empty('catalog');
         }
     }
     async function catalog(window = '7d') {
-        if (!window || window === '7d') return served(catalogHit, CATALOG_MS, 'catalog', loadCatalog);
-        return served(windowHits.get(window), CATALOG_MS, `catalog:${window}`, () => loadWindow(window));
+        if (!window || window === '7d') return served(catalogHit, CATALOG_MS, 'catalog', loadCatalog, staleCatalog);
+        return served(windowHits.get(window), CATALOG_MS, `catalog:${window}`, () => loadWindow(window), staleCatalog);
     }
 
     async function directory() { return served(directoryHit, CATALOG_MS, 'directory', loadDirectory); }

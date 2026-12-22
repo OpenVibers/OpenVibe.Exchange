@@ -1,48 +1,197 @@
 'use strict';
-// Free is claimed only when AI says it is free now (plan 376): a free-tier offer whose current availability is missing
-// (free_now absent, an older or partial catalog) shows no Free to try, no free messages stat, and does not rank as free.
+// Free is claimed only when AI says it is free now, on a current copy, with measured answers (plan 376). A copy that
+// is cold, warm from disk and old, stale or partial makes no claim, and its free state is "unknown", not "paused". An
+// offer with no successful samples, no price, or a nominal $0 card makes no claim. The arena ranks a model free only
+// by the exact offer it runs.
 //   node test/free-now.test.js
 const assert = require('assert');
-const { freeNow, freePaused, freeAvailable } = require('../server/free-now');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { freeNow, freePaused, freeState, freeAvailable } = require('../server/free-now');
+const { createAi } = require('../server/ai');
+const { createCompare } = require('../server/compare');
 const { home, modelsPage, modelPage } = require('../server/views/exchange');
 const platform = require('../server/views/platform');
 const { candidatesOf } = require('../server/http/arena');
+const { publicChoices, choicesFromView } = require('../server/http/estimate');
 
-const offer = (extra = {}) => ({ provider: 'deepseek', provider_name: 'DeepSeek', model: 'deepseek-chat', trust: 'first-party', status: 'up',
-    free: false, free_tier: true, price: { in: 0.28, out: 0.42, cached: null }, speed: { p50_ms: 400, p95_ms: 900 }, uptime: 0.99, ...extra });
+const offer = (extra = {}) => ({ provider: 'deepseek', provider_name: 'DeepSeek', model: 'deepseek-chat', id: 'deepseek/deepseek-chat@v1', trust: 'first-party', status: 'up',
+    free: false, free_tier: true, price: { in: 0.28, out: 0.42, cached: null }, speed: { p50_ms: 400, p95_ms: 900 }, uptime: 0.99, uptime_24h: 0.98, requests_24h: 40, ...extra });
 const model = (offers, extra = {}) => ({ slug: 'deepseek/deepseek-chat', canonical: 'deepseek/deepseek-chat', name: 'DeepSeek Chat', family: 'DeepSeek',
     kind: 'chat', type: 'chat', context: 131072, requests_7d: 10, requests_today: 1, offers, ...extra });
 const catalogOf = (offers, extra = {}) => ({ generated_at: '2026-12-22T09:00:00Z', window_days: 7, models: [model(offers)], ...extra });
 const usage = { today: { requests: 0 }, totals: { requests: 0 }, by_day: [], by_model: [], by_product: [] };
 const config = { chat: { perDay: 50 } };
+const live = () => catalogOf([offer({ free_now: true })], { free_available: true });
+const pausedCopy = () => catalogOf([offer({ free_now: false, status: 'down' })], { free_available: false });
 
-// The rule itself.
-assert.strictEqual(freeNow(offer()), false, 'free_tier without free_now is not free now');
-assert.strictEqual(freeNow(offer({ free_now: true })), true, 'AI says free now');
-assert.strictEqual(freeNow(offer({ free_now: true, status: 'down' })), false, 'a down offer is never free now');
-assert.strictEqual(freePaused(offer()), false, 'a missing flag is unknown, not paused');
-assert.strictEqual(freePaused(offer({ free_now: false })), true);
-assert.strictEqual(freeAvailable({}), false, 'a catalog without free_available makes no free claim');
-assert.strictEqual(freeAvailable({ free_available: true }), true);
-
-// Availability missing: no free claim on any page.
-const unknown = catalogOf([offer()]);
-for (const [page, html] of [
-    ['model page', modelPage({ model: model([offer()]), viewer: null })],
-    ['models list', modelsPage({ catalog: unknown })],
-    ['home', home({ catalog: unknown, usage, viewer: null, config })],
-    ['platform models', platform.modelsPage({ catalog: unknown })],
-]) {
-    assert.ok(!html.includes('Free to try'), `${page}: no Free to try without free_now`);
-    assert.ok(!html.includes('Free paused'), `${page}: no Free paused without free_now`);
+/** Every surface that could say free, for one catalog: none of them may. */
+function noClaim(catalog, what) {
+    const m = (catalog.models || [])[0];
+    const pages = [
+        ['home', home({ catalog, usage, viewer: null, config })],
+        ['models list', modelsPage({ catalog })],
+        ['platform models', platform.modelsPage({ catalog })],
+    ];
+    if (m) pages.push(['model page', modelPage({ model: m, viewer: null })]);
+    for (const [page, html] of pages) {
+        assert.ok(!html.includes('Free to try'), `${what}, ${page}: no Free to try`);
+        assert.ok(!html.includes('Free paused'), `${what}, ${page}: unknown is not Free paused`);
+        assert.ok(!html.includes('messages free every day'), `${what}, ${page}: no free messages stat`);
+    }
+    assert.ok(candidatesOf(catalog).every((c) => !c.free), `${what}: the arena ranks nothing as free`);
+    assert.ok(!publicChoices(catalog).some((c) => c.rung === 'allowance'), `${what}: the estimate offers no allowance`);
+    assert.strictEqual(freeState(catalog), 'unknown', `${what}: the free state is unknown`);
 }
-assert.ok(!home({ catalog: unknown, usage, viewer: null, config }).includes('messages free every day'), 'no free messages stat without free_available');
-assert.strictEqual(candidatesOf(unknown)[0].free, false, 'the arena does not rank it as free');
 
-// AI says free now: the claim is made.
-const now = catalogOf([offer({ free_now: true })], { free_available: true });
-assert.ok(modelPage({ model: model([offer({ free_now: true })]), viewer: null }).includes('Free to try'));
-assert.ok(modelsPage({ catalog: now }).includes('Free to try'));
-assert.ok(home({ catalog: now, usage, viewer: null, config }).includes('messages free every day'));
-assert.strictEqual(candidatesOf(now)[0].free, true);
-console.log('free-now: free is claimed only when AI says free now; a missing flag makes no claim: passed');
+const sections = [];
+const section = (name, fn) => sections.push([name, fn]);
+
+section('rule', () => {
+    assert.strictEqual(freeNow(offer()), false, 'free_tier without free_now is not free now');
+    assert.strictEqual(freeNow(offer({ free_now: true })), true, 'AI says free now, the offer is priced and answered');
+    assert.strictEqual(freeNow(offer({ free_now: true, status: 'down' })), false, 'a down offer is never free now');
+    assert.strictEqual(freePaused(offer()), false, 'a missing flag is unknown, not paused');
+    assert.strictEqual(freePaused(offer({ free_now: false })), true);
+    assert.strictEqual(freeAvailable({}), false, 'a catalog without free_available makes no free claim');
+    assert.strictEqual(freeAvailable(live()), true);
+    assert.strictEqual(freeState(live()), 'available');
+    assert.strictEqual(freeState(pausedCopy()), 'paused', 'AI said false on a current copy: paused');
+});
+
+section('cold-warm-stale-partial', async () => {
+    const fail = async () => { throw new Error('AI is down'); };
+    const answer = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body), headers: { get: () => 'application/json' } });
+    const aiConfig = (extra = {}) => ({ ai: { url: 'http://ai.test', timeoutMs: 1000, audience: 'ai', scope: '', ...extra }, oauth: {}, networkInternalUrl: 'http://network.test' });
+    const quiet = { warn() {} };
+
+    // Cold: AI does not answer and nothing was kept. Unknown, not paused and not free.
+    const cold = await createAi({ config: aiConfig(), fetchImpl: fail, log: quiet }).catalog();
+    assert.strictEqual(cold.unavailable, true);
+    assert.strictEqual(freeState(cold), 'unknown', 'cold: unknown');
+    assert.ok(!home({ catalog: cold, usage, viewer: null, config }).includes('messages free every day'), 'cold: no free messages stat');
+
+    // Warm: a restarted Exchange reads back a copy that said free now, kept ten minutes ago; AI does not answer.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exchange-free-now-'));
+    try {
+        const t0 = 1_800_000_000_000;
+        for (const [name, kept] of [['free', live()], ['paused', pausedCopy()]]) {
+            const cacheFile = path.join(dir, `${name}.json`);
+            fs.writeFileSync(cacheFile, JSON.stringify({ catalog: { at: t0, value: kept } }));
+            const warm = await createAi({ config: aiConfig({ cacheFile }), fetchImpl: fail, log: quiet, now: () => t0 + 10 * 60_000 }).catalog();
+            assert.strictEqual(warm.stale, true, `warm ${name}: the old copy says stale`);
+            assert.strictEqual(warm.models[0].slug, 'deepseek/deepseek-chat', `warm ${name}: the copy is still shown`);
+            noClaim(warm, `warm ${name} copy`);
+        }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+
+    // Stale: this process read a free copy, then AI stopped answering for more than five minutes. The same for the
+    // windowed catalogue, and for a copy that said paused: an old "paused" is unknown now, too.
+    for (const [name, body] of [['free', live()], ['paused', pausedCopy()]]) {
+        let clock = 1_800_000_000_000;
+        let down = false;
+        const fetchImpl = async () => { if (down) throw new Error('AI is down'); return answer(body); };
+        const ai = createAi({ config: aiConfig(), fetchImpl, log: quiet, now: () => clock });
+        const fresh = await ai.catalog();
+        const freshWindow = await ai.catalog('30d');
+        if (name === 'free') { assert.strictEqual(freeState(fresh), 'available'); assert.strictEqual(freeState(freshWindow), 'available'); }
+        else assert.strictEqual(freeState(fresh), 'paused');
+        clock += 6 * 60_000; down = true;
+        const stale = await ai.catalog();
+        assert.strictEqual(stale.stale, true);
+        noClaim(stale, `stale ${name} copy`);
+        // The window's failed read answers its last copy at once (the first read past five minutes).
+        const staleWindow = await ai.catalog('30d');
+        assert.strictEqual(staleWindow.stale, true);
+        noClaim(staleWindow, `stale ${name} window`);
+    }
+    // The stale copy dropped the flags; what this process keeps is untouched for the next good answer.
+    assert.strictEqual(live().models[0].offers[0].free_now, true);
+
+    // Partial: a fresh answer whose free evidence is incomplete, read the way the pages read it.
+    const partials = [
+        ['free_available missing', catalogOf([offer({ free_now: true })])],
+        ['status missing', catalogOf([offer({ free_now: true, status: undefined })], { free_available: true })],
+        ['free_tier missing', catalogOf([offer({ free_now: true, free_tier: undefined })], { free_available: true })],
+        ['free_now missing', catalogOf([offer()], { free_available: true })],
+        ['models missing', { generated_at: '2026-12-22T09:00:00Z', free_available: true }],
+    ];
+    for (const [what, body] of partials) {
+        const ai = createAi({ config: aiConfig(), fetchImpl: async () => answer(body), log: quiet });
+        noClaim(await ai.catalog(), `${what} (read)`);
+        noClaim(await ai.catalog('24h'), `${what} (window read)`);
+        // An offer's own evidence is incomplete: no claim even before the read drops the flags.
+        if (what !== 'free_available missing') noClaim(body, what);
+    }
+});
+
+section('success-required', async () => {
+    // AI says free_now for any free-tier offer whose status is up, and up is what an unmeasured offer reads: no
+    // successful answers is no claim, and neither is an offer without a rate card or with a nominal $0 one.
+    const cases = [
+        ['no samples in 24 h', offer({ free_now: true, uptime_24h: null, requests_24h: 3 })],
+        ['samples, none succeeded', offer({ free_now: true, uptime_24h: 0, requests_24h: 40 })],
+        ['unpriced (no rate card)', offer({ free_now: true, free: true, price: null })],
+        ['nominal price', offer({ free_now: true, price: { in: null, out: null } })],
+    ];
+    for (const [what, o] of cases) {
+        assert.strictEqual(freeNow(o), false, `${what}: not free now`);
+        noClaim(catalogOf([o], { free_available: true }), what);
+    }
+    // Capacity with no rate card (free: true) and a nominal $0 card are not free now either, without free_now.
+    const unpriced = offer({ free_tier: false, free: true, price: null, id: 'deepseek/deepseek-chat@box' });
+    const zero = offer({ free_tier: false, price: { in: 0, out: 0, cached: null }, id: 'deepseek/deepseek-chat@zero' });
+    for (const [what, o] of [['no rate card', unpriced], ['a $0 card', zero]]) {
+        const catalog = catalogOf([o], { free_available: true });
+        noClaim(catalog, what);
+        const compare = createCompare({ ai: { catalog: async () => catalog }, bench: { board: async () => ({ rows: [] }) }, log: { warn() {} } });
+        const listed = (await compare.methods.models()).models[0];
+        assert.strictEqual(listed.free, false, `${what}: the comparison does not call the model free`);
+        assert.strictEqual(listed.tiers.free_offers, 0, `${what}: no free offer is counted`);
+    }
+    // An AI choice marked free or free_tier is priced on credits, not put on the allowance at no cost.
+    const catalog = catalogOf([offer({ free_now: true, uptime_24h: null })], { free_available: true });
+    const choices = choicesFromView({ options: { openvibe: [
+        { model: 'deepseek/deepseek-chat', source: 'openvibe', free_tier: true },
+        { model: 'other/unpriced', source: 'openvibe', free: true },
+    ] } }, catalog);
+    assert.ok(!choices.some((c) => c.rung === 'allowance'), 'free and free_tier on a choice are not an allowance');
+    assert.strictEqual(choices.find((c) => c.id === 'other/unpriced').available, false, 'an unpriced choice cannot be estimated, not free');
+
+    // The affirmative case: AI's word, a live status, a price and successful answers in the last 24 hours.
+    const good = catalogOf([offer({ free_now: true })], { free_available: true });
+    assert.ok(modelPage({ model: good.models[0], viewer: null }).includes('Free to try'));
+    assert.ok(modelsPage({ catalog: good }).includes('Free to try'));
+    assert.ok(home({ catalog: good, usage, viewer: null, config }).includes('messages free every day'));
+    const compare = createCompare({ ai: { catalog: async () => good }, bench: { board: async () => ({ rows: [] }) }, log: { warn() {} } });
+    const listed = (await compare.methods.models()).models[0];
+    assert.strictEqual(listed.free, true);
+    assert.strictEqual(listed.tiers.free_offers, 1);
+});
+
+section('selected-offer (arena)', () => {
+    // The free offer is one artifact; a different, cheaper artifact is paid. The arena runs the free one and ranks it
+    // free; it never ranks the model free while running the paid artifact.
+    const free = offer({ free_now: true, id: 'deepseek/deepseek-chat@free', price: { in: 0.28, out: 0.42 } });
+    const paid = offer({ provider: 'deepinfra', provider_name: 'DeepInfra', id: 'deepseek/deepseek-chat@v2', free_tier: false, price: { in: 0.1, out: 0.1 } });
+    const [c] = candidatesOf(catalogOf([paid, free], { free_available: true }));
+    assert.strictEqual(c.free, true);
+    assert.strictEqual(c.modelId, 'deepseek/deepseek-chat@free', 'the free artifact is the one run');
+    assert.strictEqual(c.offer, c.model.offers[1]);
+    // A free offer that names no artifact cannot be pinned: the run would go by the model's name, so it is not free.
+    const [loose] = candidatesOf(catalogOf([paid, offer({ free_now: true, id: null })], { free_available: true }));
+    assert.strictEqual(loose.free, false);
+    assert.strictEqual(loose.modelId, 'deepseek/deepseek-chat@v2');
+    // An unverified free-tier offer beside a paid one: the paid one runs, and it is not free.
+    const [unverified] = candidatesOf(catalogOf([paid, offer({ id: 'deepseek/deepseek-chat@free' })], { free_available: true }));
+    assert.strictEqual(unverified.free, false);
+});
+
+(async () => {
+    let failed = 0;
+    for (const [name, fn] of sections) {
+        try { await fn(); console.log(`free-now::${name}: passed`); } catch (err) { failed += 1; console.error(`free-now::${name} failed:`, err); }
+    }
+    process.exit(failed ? 1 : 0);
+})().catch((err) => { console.error(err); process.exit(1); });

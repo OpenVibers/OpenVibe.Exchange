@@ -23,7 +23,7 @@ const ovServe = require('openvibe-shared/serve');
 const { asyncRouter } = require('./router');
 const { createDiscoveryRoutes, homeJsonLd } = require('./discovery');
 const { sameOrigin } = require('./principal');
-const { freeNow } = require('../free-now');
+const { freeNow, freeState } = require('../free-now');
 const { esc, raw } = require('../render/html');
 const marks = require('../views/marks');
 const { send } = require('../render/layout');
@@ -226,8 +226,9 @@ function createPageRoutes(ctx) {
         const catalog = await catalogOf();
         const notChat = new Set(['embedding', 'embeddings', 'stt', 'asr', 'tts', 'speech', 'image', 'images', 'rerank', 'moderation']);
         const models = (catalog.models || []).filter((m) => !notChat.has(String(m.kind || m.type || 'chat').toLowerCase()));
-        // AI says when no chat model can serve the free allowance right now (free_available false).
-        models.freePaused = catalog.free_available === false;
+        // AI says when no chat model can serve the free allowance right now (free_available false). A stale, missing
+        // or partial answer is neither free nor paused: it is not known (plan 376).
+        models.freeState = freeState(catalog);
         return { catalog, models };
     }
     const modelOptions = (models, selected) => models.slice(0, 40).map((m) => [m.slug, m.name + (m.uncensored ? ' · 18+' : '') + ((m.offers || []).some(freeNow) ? ' · Free to try' : ''), (selected || []).includes(m.slug)]);
@@ -267,9 +268,11 @@ ${kit.chips({ name: 'models', label: 'Compare up to three models', options: mode
         return thread.composer({
             action, name: 'text', placeholder: 'Ask anything…', top: settings, maxlength: config.chat.maxChars,
             hidden: { chat: chat ? chat.id : '' },
-            note: models.freePaused
+            note: models.freeState === 'paused'
                 ? `Free messages are paused right now: the free model\u2019s provider is out of credit. Your own key or your Vibes still work. Each message may run up to ${config.chat.models} models.`
-                : `Your free daily allowance. Models marked Free to try run on it; other models are paid from your Vibes, or use your own key. Each message may run up to ${config.chat.models} models.`,
+                : models.freeState === 'available'
+                    ? `Your free daily allowance. Models marked Free to try run on it; other models are paid from your Vibes, or use your own key. Each message may run up to ${config.chat.models} models.`
+                    : `Whether a free model can answer right now is not known: the live catalogue has not said. Models are paid from your Vibes, or use your own key. Each message may run up to ${config.chat.models} models.`,
             starters: chat ? [] : ['Explain the difference between a mutex and a semaphore', 'Write a Python function that reads a CSV and sums a column', 'Which of you is cheaper for this?'],
         });
     }
