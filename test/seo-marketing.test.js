@@ -14,8 +14,24 @@ const titleOf = (html) => (html.match(/<title>([^<]*)<\/title>/) || [])[1] || ''
 const metaOf = (html, name) => (html.match(new RegExp(`<meta name="${name}" content="([^"]*)"`)) || [])[1] || '';
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
+// One model whose second offer is prepaid capacity no one has called yet: no price, no speed, no uptime.
+const MIXED = {
+    slug: 'mixed/mixed-model', canonical: 'mixed/mixed-model', name: 'Mixed Model', family: 'Mixed', variant: null, uncensored: false,
+    type: 'chat', context: 8192, max_output: 4096, capabilities: { tools: false, json: false, vision: false, stream: true }, modalities: ['text'],
+    description: null, requests_7d: 3, requests_today: 1, community: false,
+    offers: [
+        { provider: 'alpha', provider_name: 'Alpha', model: 'mixed-model', id: 'mixed/mixed-model@v1', trust: 'first-party', access: 'AUTHORIZED_WHOLESALE',
+            free: false, price: { in: 1, out: 2, cached: null, per: '1M tokens', currency: 'USD' }, speed: { p50_ms: 300, p95_ms: 600 }, uptime: 0.99,
+            requests_7d: 3, requests_today: 1, data_policy: null, updated_at: null },
+        { provider: 'beta-box', provider_name: 'Beta box', model: 'mixed-model', id: null, trust: 'community', access: 'OWN_DEPLOYMENT',
+            free: true, price: null, speed: { p50_ms: null, p95_ms: null }, uptime: null, requests_7d: 0, requests_today: 0, data_policy: null, updated_at: null },
+    ],
+};
+
 (async () => {
-    const t = await boot({ ai: createFakeAi() });
+    const ai = createFakeAi();
+    (await ai.catalog()).models.push(MIXED);
+    const t = await boot({ ai });
     try {
         await check('home: searched words in title and description, SearchAction and feature list in JSON-LD, one og:site_name', async () => {
             const r = await t.get('/');
@@ -60,6 +76,40 @@ const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">(
             assert.ok(crumbs, 'BreadcrumbList on a model page');
             assert.deepStrictEqual(crumbs.itemListElement.map((i) => i.name), ['Home', 'AI models & LLM prices', 'DeepSeek Chat']);
             assert.ok(crumbs.itemListElement[2].item.endsWith('/m/deepseek/deepseek-chat'), crumbs.itemListElement[2].item);
+        });
+
+        await check('structured data names a price, a speed or an uptime only for the offers that carry one', async () => {
+            const r = await t.get('/m/mixed/mixed-model');
+            assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+            const ld = ldOf(r.text);
+            const app = ld.find((x) => x['@type'] === 'SoftwareApplication');
+            assert.deepStrictEqual(app.featureList, [
+                'Live price per million tokens (in and out) for 1 of 2 offers',
+                'Speed measured from real requests for 1 of 2 offers',
+                'Uptime measured from real requests for 1 of 2 offers',
+                'One OpenAI-compatible endpoint with this exact model id',
+            ]);
+            const page = ld.find((x) => x['@type'] === 'WebPage');
+            assert.strictEqual(page.description, 'Mixed Model: 2 live offers with price on 1, speed on 1 and uptime on 1.');
+            assert.ok(!/every offer|cached/.test(JSON.stringify(ld)), 'no promise for every offer, nor a cached price no one set');
+
+            // No priced offer and no measurement at all: none is promised, in the structured data or the description.
+            const free = await t.get('/m/meta-llama/llama-3-8b-abliterated');
+            assert.strictEqual(free.status, 200);
+            const freeLd = ldOf(free.text);
+            const freeApp = freeLd.find((x) => x['@type'] === 'SoftwareApplication');
+            assert.ok(!freeApp.featureList.some((f) => /price/i.test(f)), JSON.stringify(freeApp.featureList));
+            assert.ok(!/price/i.test(freeApp.description), freeApp.description);
+            assert.ok(!/price/i.test(freeLd.find((x) => x['@type'] === 'WebPage').description));
+            assert.ok(!/price/i.test(metaOf(free.text, 'description')), metaOf(free.text, 'description'));
+
+            // Every offer priced with cached tokens and measured: the full claim holds and is kept.
+            const full = ldOf((await t.get('/m/deepseek/deepseek-chat')).text).find((x) => x['@type'] === 'SoftwareApplication');
+            assert.ok(full.featureList.includes('Live price per million tokens (in, out and cached) for every offer'), JSON.stringify(full.featureList));
+
+            // The home speaks for every offer, so it promises a price only where an offer has one.
+            const home = ldOf((await t.get('/')).text).find((x) => x['@type'] === 'WebApplication');
+            assert.ok(!home.featureList.some((f) => /for every offer$|per offer$/.test(f)), JSON.stringify(home.featureList));
         });
 
         await check('faq, rankings, code and deep-dive titles say what people search for', async () => {

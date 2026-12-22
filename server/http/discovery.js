@@ -48,9 +48,45 @@ function homeJsonLd(config) {
     return [
         seo.jsonLd.website({ name: SITE_NAME, url: site, description: DESCRIPTION, searchUrl: `${site}/models?q={q}` }),
         { ...seo.jsonLd.softwareApp({ name: SITE_NAME, url: site, description: DESCRIPTION, category: 'BusinessApplication', keywords: 'ai models, LLM API pricing, cheap LLM API, pay per token, OpenAI-compatible API, Anthropic API, AI model marketplace, deepseek, qwen, kimi, glm, minimax, openrouter alternative, chat, uncensored API' }),
-          featureList: ['Every AI model through one account and one API key', 'Live price per million tokens (in, out and cached) for every offer', 'Measured speed and uptime per offer', 'One OpenAI- and Anthropic-compatible endpoint', 'Chat with one model or up to three side by side', 'A small free daily allowance with an account', 'Your own provider key at the provider price — OpenVibe adds 0%', 'Uncensored and abliterated models for adults who opt in'] },
+          // Site-wide, so only what holds for every offer: prepaid capacity has no per-token price, a provider may not
+          // price cached tokens, and an offer nobody has called yet has no speed or uptime (it says so).
+          featureList: ['Every AI model through one account and one API key', 'Live price per million tokens for every offer that has one: in, out, and cached where the provider prices it', 'Speed and uptime measured from real requests; an offer not measured yet says so', 'One OpenAI- and Anthropic-compatible endpoint', 'Chat with one model or up to three side by side', 'A small free daily allowance with an account', 'Your own provider key at the provider price — OpenVibe adds 0%', 'Uncensored and abliterated models for adults who opt in'] },
         seo.jsonLd.webPage({ name: SITE_NAME, url: `${site}/`, description: DESCRIPTION, siteUrl: site }),
     ];
+}
+
+/**
+ * What one model's live offers really carry, for its structured data and descriptions: a price per million tokens, a
+ * measured speed and an uptime are named only for the offers that have one, with their count when not every offer does.
+ * Prepaid capacity has no price (`free: true`, `price: null`) and an offer with no traffic yet has no measurement.
+ */
+function modelClaims(model) {
+    const offers = Array.isArray(model && model.offers) ? model.offers : [];
+    const n = offers.length;
+    const num = (v) => v != null && v !== '' && Number.isFinite(Number(v));
+    const priced = offers.filter((o) => o && o.price && num(o.price.in) && num(o.price.out));
+    const cached = priced.filter((o) => num(o.price.cached)).length;
+    const timed = offers.filter((o) => o && o.speed && num(o.speed.p50_ms)).length;
+    const up = offers.filter((o) => o && num(o.uptime)).length;
+    const scope = (k) => (k === n ? 'every offer' : `${k} of ${n} offers`);
+    const said = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+    const featureList = [
+        priced.length ? `Live price per million tokens (in${cached === priced.length ? ', out and cached' : ' and out'}) for ${scope(priced.length)}` : null,
+        timed ? `Speed measured from real requests for ${scope(timed)}` : null,
+        up ? `Uptime measured from real requests for ${scope(up)}` : null,
+        'One OpenAI-compatible endpoint with this exact model id',
+    ].filter(Boolean);
+    const has = [[priced.length, 'price'], [timed, 'speed'], [up, 'uptime']].filter(([k]) => k > 0)
+        .map(([k, w]) => (k === n ? w : `${w} on ${k}`));
+    const offersSaid = `${n} live offer${n === 1 ? '' : 's'}`;
+    const metaHas = [priced.length ? 'live API price per million tokens' : null, timed ? 'measured speed' : null, up ? 'uptime' : null, 'data policy'].filter(Boolean);
+    return {
+        featureList,
+        // The WebPage line: "3 live offers with price, speed on 2 and uptime on 2."
+        page: `${model.name}: ${offersSaid}${has.length ? ` with ${said(has)}` : ''}.`,
+        app: `${model.name}: context, model limits${priced.length ? ', live price per million tokens' : ''} and available providers.`,
+        meta: `${model.name}: ${said(metaHas)} across ${offersSaid}.`,
+    };
 }
 
 /** BreadcrumbList JSON-LD for a public listing or model page: Home, then the crumb for the page itself. */
@@ -211,7 +247,8 @@ function createDiscoveryRoutes(ctx) {
                     { title: 'Questions', url: abs('/faq') },
                     { title: 'Sell your compute (OpenVibe Link)', url: 'https://openvibe.link/' },
                     { title: 'Uncensored & abliterated models (18+)', url: abs('/uncensored') },
-                    { title: 'AI in OpenVibe', url: abs('/ai') },
+                    // /ai moved to OpenVibe.Report (app.js answers 301): the link names the owner, not the retired local twin.
+                    { title: 'AI in OpenVibe (OpenVibe.Report)', url: 'https://openvibe.report/ai/exchange', note: 'which OpenVibe products use which AI models, and what each costs a day' },
                 ] },
                 { title: 'Characters', links: [{ title: 'The gallery', url: abs('/companions'), note: 'character cards' }, ...characters.slice(0, 40).map((c) => ({ title: c.title, url: abs(c.path), note: c.text }))] },
                 { title: 'Models', links: models.slice(0, 60).map((m) => ({ title: m.title, url: abs(m.path), note: m.text })) },
@@ -237,7 +274,7 @@ function createDiscoveryRoutes(ctx) {
         try { characterRows = await characterPages(); } catch (e) { characterRows = []; }
         res.type('text/plain').set('Cache-Control', TEXT).send(seo.llmsFull({
             site: SITE_NAME,
-            summary: 'Every public page of OpenVibe.Exchange: the home, the models, the API, selling compute, the uncensored tier and AI in OpenVibe.',
+            summary: 'Every public page of OpenVibe.Exchange: the home, the models, pricing, the API, the uncensored tier and the rankings.',
             base: site,
             maxBytes: 512 * 1024,
             sections: [{ title: 'Pages', pages: [...pages, ...modelPageRows, ...characterRows].map((p) => ({ url: p.path, title: p.title, text: p.text })) }],
@@ -264,4 +301,4 @@ function createDiscoveryRoutes(ctx) {
     return r;
 }
 
-module.exports = { createDiscoveryRoutes, homeJsonLd, breadcrumbs, publicPages, DESCRIPTION, SITE_NAME, PUBLIC_PAGES };
+module.exports = { modelClaims, createDiscoveryRoutes, homeJsonLd, breadcrumbs, publicPages, DESCRIPTION, SITE_NAME, PUBLIC_PAGES };

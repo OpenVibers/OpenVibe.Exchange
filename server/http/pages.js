@@ -21,7 +21,7 @@ const kit = require('openvibe-shared/kit');
 const thread = require('openvibe-shared/thread');
 const ovServe = require('openvibe-shared/serve');
 const { asyncRouter } = require('./router');
-const { createDiscoveryRoutes, homeJsonLd, breadcrumbs } = require('./discovery');
+const { createDiscoveryRoutes, homeJsonLd, breadcrumbs, modelClaims } = require('./discovery');
 const { sameOrigin } = require('./principal');
 const { esc, raw } = require('../render/html');
 const marks = require('../views/marks');
@@ -105,7 +105,8 @@ function createPageRoutes(ctx) {
             .send(JSON.stringify(doc));
     });
 
-    r.get('/pricing', (req, res) => page(req, res, { title: 'AI API Pricing, Per Token', description: 'AI API pricing before you call: your own provider key at the provider price (OpenVibe adds 0%), managed models per million tokens, your own GPU endpoint by the hour, search per 1,000.', body: raw(platform.pricingPage()) }));
+    // The same page its Markdown twin draws (public-pages.js), and it names that twin in its head and Link header.
+    r.get('/pricing', (req, res) => page(req, res, { agentLayer: true, ...require('../public-pages').pricingPage() }));
     r.get('/decisions', (req, res) => page(req, res, {
         title: 'AI Decisions API: Yes/No Answers',
         description: "Yes/no, one-of-a-list and rubric questions about one input in one call, with calibrated probabilities from Google's Decisions API or the router's cheapest structured model.",
@@ -135,30 +136,20 @@ function createPageRoutes(ctx) {
 
     // ── Models ───────────────────────────────────────────────
     r.get('/models', async (req, res) => {
-        const [catalog, community, directory] = await Promise.all([catalogOf(), communityOffers(), directoryOf()]);
-        const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : '';
-        const family = typeof req.query.family === 'string' ? req.query.family.slice(0, 60) : '';
-        const sort = ['cheap', 'fast'].includes(req.query.sort) ? req.query.sort : '';
-        let searchResults = null;
-        if (q || req.query.capability || req.query.provider || req.query.max_price || req.query.min_price || req.query.max_speed_ms || req.query.rating_kind) {
-            const { parseSearch, searchCatalog } = require('../model-search');
-            try {
-                const params = parseSearch(req.query);
-                const board = await ctx.bench.board({ kind: params.ratingKind }).catch(() => ({ rows: [] }));
-                searchResults = searchCatalog(catalog, board.rows || [], params);
-            } catch (err) {
-                if (err instanceof RangeError) return page(req, res, { title: 'Invalid search', body: raw(`<p>${esc(err.message)}</p>`) }, 400);
-                throw err;
-            }
+        const [catalog, directory] = await Promise.all([catalogOf(), directoryOf()]);
+        // The search, its filters and its 400 are public-pages.js's, the same the Markdown twin answers with.
+        let listing;
+        try {
+            listing = await require('../public-pages').modelsPage({ catalog, directory, bench: ctx.bench, query: req.query });
+        } catch (err) {
+            if (err instanceof RangeError) return page(req, res, { title: 'Invalid search', body: raw(`<p>${esc(err.message)}</p>`) }, 400);
+            throw err;
         }
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
-            title: q ? `AI models: ${q}` : 'AI Models & LLM Prices',
-            description: 'Compare every AI model and LLM API price per million tokens: live offers, measured speed, uptime, context length and data policy.',
+            ...listing,
             jsonLd: [breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }])],
             head: raw(String(COMPOSER_HEAD) + seo.feedLinkTags({ rss: `${config.baseUrl}/feed.xml`, atom: `${config.baseUrl}/feed.atom`, title: 'OpenVibe.Exchange: newest models' })),
-            body: raw(platform.modelsPage({ catalog: req.query.status && req.query.status !== 'available' ? { ...catalog, models: [] } : catalog, query: req.query, searchResults })
-                + require('../model-directory').directoryList(directory.models || [], req.query, (catalog.models || []).map(m => m.slug))),
         });
     });
 
@@ -197,22 +188,24 @@ function createPageRoutes(ctx) {
             (ctx.report ? ctx.report.measuredModel(model) : Promise.resolve(null))
                 .catch((err) => { log.warn('[exchange] Report performance unavailable: ' + String(err.message || err).slice(0, 160)); return null; }),
         ]);
+        // Each line names a price, a speed or an uptime only for the offers that carry one (discovery.modelClaims).
+        const claims = modelClaims(model);
         const jsonLd = seo.jsonLd.webPage({
             // The page's heading is the model's name: the structured data names what a reader sees (the browser check,
             // 11-15: "… on OpenVibe.Exchange" was in the title only).
             name: model.name, url: `${config.baseUrl}${modelPath(model)}`,
-            description: `${model.name}: ${model.offers.length} live offers with price, speed and uptime.`.slice(0, 160), siteUrl: config.baseUrl,
+            description: claims.page.slice(0, 160), siteUrl: config.baseUrl,
         });
         return page(req, res, {
             // One canonical per model (12-15): /models/<id> serves the same page for older links and the compare site's
             // paths, and names /m/<org>/<model>, the address the sitemap lists, so search sees one page.
             canonical: `${String(config.baseUrl).replace(/\/+$/, '')}${modelPath(model)}`,
             index: true, cache: req.method === 'GET' ? PUBLIC_CACHE : null, agentLayer: true,
-            title: model.name, description: `${model.name}: live API price per million tokens, measured speed, uptime and data policy across ${model.offers.length} offers.`,
+            title: model.name, description: claims.meta,
             jsonLd: [jsonLd, breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }, { name: model.name, path: modelPath(model) }]),
                 { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: model.name,
-                url: `${config.baseUrl}${modelPath(model)}`, description: `${model.name}: context, model limits, live price per million tokens and available providers.`,
-                applicationCategory: 'DeveloperApplication', featureList: ['Live price per million tokens (in, out and cached) for every offer', 'Measured speed and uptime from real requests', 'One OpenAI-compatible endpoint with this exact model id'] }], head: metricsView.HEAD,
+                url: `${config.baseUrl}${modelPath(model)}`, description: claims.app,
+                applicationCategory: 'DeveloperApplication', featureList: claims.featureList }], head: metricsView.HEAD,
             body: raw(views.modelPage({ model, viewer: req.viewer, result, problem, text, adult: isAdult, community, analysis, measured, window, path: modelPath(model) })),
         }, status);
     }

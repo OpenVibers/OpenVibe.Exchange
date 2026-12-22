@@ -16,6 +16,8 @@ const HOME_DESCRIPTION = 'Every AI model, one account: live AI API prices per mi
 
 function createAgentPages(ctx) {
     const { config, ai, bench, history, characters } = ctx;
+    const publicPages = require('./public-pages');
+    const parseQuery = typeof ctx.parseQuery === 'function' ? ctx.parseQuery : (s) => require('node:querystring').parse(s);
     const page = (path, o) => ({ html: renderPage({ viewer: { kind: 'anonymous' }, config, path, agentLayer: true, ...o }), title: o.title });
 
     async function home(path) {
@@ -31,10 +33,13 @@ function createAgentPages(ctx) {
         const q = query instanceof URLSearchParams ? query : new URLSearchParams();
         if (p === '/') return home('/');
         if (p === '/models') {
+            // The page's own search (public-pages.js): its filters, its status rule, and InvalidSearch for a bad filter,
+            // which the layer's router answers 400 (app.js). The query is parsed as Express parses the page's.
             const [catalog, directory] = await Promise.all([ai.catalog(), ai.directory?.() || { models: [] }]);
-            return page(p, { index: true, title: 'AI Models & LLM Prices', description: 'Compare every AI model and LLM API price per million tokens: live offers, measured speed, uptime, context length and data policy.', body: raw(views.modelsPage({ catalog, q: q.get('q') || '', family: q.get('family') || '', sort: q.get('sort') || '' })
-                + require('./model-directory').directoryList(directory.models || [], Object.fromEntries(q), (catalog.models || []).map(m => m.slug))) });
+            const listing = await publicPages.modelsPage({ catalog, directory, bench, query: parseQuery(q.toString()) });
+            return page(p, { index: true, ...listing });
         }
+        if (p === '/pricing') return page(p, { index: true, ...publicPages.pricingPage() });
         if (p.startsWith('/models/')) {
             const id = decodeURIComponent(p.slice('/models/'.length)).toLowerCase();
             const directory = await ai.directory?.();
@@ -47,7 +52,7 @@ function createAgentPages(ctx) {
             const catalog = await ai.catalog();
             const model = (catalog.models || []).find((x) => x.slug === `${m[1].toLowerCase()}/${m[2].toLowerCase()}`);
             if (!model) return null;
-            return page(p, { index: true, title: model.name, description: `${model.name}: live API price per million tokens, measured speed, uptime and data policy across ${model.offers.length} offers.`, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false })) });
+            return page(p, { index: true, title: model.name, description: require('./http/discovery').modelClaims(model).meta, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false })) });
         }
         if (p === '/api') {
             const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);
@@ -64,17 +69,11 @@ function createAgentPages(ctx) {
         if (p === '/faq') {
             return page(p, { index: true, title: 'AI API FAQ: Prices, Keys, Privacy', description: 'The questions developers ask about OpenVibe.Exchange: the OpenAI-compatible endpoint, SDKs, keys, per-token prices, privacy, the uncensored tier and the move from ai.openvibe.services.', body: raw(views.faqPage()) });
         }
-        if (p === '/sell') {
-            const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);
-            return page(p, { index: true, title: 'Sell GPU Compute for Credits', description: 'Sell GPU compute: turn a GPU or a spare machine into credits with OpenVibe Link — offer models, hours, concurrency and a price. What is not sold here, said plainly.', body: raw(views.sellPage({ catalog, usage })) });
-        }
+        // /sell and /ai moved (to OpenVibe Link and to OpenVibe.Report, app.js): no twin is drawn here, so the layer
+        // follows the page's own 301 and sends the twin on to its owner's.
         if (p === '/uncensored') {
             const catalog = await ai.catalog();
             return page(p, { index: true, title: 'Uncensored & abliterated AI models (18+)', description: 'Uncensored and abliterated LLMs (also spelled “obliterated”) that don’t over-refuse, through one OpenAI-compatible API, for adults who opt in. The floor still applies: no minors, no non-consensual content, no mass harm.', body: raw(views.uncensoredPage({ catalog, adult: false, signedIn: false })) });
-        }
-        if (p === '/ai') {
-            const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);
-            return page(p, { index: true, title: 'AI in Every OpenVibe Product', description: 'Which OpenVibe products use which AI models through the same router, and what each costs a day.', body: raw(views.aiPage({ catalog, usage })) });
         }
         if (p === '/rankings') {
             const [catalog, usage, board] = await Promise.all([
