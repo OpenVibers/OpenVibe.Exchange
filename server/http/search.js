@@ -39,7 +39,9 @@ const SITE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}
 // The time limits the page offers, in seconds (search v2's max_time_ms).
 const TIME_LIMITS = [5, 15, 30];
 // A depth's steps the page can change (search v2's steps): the field, the request's name, and the values offered.
-const STEPS = [['rewrites', 'rewrites', [0, 1, 2, 3]], ['second', 'second_round', [0, 2, 3]], ['pages', 'pages_read', [0, 3, 6, 10]]];
+// The second round's field is `second_round`, never `second`: `second` is the compare form's second engine, and one name
+// for both made the browser post both values (`brave,` after a switch to Compare, so nothing ran).
+const STEPS = [['rewrites', 'rewrites', [0, 1, 2, 3]], ['second_round', 'second_round', [0, 2, 3]], ['pages', 'pages_read', [0, 3, 6, 10]]];
 /** The steps the person changed, as search v2's `steps`, or null when every one is the depth's own. */
 function stepsOf(source) {
     const out = {};
@@ -71,8 +73,17 @@ function v2Body(body, filters) {
     const depth = DEPTHS.includes(body.depth) ? body.depth : 'fast';
     const more = String(body.more || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, 500)).slice(0, 5);
     const include = listOf(body.include, 20, SITE), exclude = listOf(body.exclude, 20, SITE);
-    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(body.from || '')) ? body.from : null;
-    const to = /^\d{4}-\d{2}-\d{2}$/.test(String(body.to || '')) ? body.to : null;
+    // Real calendar dates only (2026-02-30 is not a date), and an inverted range drops BOTH ends:
+    // keeping `from` alone would silently narrow an impossible range into a one-sided one.
+    const realDate = (v) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))) return null;
+        const [y, m, d] = String(v).split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? String(v) : null;
+    };
+    let from = realDate(body.from);
+    let to = realDate(body.to);
+    if (from && to && to < from) { from = null; to = null; }
     const must = linesOf(body.must, 5, 100), mustNot = linesOf(body.mustnot, 5, 100);
     const similar = pageOf(body.similar);
     const objective = String(body.objective || '').trim().slice(0, 1000);
@@ -90,21 +101,53 @@ function v2Body(body, filters) {
         ...(stepsOf(body) ? { steps: stepsOf(body) } : {}),
         ...(CATEGORIES.includes(body.category) ? { category: body.category } : {}),
         ...(yes(body.highlights) ? { highlights: true } : {}), ...(yes(body.summary) ? { summary: true } : {}),
-        ...(to && (!from || to >= from) ? { to } : {}),
+        ...(to ? { to } : {}),
         ...(must.length ? { include_text: must } : {}), ...(mustNot.length ? { exclude_text: mustNot } : {}),
         ...(similar ? { similar_to: similar } : {}), ...(objective ? { objective } : {}), ...(decisions ? { decisions } : {}),
     };
 }
-/** One engine by default; compare is explicit and runs two or three distinct engines. */
+/**
+ * One engine by default; compare is explicit and runs two or three distinct engines.
+ * A named pick is kept when AI lists it for this kind and it can run: available, or bring-your-own-key (the person's
+ * own saved key makes it run even though AI marks it unavailable for everyone else). A pick AI does not list for
+ * this kind, or one that is not set up, is refused and said in `notice`; it is never quietly swapped for other
+ * engines (which would run on the person's allowance). When AI's engine list could not be read, no named pick can
+ * be checked: `blocked` is set and nothing is searched.
+ */
 function selectedEngines(body, engines, kind) {
     const mode = body.mode === 'compare' ? 'compare' : 'single';
-    if (mode === 'single') return { mode, engines: [(body.engine || body.first) && (body.engine || body.first) !== 'auto' ? one(body.engine || body.first) : 'auto'] };
-    const serving = engines.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(kind));
-    const picks = [body.first, body.second, body.third]
-        .map((x) => one(x)).filter((x) => x && x !== 'auto');
-    const unique = [...new Set(picks)].filter((id) => serving.some((e) => e.id === id)).slice(0, 3);
-    if (!unique.length) unique.push(...serving.filter((e) => e.available !== false).slice(0, 3).map((e) => e.id));
-    return { mode, engines: unique };
+    const list = Array.isArray(engines) ? engines : [];
+    const meta = (id) => list.find((e) => e.id === id && Array.isArray(e.kinds) && e.kinds.includes(kind));
+    const usable = (id) => { const e = meta(id); return Boolean(e && (e.available !== false || e.byok)); };
+    const reason = (id) => (meta(id) ? `${id} is not set up yet` : `${id} does not serve this kind of search`);
+    const picks = mode === 'single'
+        ? [one(body.engine || body.first)].filter((x) => x && x !== 'auto')
+        : [...new Set([body.first, body.second, body.third].map((x) => one(x)).filter((x) => x && x !== 'auto'))];
+    if (picks.length && !list.length) {
+        return { mode, engines: mode === 'single' ? ['auto'] : [], blocked: true,
+            notice: 'The list of engines could not be read from OpenVibe.AI just now, so your chosen engine could not be checked. Nothing was searched and nothing was charged. Try again in a moment, or choose Auto.' };
+    }
+    const kept = picks.filter((id) => usable(id));
+    const refused = picks.filter((id) => !usable(id));
+    const notice = refused.length ? `Not searched: ${refused.map(reason).join('; ')}.` : '';
+    if (mode === 'single') {
+        if (refused.length) return { mode, engines: ['auto'], blocked: true, notice: `${notice} Nothing was searched; choose another engine, or Auto.` };
+        return { mode, engines: [picks[0] || 'auto'] };
+    }
+    const chosen = kept.slice(0, 3);
+    // Defaults only when nothing was picked at all: refused picks are never replaced behind the person's back.
+    if (!picks.length) chosen.push(...list.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(kind) && e.available !== false).slice(0, 3).map((e) => e.id));
+    return { mode, engines: chosen, ...(notice ? { notice } : {}) };
+}
+/** The engines a built payload may actually carry: the selected ones, or none for auto (the v2 default).
+ * Compare is gated too: the payload's own list (from the form's first pick) must never carry an engine the
+ * selection refused (unavailable, wrong kind, unknown) — on the ordinary and the streamed path alike. */
+function payloadEngines(payload, chosen) {
+    if (!chosen) return payload;
+    if (chosen.mode === 'single') {
+        if (chosen.engines[0] === 'auto') delete payload.engines; else payload.engines = chosen.engines;
+    } else if (chosen.mode === 'compare') payload.engines = chosen.engines;
+    return payload;
 }
 function why(err) {
     const status = err && err.status;
@@ -122,11 +165,18 @@ function why(err) {
 async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null }) {
     const chosen = selectedEngines(body, engines, kind);
     const cap = capOf(body.max_cost_usd);
+    if (chosen.blocked) return { mode: chosen.mode, engines: chosen.engines, cap, spent: 0, results: [], multi: null, note: chosen.notice };
+    // Free engines only is search v2's, and AI's v2 is web only: a picture or icon search cannot be held to it. Asked for
+    // anyway (the switch stays in the form when the kind changes), nothing runs rather than a search that may charge.
+    if (kind !== 'web' && yes(body.free_only)) {
+        return { mode: chosen.mode, engines: chosen.engines, cap, spent: 0, results: [], multi: null,
+            note: `Free engines only is for web search; ${kind === 'images' ? 'a picture' : 'an icon'} search cannot be held to it. Nothing was searched and nothing was charged. Search again to use the engines chosen here.` };
+    }
     const filters = filterBody(body, kind);
     // A web search on the page is one search v2 call: its engines side by side, merged, and an answer when asked.
     // Compare stays what it was: two or three engines, each its own list, to see how they differ.
     if (kind === 'web' && chosen.mode === 'single') {
-        const payload = v2Body(body, filters);
+        const payload = payloadEngines(v2Body(body, filters), chosen);
         if (cap != null) payload.max_cost_usd = cap;
         try {
             const multi = await ai.meRequest(token, '/v1/search', { method: 'POST', body: payload, timeoutMs: Math.max(timeoutMs || 0, DEPTH_WAIT_MS[payload.depth]) });
@@ -140,7 +190,7 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
     let spent = 0;
     let note = '';
     if (chosen.mode === 'compare' && chosen.engines.length < 2) {
-        note = 'Choose two or three engines to compare. One engine is the default, with one cap.';
+        note = [chosen.notice, 'Choose two or three engines to compare. One engine is the default, with one cap.'].filter(Boolean).join(' ');
         return { mode: chosen.mode, engines: chosen.engines, cap, spent, results, note };
     }
     for (const engine of chosen.engines) {
@@ -149,7 +199,11 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
             results.push({ engine, meta: engines.find((e) => e.id === engine) || null, error: 'The one combined cap is spent; this engine was not called.' });
             continue;
         }
-        const payload = { q: one(body.q, 500), engine, limit: 6, ...filters };
+        // Free engines only (web) is a search v2 field, so AI answers with its v2 handler, which reads `engines` and runs
+        // Auto when that list is absent: each column names its one engine there, or every column would be Auto's.
+        const payload = kind === 'web' && yes(body.free_only)
+            ? { q: one(body.q, 500), engines: [engine], limit: 6, ...filters, free_only: true }
+            : { q: one(body.q, 500), engine, limit: 6, ...filters };
         if (remaining != null) payload.max_cost_usd = remaining;
         try {
             const out = await ai.meRequest(token, '/v1/search' + (kind === 'web' ? '' : '/' + kind), { method: 'POST', body: payload, ...(timeoutMs ? { timeoutMs } : {}) });
@@ -162,6 +216,7 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
         }
     }
     if (cap != null && spent > cap + 1e-9) note = 'A provider may already have billed a timed-out attempt; the combined cap is a limit, not a promise about a failed call.';
+    note = [chosen.notice, note].filter(Boolean).join(' ');
     return { mode: chosen.mode, engines: chosen.engines, cap, spent, results, note };
 }
 
@@ -174,7 +229,10 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
  */
 async function streamSearch({ ai, token, body, engines, apiBase, dive, write, signal = null }) {
     const filters = filterBody(body, 'web');
-    const payload = { ...v2Body(body, filters), stream: true };
+    const chosen = selectedEngines(body, engines, 'web');
+    // A pick that cannot be honoured (unknown, not set up, or AI's list unreadable) is said, and nothing runs.
+    if (chosen.blocked) { write('failed', { live: views.liveBlock({ q: one(body.q, 500), kind: 'web', dive, out: `<p class="xs-note">${esc(chosen.notice)}</p>` }) }); return; }
+    const payload = { ...payloadEngines(v2Body(body, filters), chosen), stream: true };
     const cap = capOf(body.max_cost_usd);
     if (cap != null) payload.max_cost_usd = cap;
     const wantsAnswer = payload.output === 'answer';
@@ -289,7 +347,7 @@ function createSearchRoutes({ config, ai }) {
             depth: DEPTHS.includes(req.query.depth) ? req.query.depth : 'fast', answer: req.query.answer === '1',
             engine: one(req.query.engine), first: one(req.query.first), second: one(req.query.second), third: one(req.query.third),
             max_cost_usd: req.query.max_cost_usd == null ? '' : one(req.query.max_cost_usd, 30),
-            free_only: req.query.free === '1', time_limit: TIME_LIMITS.includes(Number(req.query.time)) ? Number(req.query.time) : null,
+            free_only: kind === 'web' && req.query.free === '1', time_limit: TIME_LIMITS.includes(Number(req.query.time)) ? Number(req.query.time) : null,
             steps: stepsOf(req.query),
             note: req.query.chosen === '1' ? 'The Unsplash download event was recorded once for that picture.' : one(req.query.note, 240),
             noteOk: req.query.ok === '1',
@@ -311,7 +369,7 @@ function createSearchRoutes({ config, ai }) {
             more: String(body.more || '').slice(0, 2600), include: one(body.include, 600), exclude: one(body.exclude, 600), from: one(body.from, 10),
             engine: one(body.engine), first: one(body.first), second: one(body.second), third: one(body.third),
             max_cost_usd: capOf(body.max_cost_usd) == null ? '' : String(capOf(body.max_cost_usd)),
-            free_only: yes(body.free_only), time_limit: TIME_LIMITS.includes(Number(body.time_limit)) ? Number(body.time_limit) : null,
+            free_only: kind === 'web' && yes(body.free_only), time_limit: TIME_LIMITS.includes(Number(body.time_limit)) ? Number(body.time_limit) : null,
             steps: stepsOf(body),
             category: CATEGORIES.includes(body.category) ? body.category : '', highlights: yes(body.highlights), summary: yes(body.summary),
             to: one(body.to, 10), must: String(body.must || '').slice(0, 600), mustnot: String(body.mustnot || '').slice(0, 600),
@@ -379,4 +437,4 @@ function createSearchRoutes({ config, ai }) {
     });
     return r;
 }
-module.exports = { stepsOf, createSearchRoutes, selectedEngines, runSearch, streamSearch, saveWebWatch, filterBody, v2Body, DEPTHS, CATEGORIES, pageOf, decisionsOf };
+module.exports = { stepsOf, createSearchRoutes, selectedEngines, runSearch, streamSearch, saveWebWatch, filterBody, v2Body, DEPTHS, CATEGORIES, pageOf, decisionsOf, payloadEngines };
