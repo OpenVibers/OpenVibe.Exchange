@@ -155,7 +155,7 @@ function createPageRoutes(ctx) {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
             title: q ? `Models: ${q}` : 'Models',
             description: 'Every model on OpenVibe.Exchange with its live offers: price in and out per million tokens, measured speed and uptime, context length and data policy.',
-            head: COMPOSER_HEAD,
+            head: raw(String(COMPOSER_HEAD) + seo.feedLinkTags({ rss: `${config.baseUrl}/feed.xml`, atom: `${config.baseUrl}/feed.atom`, title: 'OpenVibe.Exchange: newest models' })),
             body: raw(platform.modelsPage({ catalog: req.query.status && req.query.status !== 'available' ? { ...catalog, models: [] } : catalog, query: req.query, searchResults })
                 + require('../model-directory').directoryList(directory.models || [], req.query, (catalog.models || []).map(m => m.slug))),
         });
@@ -1037,9 +1037,24 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
     // ── Discovery ────────────────────────────────────────────
     r.use(createDiscoveryRoutes(ctx));
 
+    // ── The page that is not here ────────────────────────────
+    // The shared kit.gone (OpenVibe_Open_Plan 10.00, one design for the error pages): the lit ring, the status chip, the
+    // words under the title, the site's own doors as the kit's buttons, a search of the models and a quiet report link.
+    // Every way on is a route this site serves (/models, /rankings, /pricing) and the search box is the site's own model
+    // search, the one the home page carries.
     r.use((req, res) => page(req, res, {
         title: 'Not found', index: false,
-        body: raw(`<div class="ex-wrap ex-narrow">${kit.empty({ icon: 'search', title: 'Not found', text: `Nothing lives at ${req.path}.`, action: { href: '/', label: 'Every model' } })}</div>`),
+        body: raw(`<div class="ex-wrap ex-narrow">${kit.gone({
+            status: 404, title: 'Not found', icon: 'link-off',
+            text: `Nothing lives at ${req.path}.`,
+            actions: [
+                { href: '/', label: 'Every model', icon: 'home' },
+                { href: '/models', label: 'Browse models', icon: 'chip' },
+                { href: '/rankings', label: 'Rankings', icon: 'chart' },
+            ],
+            search: { action: '/models', name: 'q', placeholder: 'Find a model or a provider', label: 'Search models' },
+            report: { href: 'https://openvibe.help/tickets/new?site=openvibe.exchange', label: 'Report a broken link' },
+        })}</div>`),
     }, 404));
 
     return r;
