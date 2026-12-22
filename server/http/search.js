@@ -39,7 +39,9 @@ const SITE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}
 // The time limits the page offers, in seconds (search v2's max_time_ms).
 const TIME_LIMITS = [5, 15, 30];
 // A depth's steps the page can change (search v2's steps): the field, the request's name, and the values offered.
-const STEPS = [['rewrites', 'rewrites', [0, 1, 2, 3]], ['second', 'second_round', [0, 2, 3]], ['pages', 'pages_read', [0, 3, 6, 10]]];
+// The second round's field is `second_round`, never `second`: `second` is the compare form's second engine, and one name
+// for both made the browser post both values (`brave,` after a switch to Compare, so nothing ran).
+const STEPS = [['rewrites', 'rewrites', [0, 1, 2, 3]], ['second_round', 'second_round', [0, 2, 3]], ['pages', 'pages_read', [0, 3, 6, 10]]];
 /** The steps the person changed, as search v2's `steps`, or null when every one is the depth's own. */
 function stepsOf(source) {
     const out = {};
@@ -164,6 +166,12 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
     const chosen = selectedEngines(body, engines, kind);
     const cap = capOf(body.max_cost_usd);
     if (chosen.blocked) return { mode: chosen.mode, engines: chosen.engines, cap, spent: 0, results: [], multi: null, note: chosen.notice };
+    // Free engines only is search v2's, and AI's v2 is web only: a picture or icon search cannot be held to it. Asked for
+    // anyway (the switch stays in the form when the kind changes), nothing runs rather than a search that may charge.
+    if (kind !== 'web' && yes(body.free_only)) {
+        return { mode: chosen.mode, engines: chosen.engines, cap, spent: 0, results: [], multi: null,
+            note: `Free engines only is for web search; ${kind === 'images' ? 'a picture' : 'an icon'} search cannot be held to it. Nothing was searched and nothing was charged. Search again to use the engines chosen here.` };
+    }
     const filters = filterBody(body, kind);
     // A web search on the page is one search v2 call: its engines side by side, merged, and an answer when asked.
     // Compare stays what it was: two or three engines, each its own list, to see how they differ.
@@ -191,7 +199,11 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
             results.push({ engine, meta: engines.find((e) => e.id === engine) || null, error: 'The one combined cap is spent; this engine was not called.' });
             continue;
         }
-        const payload = { q: one(body.q, 500), engine, limit: 6, ...filters, ...(yes(body.free_only) ? { free_only: true } : {}) };
+        // Free engines only (web) is a search v2 field, so AI answers with its v2 handler, which reads `engines` and runs
+        // Auto when that list is absent: each column names its one engine there, or every column would be Auto's.
+        const payload = kind === 'web' && yes(body.free_only)
+            ? { q: one(body.q, 500), engines: [engine], limit: 6, ...filters, free_only: true }
+            : { q: one(body.q, 500), engine, limit: 6, ...filters };
         if (remaining != null) payload.max_cost_usd = remaining;
         try {
             const out = await ai.meRequest(token, '/v1/search' + (kind === 'web' ? '' : '/' + kind), { method: 'POST', body: payload, ...(timeoutMs ? { timeoutMs } : {}) });
@@ -335,7 +347,7 @@ function createSearchRoutes({ config, ai }) {
             depth: DEPTHS.includes(req.query.depth) ? req.query.depth : 'fast', answer: req.query.answer === '1',
             engine: one(req.query.engine), first: one(req.query.first), second: one(req.query.second), third: one(req.query.third),
             max_cost_usd: req.query.max_cost_usd == null ? '' : one(req.query.max_cost_usd, 30),
-            free_only: req.query.free === '1', time_limit: TIME_LIMITS.includes(Number(req.query.time)) ? Number(req.query.time) : null,
+            free_only: kind === 'web' && req.query.free === '1', time_limit: TIME_LIMITS.includes(Number(req.query.time)) ? Number(req.query.time) : null,
             steps: stepsOf(req.query),
             note: req.query.chosen === '1' ? 'The Unsplash download event was recorded once for that picture.' : one(req.query.note, 240),
             noteOk: req.query.ok === '1',
@@ -357,7 +369,7 @@ function createSearchRoutes({ config, ai }) {
             more: String(body.more || '').slice(0, 2600), include: one(body.include, 600), exclude: one(body.exclude, 600), from: one(body.from, 10),
             engine: one(body.engine), first: one(body.first), second: one(body.second), third: one(body.third),
             max_cost_usd: capOf(body.max_cost_usd) == null ? '' : String(capOf(body.max_cost_usd)),
-            free_only: yes(body.free_only), time_limit: TIME_LIMITS.includes(Number(body.time_limit)) ? Number(body.time_limit) : null,
+            free_only: kind === 'web' && yes(body.free_only), time_limit: TIME_LIMITS.includes(Number(body.time_limit)) ? Number(body.time_limit) : null,
             steps: stepsOf(body),
             category: CATEGORIES.includes(body.category) ? body.category : '', highlights: yes(body.highlights), summary: yes(body.summary),
             to: one(body.to, 10), must: String(body.must || '').slice(0, 600), mustnot: String(body.mustnot || '').slice(0, 600),
