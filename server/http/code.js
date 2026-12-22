@@ -58,8 +58,8 @@ function createCodeRoutes({ config, code, log = console }) {
         }
         return send(res, 200, {
             viewer: req.viewer, config, path: req.originalUrl,
-            title: q ? `Code: ${q}` : 'Code',
-            description: 'GitHub repositories trending today, this week and hot by stars gained, with search and a language filter. Read through OpenVibe.Sources.',
+            title: q ? `GitHub code: ${q}` : 'GitHub Trending Repositories',
+            description: 'Trending GitHub repositories today, this week and hot by stars gained, with code search and a language filter. Read through OpenVibe.Sources.',
             index: true, cache: PUBLIC_HTML, agentLayer: true,
             body: raw(views.codePage({ list, lang, q: q || '', repos, total, now, stale, unavailable, search: Boolean(q), notice })),
         });
