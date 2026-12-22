@@ -25,6 +25,21 @@ const answered = (o) => number(o.uptime_24h) && Number(o.uptime_24h) > 0;
 const freeNow = (o) => Boolean(o && o.free_now === true && o.free_tier === true && ANSWERING.has(o.status) && priced(o) && answered(o));
 // Said only when AI says so: a free-tier offer AI marked not free now. A missing free_now is unknown, not paused.
 const freePaused = (o) => Boolean(o && o.free_tier === true && o.free_now === false);
+// AI's word that an offer is not free-tier at all: neither a free claim nor a pause, so it does not blur a model's state.
+const notFreeTier = (o) => o.free_tier === false && o.free_now !== true;
+
+/**
+ * A model's free state from its offers, for a model-level label: 'available' when some offer is free now (freeNow),
+ * 'paused' only when every offer is either paused by AI's word (freePaused) or not free-tier at all, with at least one
+ * paused; 'unknown' otherwise. A paused offer beside one whose free state is not known (a missing flag, or free_now
+ * without the evidence) does not pause the whole model; each offer keeps its own label.
+ */
+function offersFreeState(offers) {
+    const list = (Array.isArray(offers) ? offers : []).filter((o) => o && typeof o === 'object');
+    if (list.some(freeNow)) return 'available';
+    if (list.some(freePaused) && list.every((o) => freePaused(o) || notFreeTier(o))) return 'paused';
+    return 'unknown';
+}
 // A copy that can carry a claim about now: AI answered it, and it is not past its five minutes.
 const current = (catalog) => Boolean(catalog && typeof catalog === 'object' && catalog.unavailable !== true && catalog.stale !== true);
 const isChat = (m) => !NOT_CHAT.has(String((m && (m.kind || m.type)) || 'chat').toLowerCase());
@@ -55,4 +70,4 @@ function unknownFree(catalog) {
     return rest;
 }
 
-module.exports = { freeNow, freePaused, freeState, freeAvailable, unknownFree, current };
+module.exports = { freeNow, freePaused, offersFreeState, freeState, freeAvailable, unknownFree, current };

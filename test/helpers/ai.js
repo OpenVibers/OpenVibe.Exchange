@@ -24,7 +24,7 @@ function createFakeAi({ chat = null, community = [] } = {}) {
                     },
                     {
                         provider: 'deepinfra', provider_name: 'DeepInfra', model: 'deepseek-chat', id: 'deepseek/deepseek-chat@v1',
-                        trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false,
+                        trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false, free_tier: false, free_now: false,
                         price: { in: 0.2, out: 0.3, cached: 0.02, per: '1M tokens', currency: 'USD' },
                         speed: { p50_ms: 700, p95_ms: 2000 }, uptime: 0.9, requests_7d: 20, requests_today: 5,
                         data_policy: null, updated_at: null,
@@ -40,7 +40,7 @@ function createFakeAi({ chat = null, community = [] } = {}) {
                 requests_7d: 40, requests_today: 3, community: false,
                 offers: [{
                     provider: 'novita', provider_name: 'Novita', model: 'qwen3-32b', id: 'qwen/qwen3-32b@v1',
-                    trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false,
+                    trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false, free_tier: false, free_now: false,
                     price: { in: 0.4, out: 0.9, cached: 0.04, per: '1M tokens', currency: 'USD' },
                     speed: { p50_ms: 520, p95_ms: 1200 }, uptime: 0.97, requests_7d: 40, requests_today: 3,
                     data_policy: { trains: false, retention_days: 30, region: 'sg' }, updated_at: '2026-11-06T00:00:00.000Z',

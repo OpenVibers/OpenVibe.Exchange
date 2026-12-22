@@ -9,7 +9,7 @@ const unavailable = (catalog) =>
         ? '<p role="status">The live catalogue is not reachable right now.</p>'
         : '';
 const { esc } = require('../render/html');
-const { freeNow: free, freePaused: paused } = require('../free-now');
+const { offersFreeState } = require('../free-now');
 const id = (m) => m.slug || m.canonical;
 const price = (v) =>
     v == null
@@ -74,7 +74,7 @@ function table(models, searchMeta = null) {
         const found = searchMeta && searchMeta.get(id(m));
         const o = found ? { price: found.price, speed: found.speed, provider_name: found.provider } : best(m);
         const badges = [
-            (m.offers || []).some(free) ? kit.badge('Free to try') : (m.offers || []).some(paused) ? kit.badge('Free paused') : '',
+            ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(m.offers)] || '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
         ].filter(Boolean).join(' ');

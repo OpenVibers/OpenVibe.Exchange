@@ -8,7 +8,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { freeNow, freePaused, freeState, freeAvailable } = require('../server/free-now');
+const { freeNow, freePaused, offersFreeState, freeState, freeAvailable } = require('../server/free-now');
 const { createAi } = require('../server/ai');
 const { createCompare } = require('../server/compare');
 const { home, modelsPage, modelPage } = require('../server/views/exchange');
@@ -124,6 +124,104 @@ section('cold-warm-stale-partial', async () => {
         // An offer's own evidence is incomplete: no claim even before the read drops the flags.
         if (what !== 'free_available missing') noClaim(body, what);
     }
+});
+
+section('early-outage-and-restart', async () => {
+    const answer = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body), headers: { get: () => 'application/json' } });
+    const aiConfig = (extra = {}) => ({ ai: { url: 'http://ai.test', timeoutMs: 1000, audience: 'ai', scope: '', keepMs: 3_600_000, ...extra }, oauth: {}, networkInternalUrl: 'http://network.test' });
+    const quiet = { warn() {} };
+    // A background refresh settles on the next turns of the event loop (a rejected fetch, no timer).
+    const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+    const price = (c) => c.models[0].offers[0].price.in;
+
+    // Early outage: a confirmed copy (price, status, free state), then the refresh after 30 s fails, well inside five
+    // minutes. The prices stay; the free or paused claim is not shown as current until AI answers again.
+    for (const [name, body] of [['free', live()], ['paused', pausedCopy()]]) {
+        let clock = 1_800_000_000_000;
+        let down = false;
+        const fetchImpl = async () => { if (down) throw new Error('AI is down'); return answer(body); };
+        const ai = createAi({ config: aiConfig(), fetchImpl, log: quiet, now: () => clock });
+        assert.strictEqual(freeState(await ai.catalog()), name === 'free' ? 'available' : 'paused', `${name}: confirmed`);
+        assert.strictEqual(freeState(await ai.catalog('24h')), name === 'free' ? 'available' : 'paused', `${name}: window confirmed`);
+        clock += 40_000; down = true;
+        await ai.catalog(); await ai.catalog('24h'); // past its freshness: answers at once, refreshes behind it, which fails
+        await settle();
+        for (const [what, read] of [['catalogue', () => ai.catalog()], ['window', () => ai.catalog('24h')]]) {
+            const after = await read();
+            assert.notStrictEqual(after.stale, true, `early ${name} ${what}: under five minutes, not stale`);
+            assert.strictEqual(price(after), 0.28, `early ${name} ${what}: the last prices are still shown`);
+            noClaim(after, `early outage, ${name} ${what}`);
+        }
+        // AI answers again: the claim is current once more.
+        await settle();
+        down = false;
+        await ai.catalog(); await ai.catalog('24h');
+        await settle();
+        assert.strictEqual(freeState(await ai.catalog()), name === 'free' ? 'available' : 'paused', `${name}: confirmed again`);
+        assert.strictEqual(freeState(await ai.catalog('24h')), name === 'free' ? 'available' : 'paused', `${name}: window confirmed again`);
+    }
+
+    // Restart: the kept copy is one minute old (and ten seconds old, inside the 30 s freshness), AI does not answer.
+    // What this process kept is not AI's word now: prices shown, free unknown; and it asks AI on the first read.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exchange-free-restart-'));
+    try {
+        const t0 = 1_800_000_000_000;
+        for (const [name, kept] of [['free', live()], ['paused', pausedCopy()]]) {
+            for (const age of [60_000, 10_000]) {
+                const cacheFile = path.join(dir, `${name}-${age}.json`);
+                fs.writeFileSync(cacheFile, JSON.stringify({ catalog: { at: t0, value: kept } }));
+                let up = false;
+                let asked = 0;
+                const fetchImpl = async () => { asked += 1; if (!up) throw new Error('AI is down'); return answer(kept); };
+                const ai = createAi({ config: aiConfig({ cacheFile }), fetchImpl, log: quiet, now: () => t0 + age });
+                const first = await ai.catalog();
+                assert.strictEqual(price(first), 0.28, `restart ${name} ${age}: the kept prices are shown`);
+                noClaim(first, `restart, ${name} copy ${age / 1000} s old`);
+                await settle();
+                assert.ok(asked >= 1, `restart ${name} ${age}: AI is asked on the first read`);
+                noClaim(await ai.catalog(), `restart, ${name} copy ${age / 1000} s old, after the failed read`);
+                await settle();
+                up = true;
+                await ai.catalog();
+                await settle();
+                assert.strictEqual(freeState(await ai.catalog()), name === 'free' ? 'available' : 'paused', `restart ${name} ${age}: confirmed once AI answers`);
+            }
+        }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+section('mixed-paused-and-unknown-offers', () => {
+    // One offer AI paused (free_now false), one free-tier offer whose free state is not known now (no free_now, or
+    // free_now without measured answers). The model is not "Free paused": its aggregate is unknown. Each offer keeps
+    // its own evidence on the model page.
+    const paused = offer({ free_now: false, status: 'exhausted', id: 'deepseek/deepseek-chat@paused' });
+    const unknowns = [
+        ['free_now missing', offer({ provider: 'deepinfra', provider_name: 'DeepInfra', id: 'deepseek/deepseek-chat@v2' })],
+        ['free_now without answers', offer({ provider: 'deepinfra', provider_name: 'DeepInfra', id: 'deepseek/deepseek-chat@v2', free_now: true, uptime_24h: null })],
+        ['free_tier missing', offer({ provider: 'deepinfra', provider_name: 'DeepInfra', id: 'deepseek/deepseek-chat@v2', free_tier: undefined, free_now: undefined })],
+    ];
+    for (const [what, unknown] of unknowns) {
+        const catalog = catalogOf([paused, unknown], { free_available: true });
+        const m = catalog.models[0];
+        assert.strictEqual(offersFreeState(m.offers), 'unknown', `${what}: the aggregate is unknown`);
+        for (const [page, html] of [['models list', modelsPage({ catalog })], ['platform models', platform.modelsPage({ catalog })], ['home', home({ catalog, usage, viewer: null, config })]]) {
+            assert.ok(!html.includes('Free paused'), `${what}, ${page}: the model is not labelled Free paused`);
+            assert.ok(!html.includes('Free to try'), `${what}, ${page}: nor Free to try`);
+        }
+        const page = modelPage({ model: m, viewer: { kind: 'user', subject: 'p1' } });
+        const head = page.slice(0, page.indexOf('ex-offer-name'));
+        assert.ok(!head.includes('Free paused'), `${what}, model page: the model's own badges do not say Free paused`);
+        assert.strictEqual((page.match(/Free paused/g) || []).length, 1, `${what}, model page: the paused offer alone keeps its label`);
+    }
+    // Every free-tier offer paused (a paid offer beside it, not free-tier by AI's word): the model is paused.
+    const paid = offer({ provider: 'deepinfra', provider_name: 'DeepInfra', id: 'deepseek/deepseek-chat@v2', free_tier: false, free_now: false });
+    const catalog = catalogOf([paused, paid], { free_available: false });
+    assert.strictEqual(offersFreeState(catalog.models[0].offers), 'paused');
+    assert.ok(modelsPage({ catalog }).includes('Free paused'));
+    assert.ok(platform.modelsPage({ catalog }).includes('Free paused'));
+    assert.ok(modelPage({ model: catalog.models[0], viewer: null }).includes('Free paused'));
+    // Some offer free now: the model is free to try, whatever the others say.
+    assert.strictEqual(offersFreeState([paused, offer({ free_now: true })]), 'available');
 });
 
 section('success-required', async () => {

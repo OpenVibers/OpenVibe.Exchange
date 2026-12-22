@@ -58,7 +58,9 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         if (cacheFile && fs.existsSync(cacheFile)) {
             const kept = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
             const back = (h) => (h && h.value && Number.isFinite(Number(h.at)) ? { at: Number(h.at), value: h.value } : { at: 0, value: null });
-            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines);
+            // A kept catalogue is this process's memory, not AI's word now: its free flags say nothing until AI answers
+            // again (plan 376), so it is served unconfirmed (prices kept, free unknown) and refreshed on the first read.
+            catalogHit = { ...back(kept.catalog), unconfirmed: true }; directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines);
             for (const [k, h] of Object.entries(kept.usage || {})) { const b = back(h); if (b.value) usageHit.set(k, b); }
         }
     } catch (err) { log.warn(`[exchange] the kept AI answers could not be read: ${String((err && err.message) || err).slice(0, 120)}`); }
@@ -125,11 +127,14 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         if (!inflight.has(key)) inflight.set(key, Promise.resolve().then(load).finally(() => inflight.delete(key)));
         return inflight.get(key);
     };
-    const served = (hit, freshMs, key, load, staled = stale) => {
+    // An unconfirmed hit (read back from disk, or its last refresh failed) is served with what may still be shown
+    // (`unsure`: a catalogue's prices without its free flags) and refreshed on every read until AI answers again.
+    const served = (hit, freshMs, key, load, staled = stale, unsure = (value) => value) => {
         if (!hit || !hit.value) return refresh(key, load);
         const age = now() - hit.at;
-        if (age >= freshMs) refresh(key, load).catch(() => {});
-        return age > 5 * 60_000 ? staled(hit.value) : hit.value;
+        if (age >= freshMs || hit.unconfirmed) refresh(key, load).catch(() => {});
+        if (age > 5 * 60_000) return staled(hit.value);
+        return hit.unconfirmed ? unsure(hit.value) : hit.value;
     };
     async function loadCatalog() {
         try {
@@ -139,6 +144,9 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             return body;
         } catch (err) {
             warned('catalog', err);
+            // A failed refresh leaves the last copy's prices for their five minutes, but not its free claim: the next
+            // reads say free is unknown, not free and not paused, until AI answers again (plan 376).
+            if (catalogHit.value) catalogHit = { ...catalogHit, unconfirmed: true };
             return catalogHit.value ? staleCatalog(catalogHit.value) : empty('catalog');
         }
     }
@@ -153,12 +161,13 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             return body;
         } catch (err) {
             warned('catalog', err);
+            if (hit.value) windowHits.set(window, { ...hit, unconfirmed: true });
             return hit.value ? staleCatalog(hit.value) : empty('catalog');
         }
     }
     async function catalog(window = '7d') {
-        if (!window || window === '7d') return served(catalogHit, CATALOG_MS, 'catalog', loadCatalog, staleCatalog);
-        return served(windowHits.get(window), CATALOG_MS, `catalog:${window}`, () => loadWindow(window), staleCatalog);
+        if (!window || window === '7d') return served(catalogHit, CATALOG_MS, 'catalog', loadCatalog, staleCatalog, unknownFree);
+        return served(windowHits.get(window), CATALOG_MS, `catalog:${window}`, () => loadWindow(window), staleCatalog, unknownFree);
     }
 
     async function directory() { return served(directoryHit, CATALOG_MS, 'directory', loadDirectory); }
