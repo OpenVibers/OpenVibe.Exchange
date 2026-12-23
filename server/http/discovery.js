@@ -32,6 +32,7 @@ const PUBLIC_PAGES = [
     { path: '/rankings', changefreq: 'daily', priority: 0.8, title: 'AI model rankings by task & price', text: 'Model rankings by task category from blind Arena votes, beside each model’s price per million, measured speed and uptime.' },
     { path: '/code', changefreq: 'daily', priority: 0.8, title: 'GitHub trending repositories', text: 'GitHub repositories trending today, new and hot by stars gained, plus a deep repository search: read through OpenVibe.Sources.' },
     { path: '/decisions', changefreq: 'weekly', priority: 0.7, title: 'AI decisions API: yes/no answers', text: 'Yes/no, one-of-a-list and rubric questions about one input — text, pictures, audio, video or a PDF by link — answered in one call with calibrated probabilities, or the router’s cheapest structured model with calibrated: false.' },
+    { path: '/creations', changefreq: 'weekly', priority: 0.7, title: 'What AI can make', text: 'Every thing OpenVibe.AI can make: its type, what you need first, where the result lands, and whether it has been verified.' },
     { path: '/status', changefreq: 'hourly', priority: 0.5, title: 'AI model uptime & status', text: 'Uptime per offer, the model changelog, and incidents.' },
 ];
 
@@ -239,6 +240,7 @@ function createDiscoveryRoutes(ctx) {
                     { title: 'Rankings', url: abs('/rankings'), note: 'blind Arena votes by task, beside price and speed' },
                     { title: 'Code', url: abs('/code'), note: 'GitHub trending, hot and new repositories, and a deep search' },
                     { title: 'Decisions', url: abs('/decisions'), note: 'yes/no, choice and rubric answers about one input' },
+                    { title: 'What AI can make', url: abs('/creations'), note: 'the live creation catalogue: type, what it needs, where it lands, and proof' },
                     { title: 'The API', url: abs('/api/') },
                     { title: 'Compute prices', url: abs('/compute'), note: 'GPUs and computers per hour; JSON at /api/compute/prices' },
                     { title: 'Search API', url: abs('/api#search'), note: 'one search across many engines, page contents, research runs with cited reports, lists checked against conditions, monitors and batches; one key' },
