@@ -46,11 +46,12 @@ function capsOf(option, model) {
     return [...out];
 }
 
+const { sellable } = require('../offer-rights');
 const usableOffer = (o) => o && o.status !== 'down' && o.status !== 'retired';
 
-/** A model's cheapest priced offer: the public per-million price, in USD. */
+/** A model's cheapest priced offer OpenVibe may sell (server/offer-rights.js): the public per-million price, in USD. */
 function cheapestOffer(model) {
-    const offers = (model && Array.isArray(model.offers) ? model.offers : []).filter((o) => usableOffer(o) && o.price
+    const offers = (model && Array.isArray(model.offers) ? model.offers : []).filter((o) => usableOffer(o) && sellable(o) && o.price
         && num(o.price.in) != null && num(o.price.out) != null);
     offers.sort((a, b) => (num(a.price.in) + num(a.price.out)) - (num(b.price.in) + num(b.price.out)));
     return offers[0] || null;

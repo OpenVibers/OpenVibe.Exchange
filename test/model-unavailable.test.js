@@ -5,7 +5,7 @@
 const assert = require('assert');
 const { modelPage } = require('../server/views/exchange');
 
-const offer = (status, extra = {}) => ({ provider: 'meta', provider_name: 'Meta Model API', model: 'muse-ember', kind: 'chat', trust: 'first-party', status,
+const offer = (status, extra = {}) => ({ provider: 'meta', provider_name: 'Meta Model API', model: 'muse-ember', kind: 'chat', trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', status,
     status_reason: status === 'down' ? 'not offered right now' : null, price: { in: 0.1, out: 0.5, cached: null }, speed: { p50_ms: null, p95_ms: null, ttft_ms: null },
     uptime: null, error_rate: null, ...extra });
 const model = (offers) => ({ slug: 'meta/muse-ember-1.0', name: 'Muse Ember 1.0', family: 'Muse', canonical: 'meta/muse-ember-1.0', offers });

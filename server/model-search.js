@@ -1,6 +1,7 @@
 'use strict';
 
 const { ratingFor } = require('./analysis');
+const { sellable } = require('./offer-rights');
 
 const TASKS = {
     coder: ['code', 'coding', 'programming', 'developer'],
@@ -45,7 +46,9 @@ function searchCatalog(catalog, rows, params) {
         if (intent.capabilities.some((key) => !hasCap(key))) continue;
         const hay = clean([model.name, model.slug, model.family, model.description, ...(model.offers || []).flatMap((o) => [o.provider, o.provider_name])].join(' '));
         if (terms.some((term) => !hay.includes(term))) continue;
+        // A search finds what can be called: an offer OpenVibe may not sell is no result (server/offer-rights.js).
         const offers = (model.offers || []).filter((o) => {
+            if (!sellable(o)) return false;
             if (provider && !clean(`${o.provider} ${o.provider_name}`).includes(clean(provider))) return false;
             const p = o.price && number(o.price.out);
             const speed = o.speed && number(o.speed.p50_ms);

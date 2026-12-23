@@ -20,7 +20,8 @@ const ms = (n) => (n == null ? '–' : n < 1000 ? `${Math.round(n)} ms` : `${(n 
 const pct = (n) => (n == null ? '–' : `${(n * 100).toFixed(1)}%`);
 const count = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'));
 const blended = (price) => (price ? (Number(price.in) + Number(price.out)) / 2 : Number.POSITIVE_INFINITY);
-const cheapest = (m) => (m.offers || []).filter((o) => o.price).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
+const { sellable } = require('../offer-rights');
+const cheapest = (m) => (m.offers || []).filter((o) => o.price && sellable(o)).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
 
 const CATEGORY_LABELS = {
     all: 'All', code: 'Code', writing: 'Writing', chat: 'Chat', reasoning: 'Reasoning',
@@ -165,7 +166,7 @@ function rankingsPage({ catalog, usage, board, category, sort, categories }) {
         model: r.href ? `<a href="${r.href}">${mark(r.family)}<b>${esc(r.name)}</b></a>` : `<b>${esc(r.name)}</b>`,
         elo: `<b>${Math.round(r.elo)}</b>${r.provisional ? ' <small class="ex-muted">provisional</small>' : ''}`,
         games: `${count(r.games)} game${r.games === 1 ? '' : 's'} · ${pct(r.winRate)} won`,
-        price: r.priceOut == null ? '<span class="ex-muted">free capacity</span>' : `<b>${money(r.priceOut)}</b> out · ${money(r.priceIn)} in`,
+        price: r.priceOut == null ? `<span class="ex-muted">${r.model && (r.model.offers || []).length && !r.model.offers.some(sellable) ? 'not sold here' : 'free capacity'}</span>` : `<b>${money(r.priceOut)}</b> out · ${money(r.priceIn)} in`,
         speed: ms(r.speed),
         uptime: pct(r.uptime),
         value: r.value == null ? '–' : `${Math.round(r.value).toLocaleString('en-US')}`,

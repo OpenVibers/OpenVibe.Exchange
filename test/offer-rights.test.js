@@ -1,0 +1,110 @@
+'use strict';
+// Plan 398: an offer OpenVibe has no resale agreement for is listed, never sold. AI calls every hosted API
+// "first-party" (trust), so the resale standing is read from the offer's access; a missing or unknown access is
+// "not verified", never allowed. Checked on every place that picks a price or a tier: the model page, the model
+// rows, /why, Compare, the run estimate's price, the arena's rankings and its round picker, model search, the model
+// directory and the judge panel.
+//   node test/offer-rights.test.js
+const assert = require('assert');
+const { rightsOf, sellable } = require('../server/offer-rights');
+const { modelPage, modelsPage, home, whyPage } = require('../server/views/exchange');
+const arenaRoutes = require('../server/http/arena');
+const { parseSearch, searchCatalog } = require('../server/model-search');
+const { createCompare } = require('../server/compare');
+const { priceOf } = require('../server/http/estimate');
+const { candidatesOf } = require('../server/detect/panel');
+const { withLiveCatalog } = require('../server/model-directory');
+const { rankingsPage } = require('../server/views/arena');
+const { boot } = require('./helpers/boot');
+const { createFakeAi } = require('./helpers/ai');
+const { createFakeBench } = require('./helpers/bench');
+
+const offer = (provider, access, price, extra = {}) => ({
+    provider, provider_name: provider, model: 'qwen3-max', id: `${provider}/qwen3-max@v1`, kind: 'chat', trust: 'first-party',
+    ...(access === undefined ? {} : { access }), status: 'up', free: false,
+    price: { in: price, out: price * 2, cached: null, per: '1M tokens', currency: 'USD' },
+    speed: { p50_ms: 400, p95_ms: 900, ttft_ms: null }, uptime: 0.99, error_rate: 0, ...extra,
+});
+const model = (offers, slug = 'qwen/qwen3-max', name = 'Qwen3 Max') => ({ slug, canonical: slug, name, family: 'Qwen', kind: 'chat', type: 'chat', offers });
+
+// 1. The standing, from access only. An error or an older AI that sends nothing is not permission.
+for (const access of [undefined, null, '', 'UNVERIFIED', 'RESTRICTED', 'CUSTOMER_BYOK', 'own_deployment', 'yes']) {
+    assert.strictEqual(sellable({ trust: 'first-party', access }), false, `access ${JSON.stringify(access)} is not sold`);
+    assert.strictEqual(rightsOf({ trust: 'first-party', access }).tier, 'third-party', `access ${JSON.stringify(access)} is not first-party`);
+}
+assert.strictEqual(sellable(null), false, 'no offer is not sold');
+assert.deepStrictEqual([rightsOf({ access: 'OWN_DEPLOYMENT' }).tier, rightsOf({ access: 'AUTHORIZED_WHOLESALE' }).tier, rightsOf({ trust: 'community' }).tier],
+    ['first-party', 'authorized', 'community'], 'own, agreed and community capacity keep their tiers');
+assert.ok([{ access: 'OWN_DEPLOYMENT' }, { access: 'AUTHORIZED_WHOLESALE' }, { trust: 'community' }].every(sellable), 'and are sold');
+
+// 2. The model page: the cheaper unverified offer is marked, has no Try it, and does not set "cheapest".
+const mixed = model([offer('dashscope', 'UNVERIFIED', 0.1), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5), offer('oldai', undefined, 0.05)]);
+const page = modelPage({ model: mixed, viewer: null });
+assert.match(page, /<dt>cheapest in, per M<\/dt><dd>\$0\.50<\/dd>/, 'the cheapest price is the one OpenVibe sells, not an unsold one');
+assert.match(page, /&quot;model&quot;:&quot;deepinfra\/qwen3-max@v1&quot;/, 'the curl line pins the sold offer, not the first one listed');
+const rowOf = (name) => (page.split('<tr').find((r) => r.includes(`>${name}</a>`)) || '').split('</tr>')[0];
+assert.match(rowOf('dashscope'), /Not sold here/, 'the unverified offer says it is not sold here');
+assert.match(rowOf('oldai'), /Not sold here/, 'an offer with no access at all says so too');
+assert.ok(!/>Try it</.test(rowOf('dashscope')) && !/>Try it</.test(rowOf('oldai')), 'no Try it on an offer OpenVibe may not sell');
+assert.match(rowOf('deepinfra'), /class="ex-mini"[^>]*>Try it</, 'the agreed offer keeps its Try it');
+assert.ok(!/Not sold here/.test(rowOf('deepinfra')), 'and is not marked');
+assert.ok(!/is not sold here:/.test(page), 'one sellable offer: no not-sold notice');
+
+// 3. A model with no sellable offer: said once, no Chat button, no Try it in its row.
+const unsold = model([offer('dashscope', 'UNVERIFIED', 0.1)]);
+const unsoldPage = modelPage({ model: unsold, viewer: null });
+assert.match(unsoldPage, /<strong>Qwen3 Max is not sold here:<\/strong> no resale agreement is on file/, 'the page says the model is not sold here');
+assert.ok(!/Chat with Qwen3 Max/.test(unsoldPage), 'no Chat button for a model OpenVibe may not sell');
+assert.ok(!/cheapest in, per M/.test(unsoldPage), 'no cheapest price from an unsold offer');
+const list = modelsPage({ catalog: { models: [unsold] } });
+const row = list.split('<li class="ex-mrow">')[1] || '';
+assert.match(row, /dashscope · not sold here/, 'the model row says not sold here, not "free capacity" or a price');
+assert.ok(!/Try it/.test(row), 'and has no Try it');
+const front = home({ catalog: { models: [unsold, model([offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5)], 'qwen/qwen3-plus', 'Qwen3 Plus')] }, usage: {}, viewer: null });
+assert.ok(!/\$0\.10/.test(front), 'the home page never prints the unsold price as a best price');
+
+// 4. The twin paths: the estimate's price, the judge panel, the directory and the arena take only a sellable offer.
+assert.deepStrictEqual(priceOf('credits', null, mixed), { in: 0.5, out: 1 }, 'the estimate prices the agreed offer, not the unsold one');
+assert.strictEqual(priceOf('credits', null, unsold), null, 'and nothing when none is sold');
+assert.deepStrictEqual(candidatesOf({ models: [unsold] }), [], 'a judge is never a model OpenVibe may not sell');
+assert.strictEqual(candidatesOf({ models: [mixed] })[0].modelId, 'deepinfra/qwen3-max@v1', 'the judge runs on the agreed offer');
+assert.strictEqual(withLiveCatalog([], [mixed])[0].price.input_per_million, 0.5, 'the directory price is the sold one');
+assert.strictEqual(withLiveCatalog([], [unsold])[0].price.input_per_million, null, 'and none when nothing is sold');
+const players = arenaRoutes.candidatesOf({ models: [mixed, unsold] });
+assert.deepStrictEqual(players.map((p) => p.modelId), ['deepinfra/qwen3-max@v1'], 'an arena round plays only a sold offer, and never a model with none');
+const found = searchCatalog({ models: [mixed, model([offer('dashscope', 'UNVERIFIED', 0.1)], 'qwen/qwen3-lite', 'Qwen3 Lite')] }, [], parseSearch({ q: 'qwen' }));
+assert.deepStrictEqual(found.map((r) => [r.model, r.provider, r.offers]), [['qwen/qwen3-max', 'deepinfra', 1]], 'model search finds only what OpenVibe sells');
+const why = whyPage({ catalog: { models: [mixed] } });
+assert.ok(why.includes('deepinfra') && !why.includes('dashscope') && !why.includes('oldai'), '/why shows only sold offers as what the router chooses between');
+
+(async () => {
+    // 5. Compare: an unverified hosted API is third-party, marked not sellable, and never the model's price.
+    const compare = createCompare({ ai: { catalog: async () => ({ generated_at: '2026-12-23T00:00:00Z', models: [mixed] }) }, bench: { board: async () => ({ rows: [] }) } });
+    const out = await compare.methods.model('qwen/qwen3-max');
+    const by = Object.fromEntries(out.offers.map((o) => [o.provider, o]));
+    assert.deepStrictEqual([by.dashscope.tier, by.dashscope.sellable], ['third-party', false], 'Compare: an unverified offer is not first-party');
+    assert.deepStrictEqual([by.oldai.tier, by.oldai.sellable], ['third-party', false], 'Compare: no access is not first-party either');
+    assert.deepStrictEqual([by.deepinfra.tier, by.deepinfra.sellable], ['authorized', true], 'Compare: the agreed offer is authorized');
+    assert.strictEqual(out.model.price.in, 0.5, 'Compare: the model price is the sold one');
+    assert.deepStrictEqual([out.model.tiers['first-party'], out.model.tiers.other], [0, 2], 'Compare: the tier counts follow access');
+
+    // The rankings print the cheapest sold price beside a model, and "not sold here" (never "free capacity") without one.
+    const board = { rows: [{ subject: 'qwen/qwen3-max', elo: 1100, games: 5, win_rate: 0.5 }, { subject: 'qwen/qwen3-lite', elo: 1050, games: 5, win_rate: 0.5 }] };
+    const ranks = rankingsPage({ catalog: { models: [mixed, model([offer('dashscope', 'UNVERIFIED', 0.1)], 'qwen/qwen3-lite', 'Qwen3 Lite')] }, usage: {}, board, category: 'all', sort: '', categories: ['all'] });
+    assert.match(ranks, /\$1\.00<\/b> out · \$0\.50 in/, 'the rankings print the sold price');
+    assert.ok(!/\$0\.20<\/b> out/.test(ranks), 'never the unsold one');
+    assert.match(ranks, /not sold here/, 'a model with no sold offer says so');
+    assert.ok(!/free capacity/.test(ranks), 'and is not called free capacity');
+    // 6. The running app: Compare's price book marks the unsold offer and not the agreed one.
+    const ai = createFakeAi();
+    ai.catalogData.models.push(mixed);
+    const t = await boot({ ai, bench: createFakeBench() });
+    try {
+        const book = await t.get('/models/qwen/qwen3-max', { headers: { 'x-forwarded-host': 'openvibe.compare' } });
+        assert.strictEqual(book.status, 200, 'the Compare model page answers');
+        const bookRow = (name) => (book.text.split('<tr').find((r) => r.includes(`<b>${name}</b>`)) || '').split('</tr>')[0];
+        assert.match(bookRow('dashscope'), /not sold here/, 'Compare: the price book marks the unverified offer');
+        assert.ok(!/not sold here/.test(bookRow('deepinfra')), 'Compare: and not the agreed one');
+    } finally { await t.close(); }
+    process.stdout.write('offer rights: an offer with no resale agreement is listed, never sold, never cheapest, never first-party: passed\n');
+})().catch((err) => { process.stderr.write(`${(err && err.stack) || err}\n`); process.exit(1); });

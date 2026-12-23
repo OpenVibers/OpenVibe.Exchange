@@ -13,6 +13,7 @@ const { esc } = require('../render/html');
 const { mark, product, productMark } = require('./marks');
 const metrics = require('./metrics');
 const { NOT_MEASURED } = require('../report');
+const { rightsOf, sellable, pinOf } = require('../offer-rights');
 
 const ENDPOINT = 'https://api.openvibe.exchange/v1/chat/completions';
 const CHAT = 'https://openvibe.chat/vibe';
@@ -51,7 +52,8 @@ const lifecycleLines = (offers) => {
     return lines;
 };
 const blended = (price) => (price ? (Number(price.in) + Number(price.out)) / 2 : Number.POSITIVE_INFINITY);
-const cheapest = (m) => (m.offers || []).filter((o) => o.price && String((o && o.status) || 'up') !== 'down').sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
+// Only an offer OpenVibe may sell is "the cheapest" (server/offer-rights.js): a price with no resale agreement is the provider's.
+const cheapest = (m) => (m.offers || []).filter((o) => o.price && sellable(o) && String((o && o.status) || 'up') !== 'down').sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
 const hrefOf = (m) => `/m/${String(m.slug).split('/').map(encodeURIComponent).join('/')}`;
 const providerCount = (models) => new Set(models.flatMap((m) => (m.offers || []).map((o) => o.provider))).size;
 const offerCount = (models) => models.reduce((n, m) => n + (m.offers || []).length, 0);
@@ -167,6 +169,12 @@ function unavailableNotice(model, offers) {
     const name = esc(model.name || model.canonical || 'This model');
     return kit.notice({ kind: 'warn', html: `<strong>${name} is unavailable right now:</strong> no offer serves it. Use <code>openvibe/auto</code> and the router answers with a model that works, or <a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug || model.canonical || '')}">compare it with another model</a>.` });
 }
+/** No offer OpenVibe may sell (plan 398): the model is listed for its facts, and the page says it is not sold here. */
+function notSoldNotice(model, offers) {
+    if (!Array.isArray(offers) || !offers.length || offers.some(sellable)) return '';
+    const name = esc(model.name || model.canonical || 'This model');
+    return kit.notice({ kind: 'warn', html: `<strong>${name} is not sold here:</strong> no resale agreement is on file for any offer, so OpenVibe lists its prices but does not sell it. Use <code>openvibe/auto</code> and the router answers with a model it may sell.` });
+}
 const FREE_PAUSED = 'Free messages are paused right now: the free model\u2019s provider is out of credit. Your own key or your Vibes still work.';
 
 function badgesOf(m, best) {
@@ -199,7 +207,8 @@ function modelRow(m, { withTry = true } = {}) {
     const bits = [];
     // A stat not measured yet is left out, never printed as a dash ("– · –" read as noise in a row).
     if (best) bits.push(providerLabel(best), inOut(best.price), ...(best.speed && best.speed.p50_ms != null ? [ms(best.speed.p50_ms)] : []), ...(best.uptime != null ? [`${pct(best.uptime)} up`] : []));
-    else if (m.offers[0]) bits.push(providerLabel(m.offers[0]), 'free capacity');
+    else if (m.offers.some(sellable)) bits.push(providerLabel(m.offers.find(sellable)), 'free capacity');
+    else if (m.offers[0]) bits.push(providerLabel(m.offers[0]), rightsOf(m.offers[0]).label.toLowerCase());
     const refuses = refusalText(best);
     if (refuses) bits.push(refuses);
     const pv = privacyOf(best || m.offers[0]);
@@ -209,7 +218,7 @@ function modelRow(m, { withTry = true } = {}) {
     if (best && freeAllowanceOf(best)) bits.push(freeAllowanceOf(best));
     return `<li class="ex-mrow">
 <a class="ex-mrow-main" href="${hrefOf(m)}">${mark(familyLabel(m))}<span class="ex-mrow-text"><span class="ex-mrow-title"><b>${esc(m.name)}</b>${badgesOf(m, best)}</span><small>${bits.map((b) => esc(b)).join(' · ')}</small></span></a>
-${withTry ? `<a class="ex-try-link" href="${chatModel(m)}">Try it</a>` : ''}
+${withTry && m.offers.some(sellable) ? `<a class="ex-try-link" href="${chatModel(m)}">Try it</a>` : ''}
 </li>`;
 }
 
@@ -443,8 +452,10 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
             ? kit.badge(poolLabel((pools[0].pool && pools[0].pool.machines && pools[0].pool.machines.length) || 0), 'accent')
             : (o.trust === 'community' ? kit.badge('Community', 'accent') : '');
         const refuses = refusalText(o);
+        const rights = rightsOf(o);
+        const notSold = rights.sellable ? '' : ` ${kit.badge(rights.label, 'warn')}<br><small>${esc(rights.note)}</small>`;
         return {
-            provider: `<a class="ex-offer-name" href="#try">${esc(providerLabel(o))}</a> ${communityBadge}${freeTier(o) ? ` ${kit.badge('Free to try')}` : (freePaused(o) ? ` ${kit.badge('Free paused')}` : '')}`,
+            provider: `<a class="ex-offer-name" href="#try">${esc(providerLabel(o))}</a> ${communityBadge}${notSold}${freeTier(o) ? ` ${kit.badge('Free to try')}` : (freePaused(o) ? ` ${kit.badge('Free paused')}` : '')}`,
             status: statusCell(o),
             price: (o.price ? `<b>${money(o.price.in)}</b> / ${money(o.price.out)}${o.fixed_price ? ` ${kit.badge('Fixed price')}` : ''}` : '<span class="ex-muted">free capacity</span>')
                 + (tierOf(o) ? `<br>${kit.badge(tierOf(o), 'accent')}` : '')
@@ -456,11 +467,12 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
             privacy: `${p ? kit.badge(p.label, p.kind) : ''}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
             policy: policyText(o.data_policy),
             // A down offer cannot answer: no Try it that would fail (UI note #213).
-            try: String(o.status || 'up') === 'down' ? '\u2013' : `<a class="ex-mini" href="${chatModel(model)}">Try it</a>`,
+            // Nor one for an offer OpenVibe may not sell: the router would not send the turn there (plan 398).
+            try: String(o.status || 'up') === 'down' || !rights.sellable ? '\u2013' : `<a class="ex-mini" href="${chatModel(model)}">Try it</a>`,
         };
     });
 
-    const bestOffer = offers.find((o) => o.id) || offers[0];
+    const bestOffer = pinOf(offers);
     const modelId = (bestOffer && bestOffer.id) || model.canonical;
     const code = `curl ${ENDPOINT} \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${modelId}","messages":[{"role":"user","content":"Hello"}]}'`;
     const sdk = `import OpenAI from 'openai';\nconst ai = new OpenAI({ baseURL: 'https://api.openvibe.exchange/v1', apiKey: process.env.OPENVIBE_KEY });\nconst r = await ai.chat.completions.create({ model: '${modelId}', messages: [{ role: 'user', content: 'Hello' }] });`;
@@ -472,12 +484,13 @@ ${model.description ? `<p class="ex-prose">${esc(model.description)}</p>` : ''}
 ${lifecycleLines(offers).map((l) => `<p class="ex-prose ex-muted">${l}</p>`).join('\n')}
 ${measuredPanel(measured)}
 ${unavailableNotice(model, offers)}
-${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
+${notSoldNotice(model, offers)}
+${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy. An offer marked Not sold here has no resale agreement on file.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
 <p class="ex-more"><a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug)}">Compare ${esc(model.name)} with another model ${GO}</a></p>
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
-${panel({ title: 'Try it', id: 'try', body: `<p class="ex-actions">${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
+${panel({ title: 'Try it', id: 'try', body: `<p class="ex-actions">${offers.some(sellable) ? kit.button({ href: chatModel(model), label: `Chat with ${model.name}` }) : ''} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
 ${kit.snippet({ code: sdk, id: 'model-sdk' })}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
@@ -1334,7 +1347,7 @@ ${rows.length ? `<h3 class="ex-h3">Every candidate</h3>${kit.table({ columns: [{
 function whyPage({ catalog = null, viewer = null, result = null, problem = null, text = '' }) {
     const signedIn = viewer && viewer.kind === 'user' && viewer.subject;
     const offers = (catalog && catalog.models ? chatModels(catalog) : []).flatMap((m) => (m.offers || []).map((o) => ({ m, o })));
-    const sample = offers.filter((x) => x.o.price).sort((a, b) => blended(a.o.price) - blended(b.o.price)).slice(0, 6);
+    const sample = offers.filter((x) => x.o.price && sellable(x.o)).sort((a, b) => blended(a.o.price) - blended(b.o.price)).slice(0, 6);
     const sampleRows = sample.map(({ m, o }) => ({
         model: `<a href="${hrefOf(m)}">${esc(m.name)}</a>`,
         offer: esc(providerLabel(o)),

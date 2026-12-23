@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const platform = require('../server/views/platform');
 
-const offer = (o = {}) => ({ provider_name: 'P', price: { in: 0.2, out: 0.3 }, ...o });
+const offer = (o = {}) => ({ provider_name: 'P', access: 'AUTHORIZED_WHOLESALE', price: { in: 0.2, out: 0.3 }, ...o });
 const catalog = {
     models: [
         { slug: 'a/one', name: 'One', family: 'A', offers: [offer({ uptime: 0.97, speed: { p50_ms: 500 } })], requests_7d: 9, chat: true },

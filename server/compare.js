@@ -24,6 +24,7 @@ const QUALITY_KINDS = Object.freeze([
     { id: 'search.answer', name: 'Cited answers' },
 ]);
 
+const { rightsOf } = require('./offer-rights');
 const NOT_CHAT = new Set(['embedding', 'embeddings', 'stt', 'asr', 'tts', 'speech', 'image', 'images', 'rerank', 'moderation']);
 const KIND = 'ai.models';
 
@@ -109,14 +110,11 @@ function offerOf(o, catalog) {
         id: o.id || null,
         trust: o.trust || null,
         access: o.access || null,
-        // The tier is whose capacity answers (the offer's trust/access), not whether it is free: a free tier on a
-        // first-party model is still first-party capacity. The free flags stay beside it, where they belong.
-        tier: (() => {
-            if (o.trust === 'community') return 'community';
-            if (o.on_our_gpus || o.trust === 'first-party') return 'first-party';
-            if (o.trust === 'authorized' || o.access === 'AUTHORIZED_WHOLESALE') return 'authorized';
-            return 'third-party';
-        })(),
+        // The tier is whose capacity answers, not whether it is free: a free tier on a first-party model is still
+        // first-party capacity. It is read from the offer's access (server/offer-rights.js), never its trust: AI calls
+        // every hosted API "first-party", one with no resale agreement included (plan 398).
+        tier: rightsOf(o).tier,
+        sellable: rightsOf(o).sellable,
         free: Boolean(o.free), free_tier: Boolean(o.free_tier), free_now: Boolean(o.free_now),
         on_our_gpus: Boolean(o.on_our_gpus), fixed_price: Boolean(o.fixed_price),
         status: o.status || null,
@@ -140,8 +138,9 @@ function offerOf(o, catalog) {
     };
 }
 
+/** The cheapest offer OpenVibe may sell: a price with no resale agreement on file is the provider's, not ours. */
 function cheapestOffer(offers) {
-    return offers.filter((o) => o.price).sort((a, b) => a.blended - b.blended)[0] || null;
+    return offers.filter((o) => o.price && o.sellable).sort((a, b) => a.blended - b.blended)[0] || null;
 }
 
 function fastestOffer(offers) {
@@ -541,7 +540,7 @@ function createCompare({ s, ai, bench, config = {}, now = () => Date.now(), log 
         speed: 'The fastest live offer’s measured p50 and p95 from real requests over the last seven days; not a tokens/s figure.',
         quality: 'OpenVibe.Bench Elo from public pairwise or graded rounds, weighted by judged games. A model with no judged games has no score, and the row says why. Intervals are per board.',
         privacy: 'The privacy label and the provider’s data policy exactly as AI’s catalog records them; “not stated” is not a guess.',
-        tier: 'First-party (OpenVibe’s own capacity), community (a person’s machine), authorized wholesale, free, or third-party, from the offer’s own trust and access fields.',
+        tier: 'First-party (OpenVibe’s own capacity), community (a person’s machine), authorized wholesale, free, or third-party, from the offer’s access: an offer with no resale agreement on file is third-party and not sold, and never sets the cheapest price.',
         versions: 'Versions are the same model line (the name without its version numbers). Each row is compared with the one before it on price, speed, context and Bench Elo. An Elo move whose intervals overlap is not called a change.',
         unavailable: 'When AI or Bench cannot be read, the field says it is unavailable and shows no figure.',
     };

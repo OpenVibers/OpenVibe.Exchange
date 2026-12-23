@@ -221,7 +221,7 @@ ${kit.section({ title: 'Sources', body: sourceList(list.sources) })}
             if (!out) return problemPage(res, 404, 'No such model', `Nothing here serves ${slug}.`);
             const m = out.model;
             const offers = out.offers.map((o) => ({
-                offer: `<b>${esc(o.provider_name)}</b>${o.tier ? ` ${badgeFor(o.tier, o.tier === 'community' ? 'accent' : '')}` : ''}${o.free_now ? ` ${badgeFor('free now', 'ok')}` : o.free ? ` ${badgeFor('free')}` : ''}<br><span class="ovk-muted">${esc(o.model || '')}</span>`,
+                offer: `<b>${esc(o.provider_name)}</b>${o.tier ? ` ${badgeFor(o.tier, o.tier === 'community' ? 'accent' : '')}` : ''}${o.sellable === false ? ` ${badgeFor('not sold here', 'warn')}` : ''}${o.free_now ? ` ${badgeFor('free now', 'ok')}` : o.free ? ` ${badgeFor('free')}` : ''}<br><span class="ovk-muted">${esc(o.model || '')}</span>`,
                 price: o.price ? `<b>${money(o.price.in)}</b> in · ${money(o.price.out)} out${o.price.cached != null ? `<br><span class="ovk-muted">cached ${money(o.price.cached)}</span>` : ''}` : '<span class="ovk-muted">no per-token price</span>',
                 speed: o.speed.p50_ms == null && o.speed.p95_ms == null ? '<span class="ovk-muted">not measured</span>' : `${ms(o.speed.p50_ms)} <small>p50</small> · ${ms(o.speed.p95_ms)} <small>p95</small>`,
                 uptime: o.uptime == null ? '–' : pct(o.uptime),
