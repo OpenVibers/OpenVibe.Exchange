@@ -58,6 +58,20 @@ app.use(createConsoleRoutes({ config: { baseUrl: 'https://openvibe.exchange' }, 
         assert.strictEqual((html.match(/class="exc-gap"/g) || []).length, 2, 'the gaps are marked');
         assert.ok(Buffer.byteLength(html) < 400 * 1024, `the page stays small (${Math.round(Buffer.byteLength(html) / 1024)} KB)`);
 
+        // The page's data as JSON is that page, not the whole catalogue (the read that timed out): a page too big to carry
+        // its JSON links to the same provider, page and search, and that link asks AI for the same page.
+        answer = { ...answer, q: 'coder', models: answer.models.map((m) => ({ ...m, metadata: { description: 'd'.repeat(1500) } })) };
+        const big = await get('/console/models?provider=alpha&page=5&q=coder');
+        const link = /<a href="(\/console\/data\/models[^"]*)">open it on its own/.exec(big);
+        assert.ok(link, 'the page links its JSON');
+        assert.strictEqual(link[1], '/console/data/models?provider=alpha&amp;page=5&amp;q=coder', 'the link carries the page');
+        calls.length = 0;
+        const json = await fetch(`${base}${link[1].replace(/&amp;/g, '&')}`);
+        assert.strictEqual(json.status, 200);
+        assert.deepStrictEqual(calls, ['/api/v1/admin/console/models?per_page=60&provider=alpha&page=5&q=coder'], 'the JSON is the same page from AI');
+        assert.strictEqual((await json.json()).models.length, 60);
+        answer = { ...answer, q: '', models: answer.models.slice(0) };
+
         // A search keeps its words in the box and the links; counts that could not be read are said, not shown as none.
         const found = modelsSection({ ...answer, page: 1, pages: 2, found: 70, q: 'coder', pending_known: false, models: answer.models.slice(0, 60) });
         assert.ok(found.includes('70 of 12000 models, 60 a page (page 1 of 2)') && found.includes('value="coder"'), 'the search says what it found');

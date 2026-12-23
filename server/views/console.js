@@ -39,12 +39,27 @@ function safe(value) {
 // pretty-printed JSON in the page, which stalled the browser and its tools). Above this it is a link to the same data,
 // scrubbed, on its own (GET /console/data/:section).
 const INLINE_JSON_MAX = 64 * 1024;
-function rawJson(section, json, fold) {
+// The Models page is one provider's page (plan 239), so its JSON link asks for that page (provider, page, search), not
+// the whole catalogue: the read that timed out. The provider, page and search are AI's answer, else what was asked.
+function dataQuery(section, data) {
+    if (section !== 'models' || !data || typeof data !== 'object') return '';
+    const text = (...v) => { const x = v.find((y) => typeof y === 'string' && y.trim()); return x ? x.trim().slice(0, 80) : ''; };
+    const params = new URLSearchParams();
+    const provider = text(data.provider, data.selected_provider);
+    if (provider) params.set('provider', provider);
+    const page = [data.page, data.models_page].filter((v) => v != null && v !== '').map(Number).find((n) => Number.isInteger(n) && n >= 1);
+    if (page > 1) params.set('page', String(Math.min(1000, page)));
+    const q = text(data.q, data.models_q);
+    if (q) params.set('q', q);
+    const query = String(params);
+    return query ? `?${query}` : '';
+}
+function rawJson(section, json, fold, query = '') {
     if (json.length <= INLINE_JSON_MAX) {
         return fold ? `<details class="exc-fold exc-raw"><summary>The data as JSON (${esc(String(json.length))} characters)</summary><pre><code>${json}</code></pre></details>` : `<pre><code>${json}</code></pre>`;
     }
     const size = json.length >= 1048576 ? `${(json.length / 1048576).toFixed(1)} MB` : `${Math.round(json.length / 1024)} KB`;
-    return `<p class="exc-fold exc-raw">The data as JSON is ${size}, too much to put in this page: <a href="/console/data/${encodeURIComponent(section)}">open it on its own</a>.</p>`;
+    return `<p class="exc-fold exc-raw">The data as JSON is ${size}, too much to put in this page: <a href="/console/data/${encodeURIComponent(section)}${esc(query)}">open it on its own</a>.</p>`;
 }
 
 /** The console's section tabs alone, for a page drawn by its own view (Defaults, Images): the active one scrolled into view. */
@@ -86,7 +101,7 @@ function consolePage({ section = 'overview', data = {}, error = null }) {
 <header class="ex-console-head"><p class="ex-eyebrow">Owner</p><h1>AI operator console</h1><p class="ex-prose">Manage the AI router through its JSON admin API. Provider secrets are never shown here.</p></header>
 <nav class="ex-console-nav" data-ov-scroll="strip" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script>
 ${error ? `<p class="ex-console-error" role="alert">${esc(error)}</p>` : ''}
-${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-console-panel--designed">${designed.SECTIONS[section](data)}${rawJson(section, json, true)}</section>` : `<section class="ex-console-panel"><h2>${esc(section[0].toUpperCase() + section.slice(1))}</h2>${actions}${rawJson(section, json, false)}</section>`}
+${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-console-panel--designed">${designed.SECTIONS[section](data)}${rawJson(section, json, true, dataQuery(section, data))}</section>` : `<section class="ex-console-panel"><h2>${esc(section[0].toUpperCase() + section.slice(1))}</h2>${actions}${rawJson(section, json, false)}</section>`}
 </div>`;
 }
 

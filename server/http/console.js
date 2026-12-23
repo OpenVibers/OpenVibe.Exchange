@@ -123,7 +123,8 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         // Every section's data on its own (12-13): a page too big to carry its JSON links here instead.
         if (!Object.hasOwn(READS, section)) return res.sendStatus(404);
         try {
-            const data = await ai.adminRequest(READS[section]);
+            // The Models data is the page's (plan 239): one provider's page, as the Models page asks for it.
+            const data = await ai.adminRequest(section === 'models' ? modelsRead(req.query) : READS[section]);
             const scrub = (value) => Array.isArray(value) ? value.map(scrub) : value && typeof value === 'object'
                 ? Object.fromEntries(Object.entries(value).filter(([key]) => !['api_key', 'secret', 'key_value'].includes(key.toLowerCase())).map(([key, child]) => [key, scrub(child)])) : value;
             return res.set('Cache-Control', 'no-store').json(scrub(data));
