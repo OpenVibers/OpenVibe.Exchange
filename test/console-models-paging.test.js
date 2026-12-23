@@ -85,6 +85,21 @@ app.use(createConsoleRoutes({ config: { baseUrl: 'https://openvibe.exchange' }, 
         // Numbers from AI are checked before they reach the markup.
         const odd = modelsSection({ ...answer, page: '"><script>x</script>', pages: 'x', found: null, total: -1 });
         assert.ok(!odd.includes('<script>') && odd.includes('60 models'), 'a malformed page falls back to what was sent');
+        // Only a number or a digit string is a count: [], false or ' ' would otherwise read as 0 beside 60 shown rows.
+        const typed = modelsSection({ ...answer, page: 1, pages: 1, found: [], total: false });
+        assert.ok(typed.includes('<p class="exc-note">60 models;'), 'a mistyped count falls back to the rows sent');
+        const blank = modelsSection({ ...answer, page: ' ', pages: '3', found: ' ', total: '120' });
+        assert.ok(blank.includes('60 of 120 models, 60 a page (page 1 of 3)'), 'a digit string still counts, a blank does not');
+
+        // On a phone (pointer: coarse) the chips, gaps and search box are 44 px: the media rule comes after every
+        // same-selector min-height rule, so it wins the cascade at equal specificity.
+        const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'css', 'console-ai.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        const coarse = css.indexOf('@media (pointer: coarse) { .exc-chip, .exc-gap, .exc-search input[type="search"] { min-height: 44px; } }');
+        assert.ok(coarse > 0, 'the coarse-pointer rule is there');
+        for (const sel of ['.exc-chip', '.exc-gap', '.exc-search input[type="search"]']) {
+            const re = new RegExp(`(^|})\\s*${sel.replace(/[.[\]"]/g, '\\$&')}\\s*\\{[^}]*min-height`, 'g');
+            for (let m; (m = re.exec(css));) assert.ok(m.index < coarse, `${sel}'s own min-height comes before the 44 px rule`);
+        }
     } finally {
         server.close();
     }

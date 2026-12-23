@@ -235,8 +235,9 @@ function pageLinks(page, pages) {
     const keep = [...new Set([1, pages, ...[-2, -1, 0, 1, 2].map((d) => page + d)])].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
     return keep.flatMap((p, i) => (i && p - keep[i - 1] > 1 ? ['…', p] : [p]));
 }
-/** A whole number from AI's answer, or the fallback (a page number never reaches the markup unchecked). */
-const whole = (v, fallback) => (Number.isInteger(Number(v)) && Number(v) >= 0 && v !== null && v !== '' ? Number(v) : fallback);
+/** A whole number from AI's answer, or the fallback (a page number never reaches the markup unchecked). Only a number or
+ *  a string of digits counts: Number() would read [], false or ' ' as 0 and the note would say 0 beside shown rows. */
+const whole = (v, fallback) => ((typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) || (typeof v === 'string' && /^\d{1,15}$/.test(v)) ? Number(v) : fallback);
 /** One provider's models for the page: only when paged (over MODELS_ALL_MAX, or cut by AI), else all of them.
  *  Cut by AI (?per_page=, plan 239): the list is already one page in order, and data.found/total/page/pages say where it
  *  is. Cut here (an AI without per_page answers the whole list): waiting prices first, then models not routed, then
