@@ -57,10 +57,10 @@ const NOW = Date.UTC(2026, 11, 22, 12);
 const usage = usageSection(report(), { now: NOW });
 const u = text(usage);
 assert.ok(/Billing readings Held in AI/.test(u) && u.includes('nothing on this host sends them to Billing'), 'the pipe is held, in words');
-assert.ok(/Held in AI 5 /.test(u) && /Retrying 2 /.test(u) && /Sent 40 /.test(u) && /Refused 1 /.test(u), `waiting and retrying are apart: ${u.slice(u.indexOf('Billing readings'), u.indexOf('Billing readings') + 300)}`);
+assert.ok(/Held in AI 7 /.test(u) && !/Retrying 2 /.test(u) && /Sent 40 /.test(u) && /Refused 1 /.test(u), `held, nothing retries: ${u.slice(u.indexOf('Billing readings'), u.indexOf('Billing readings') + 300)}`);
 assert.ok(usage.includes(`href="/console/runs/${RUN}"`) && !u.includes(RUN) && !usage.includes('ai:usage:'), 'an error opens its run; no key or id as text');
 const sending = text(usageSection(report({ billing_readings: { ...report().billing_readings, relay: true, delivery: 'on' } }), { now: NOW }));
-assert.ok(/Billing readings Sending to Billing/.test(sending) && /Sending 5 /.test(sending), 'with a relay the same readings are being sent');
+assert.ok(/Billing readings Sending to Billing/.test(sending) && /Sending 5 /.test(sending) && /Retrying 2 /.test(sending), 'with a relay the same readings are being sent, waiting and retrying apart');
 assert.ok(u.includes('Free allowance 3') && usage.includes('<th scope="col">Resets</th>'), 'a free allowance table with a Resets column');
 assert.ok(/Alex @alex gemini Output tokens gemma-4 400 1,000 600 Never One-time/.test(u), `a one-time allowance never resets, by name: ${u.slice(u.indexOf('Free allowance'), u.indexOf('Free allowance') + 400)}`);
 assert.ok(/Chat Service cerebras Input tokens 10 50 40 Each day next 23 Dec 2026/.test(u), 'a daily allowance says when it starts again');
@@ -70,4 +70,16 @@ assert.ok(down.includes('AI did not answer for the Billing readings in time') &&
 const empty = text(usageSection(report({ total: { requests: 0 }, byDay: [], free_allowance: [] }), { now: NOW }));
 assert.ok(empty.includes('No AI use') && empty.includes('Held in AI') && empty.includes('Nobody has used any free allowance this period'), 'an empty range still shows the readings');
 assert.ok(!text(usageSection(report({ billing_readings: undefined, free_allowance: undefined, panels: undefined }), { now: NOW })).includes('Billing readings'), 'an older AI, no section');
+// A held pipe retries nothing: AI reads every unsent row 'held' when no relay runs, even one whose earlier send failed
+// (counts.retrying counts rows with a last error, whatever the pipe), so the counts never say "Retrying" beside it.
+const heldErr = { idempotency_key: key(3), run_id: RUN, state: 'queued', delivery: 'held', attempts: 2, queued_at: '2026-12-22T09:00:01.000Z', last_error: 'billing 503' };
+for (const pipe of [{ enabled: true, relay: false, delivery: 'held' }, { enabled: true, relay: false }, { enabled: false, relay: false, delivery: 'off' }]) {
+    const held = text(usageSection(report({ billing_readings: { ...pipe, counts: { queued: 7, retrying: 2, sent: 40, failed: 1 }, failures: [heldErr] } }), { now: NOW }));
+    const stats = held.slice(held.indexOf('Billing readings'), held.indexOf('Last send errors'));
+    assert.ok(!/Retrying/.test(stats) && /(Held in AI|Waiting) 7 /.test(stats), `${JSON.stringify(pipe)}: every unsent reading waits, none retries: ${stats}`);
+}
+// The previous AI release read a pruned outbox row as { state: 'sent', pruned: true }; a missing row is no
+// acknowledgement (expiry removes readings Billing never took), so it reads "Not in AI", never "Billing has it".
+const pruned = text(runsSection({ run: { ...run, explain: { usage_readings: [{ idempotency_key: key(1), state: 'sent', pruned: true }] } } }));
+assert.ok(/Reading 1 Not in AI AI no longer keeps this reading\. That does not mean Billing has it/.test(pruned) && !/\bSent\b/.test(pruned), `a pruned reading is not "sent": ${pruned.slice(pruned.indexOf('Billing readings'))}`);
 console.log('console-billing: readings in words on Runs and Usage, a free allowance that never resets says Never');

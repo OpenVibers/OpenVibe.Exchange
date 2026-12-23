@@ -24,9 +24,12 @@ const DELIVERY = {
     refused: ['Refused', 'bad', 'Billing said no. AI does not send it again.'],
     unknown: ['Not in AI', '', 'AI no longer keeps this reading. That does not mean Billing has it.'],
 };
-/** An older AI sends only `state`: queued, sent or failed. Queued then says nothing about sending. */
+/** An older AI sends only `state`: queued, sent or failed. Queued then says nothing about sending. It also read a row
+ * the outbox no longer holds as { state: 'sent', pruned: true }; a missing row is no acknowledgement (expiry removes
+ * readings Billing never took), so that reads as not in AI, never as sent. */
 const FROM_STATE = { sent: 'sent', failed: 'refused', unknown: 'unknown' };
-const deliveryOf = (r = {}) => (DELIVERY[r.delivery] ? r.delivery : FROM_STATE[r.state] || (r.state === 'queued' ? 'queued' : 'unknown'));
+const deliveryOf = (r = {}) => (DELIVERY[r.delivery] ? r.delivery : r.pruned || r.missing ? 'unknown'
+    : FROM_STATE[r.state] || (r.state === 'queued' ? 'queued' : 'unknown'));
 const QUEUED = ['Waiting to send', 'warn', 'AI has not said whether anything is sending it.'];
 const wordsOf = (d) => DELIVERY[d] || QUEUED;
 
@@ -72,11 +75,14 @@ function readingsSection(data = {}) {
     const pipe = pipeOf(b);
     const [label, tone, meaning] = PIPE[pipe];
     const c = b.counts || {};
-    const retrying = num(c.retrying) || 0;
+    // AI counts as retrying every unsent reading with a last error, whatever the pipe; only a running relay retries
+    // one. With nothing sending, a reading whose earlier send failed waits like the rest (AI reads it 'held' too).
+    const sending = pipe === 'on';
+    const retrying = sending ? num(c.retrying) || 0 : 0;
     const waiting = num(c.queued) == null ? null : Math.max(0, num(c.queued) - retrying);
     const cells = [
-        [pipe === 'on' ? 'Sending' : pipe === 'held' ? 'Held in AI' : 'Waiting', waiting],
-        ['Retrying', num(c.retrying)], ['Sent', num(c.sent)], ['Refused', num(c.failed)],
+        [sending ? 'Sending' : pipe === 'held' ? 'Held in AI' : 'Waiting', waiting],
+        ['Retrying', sending ? num(c.retrying) : null], ['Sent', num(c.sent)], ['Refused', num(c.failed)],
     ].filter(([, v]) => v != null);
     const failures = Array.isArray(b.failures) ? b.failures.filter(Boolean) : [];
     const rows = failures.map((f) => {
