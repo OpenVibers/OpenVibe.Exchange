@@ -37,16 +37,23 @@ const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } 
 const href = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : null);
 const link = (u, text) => { const h = href(u); return h ? `<a href="${esc(h)}" rel="noopener noreferrer" target="_blank">${esc(text)}</a>` : esc(text); };
 
+// The depths when AI did not send its own (the read failed, or carried no pages): their shape, and prices that are only
+// examples. Each is marked Example on the page with a line that says why: a price here is never a quote (plan 157).
+// The real price is AI's, held when a deep dive starts.
 const DEFAULT_DEPTHS = [
-    { key: 'quick', label: 'Quick', pages: 8, minutes: 1, price_usd: 0.1, analysis: 'reads the 8 best pages and answers with their sources' },
-    { key: 'thorough', label: 'Thorough', pages: 16, minutes: 3, price_usd: 0.3, analysis: 'reads 16 pages from more searches' },
-    { key: 'expert', label: 'Expert', pages: 30, minutes: 6, price_usd: 0.8, analysis: 'reads 30 pages, every angle the plan finds' },
+    { key: 'quick', label: 'Quick', pages: 8, minutes: 1, price_usd: 0.1, analysis: 'reads the 8 best pages and answers with their sources', example: true },
+    { key: 'thorough', label: 'Thorough', pages: 16, minutes: 3, price_usd: 0.3, analysis: 'reads 16 pages from more searches', example: true },
+    { key: 'expert', label: 'Expert', pages: 30, minutes: 6, price_usd: 0.8, analysis: 'reads 30 pages, every angle the plan finds', example: true },
 ];
 const depthsOf = (depths) => (depths && depths.length && depths.some((d) => d.pages) ? depths : DEFAULT_DEPTHS);
-const depthBody = (d) => `<span class="dd-depth-name">${esc(d.label || d.key)}</span><span class="dd-depth-price">${price(d.price_usd)}</span>`
+const EXAMPLE_NOTE = "Today's prices could not be read, so these are examples. The real price is held when a deep dive starts.";
+/** The line over a list of depths whose prices are examples; nothing when they are AI's. */
+const exampleNote = (list) => (list.some((d) => d.example) ? kit.notice({ kind: 'warn', text: EXAMPLE_NOTE }) : '');
+const depthBody = (d) => `<span class="dd-depth-name">${esc(d.label || d.key)}</span><span class="dd-depth-price">${price(d.price_usd)}${d.example ? ` ${kit.badge('Example')}` : ''}</span>`
     + `<span class="dd-depth-size">${esc(String(d.pages || ''))} pages read · about ${esc(String(d.minutes || '?'))} min</span>${d.analysis ? `<small>${esc(d.analysis)}</small>` : ''}`;
 function depthCards(depths, selected = 'quick') {
-    return `<fieldset class="dd-depths"><legend>Depth</legend><div class="dd-depth-row">${depthsOf(depths).map((d) => `<label class="dd-depth"><input type="radio" name="depth" value="${esc(d.key)}"${d.key === selected ? ' checked' : ''}>${depthBody(d)}</label>`).join('')}</div></fieldset>`;
+    const list = depthsOf(depths);
+    return `<fieldset class="dd-depths"><legend>Depth</legend>${exampleNote(list)}<div class="dd-depth-row">${list.map((d) => `<label class="dd-depth"><input type="radio" name="depth" value="${esc(d.key)}"${d.key === selected ? ' checked' : ''}>${depthBody(d)}</label>`).join('')}</div></fieldset>`;
 }
 
 /** The start form: the question and the depth (also drawn under a search on /search). */
@@ -75,7 +82,7 @@ function homePage({ viewer, depths = [], error = null, question = '', mine = [] 
     const form = signedIn
         ? startForm({ depths, question }) + (error ? `<p class="dd-error" role="alert">${esc(error)}</p>` : '')
         : kit.empty({ icon: 'person', title: 'Sign in to run a deep dive', text: 'A deep dive spends your allowance, so it needs your account. What it does is below.', action: { href: `/auth/login?next=${encodeURIComponent('/deep-dive')}`, label: 'Sign in with OpenVibe' } })
-            + `<section class="ovk-section"><h2>The depths and their prices</h2><ul class="dd-depth-row dd-depth-list">${depthsOf(depths).map((d) => `<li class="dd-depth">${depthBody(d)}</li>`).join('')}</ul></section>`;
+            + `<section class="ovk-section"><h2>The depths and their prices</h2>${exampleNote(depthsOf(depths))}<ul class="dd-depth-row dd-depth-list">${depthsOf(depths).map((d) => `<li class="dd-depth">${depthBody(d)}</li>`).join('')}</ul></section>`;
     const recent = signedIn && mine.length ? kit.section({ title: 'Your deep dives', count: mine.length, body: `<ul class="dd-mine">${mine.slice(0, 12).map((d) => `<li><a href="/deep-dive/${encodeURIComponent(d.id)}">${esc(d.question || 'Deep dive')}</a><span class="ovk-note">${esc(d.kind === 'design' ? 'design' : d.depth || '')} · ${esc(d.status)} · ${esc(when(d.created_at))}</span></li>`).join('')}</ul>` }) : '';
     // Code and tools: a deep dive about software cites repositories (GitHub, through Code's rankings and search).
     return `<div class="ex-wrap dd">${kit.head({ title: 'Deep dive', sub: 'Any question, researched like an expert would: we plan the questions, search everywhere, read the best pages in full, and answer with every source named.' })}${form}${recent}${whatItDoes()}${require('./deep-dive').codeSources()}</div>`;
@@ -179,4 +186,4 @@ function exportMarkdown(report) {
     return lines.join('\n');
 }
 
-module.exports = { homePage, runPage, reportPage, exportMarkdown, startForm, STEP_LABELS, DEFAULT_DEPTHS };
+module.exports = { homePage, runPage, reportPage, exportMarkdown, startForm, STEP_LABELS, DEFAULT_DEPTHS, depthsOf, EXAMPLE_NOTE };
