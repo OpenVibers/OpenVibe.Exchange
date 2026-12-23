@@ -2,6 +2,7 @@
 
 const { esc } = require('../render/html');
 const designed = require('./console-ai');
+const { reviewQueue } = require('./console-abuse');
 
 const SECTIONS = [
     ['Overview', '/console'], ['Setup', '/console/setup'], ['Defaults', '/console/defaults'], ['Images', '/console/images'], ['Credits', '/console/credits'], ['Orientation', '/console/orientation'], ['GPU supply', '/console/supply'], ['Providers', '/console/providers'], ['Models', '/console/models'],
@@ -54,7 +55,7 @@ function consoleNav(section) {
     return `<div class="ex-wrap ex-console ex-console-navwrap"><nav class="ex-console-nav" data-ov-scroll="strip" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script></div>`;
 }
 
-function consolePage({ section = 'overview', data = {}, error = null }) {
+function consolePage({ section = 'overview', data = {}, error = null, review, viewerSubject = null, notice = null }) {
     const active = `/console${section === 'overview' ? '' : `/${section}`}`;
     const nav = SECTIONS.map(([label, href]) => `<a class="ex-console-tab${active === href ? ' is-active' : ''}" href="${href}">${label}</a>`).join('');
     const json = esc(JSON.stringify(safe(data), null, 2));
@@ -77,6 +78,7 @@ function consolePage({ section = 'overview', data = {}, error = null }) {
     if (section === 'gpus' && data.state && Array.isArray(data.state.models)) actions = data.state.models.map((m) => `<form class="ex-console-action" method="post" action="/console/gpus/${encodeURIComponent(m.key)}/launch"><button class="ovk-btn ovk-btn--quiet" type="submit">Request ${esc(m.display_name || m.key)}</button></form><form class="ex-console-action" method="post" action="/console/gpus/${encodeURIComponent(m.key)}/stop"><button class="ovk-btn ovk-btn--quiet" type="submit">Stop ${esc(m.display_name || m.key)}</button></form>`).join('');
     if (section === 'pricebook' && Array.isArray(data.pending)) actions = `<form class="ex-console-action" method="post" action="/console/pricebook/run"><button class="ovk-btn ovk-btn--quiet" type="submit">Read provider listings now</button></form>` + data.pending.map((c) => `<form class="ex-console-action" method="post" action="/console/pricebook/changes/${encodeURIComponent(c.id)}"><button class="ovk-btn ovk-btn--quiet" name="decision" value="approve">Approve ${esc(c.provider_key || c.model_key)}</button><button class="ovk-btn ovk-btn--quiet" name="decision" value="reject">Reject</button></form>`).join('');
     if (section === 'exchange' && data.credits && Array.isArray(data.credits.review)) actions = data.credits.review.map((c) => `<form class="ex-console-action" method="post" action="/console/exchange/credits/${encodeURIComponent(c.id)}/resolve"><button class="ovk-btn ovk-btn--quiet" type="submit">Mark ${esc(c.id)} resolved</button></form>`).join('');
+    if (section === 'abuse' && review !== undefined) actions = reviewQueue(review, { viewerSubject, notice });
     if (section === 'runs') {
         const rows = Array.isArray(data.rows) ? data.rows : [];
         actions = rows.filter((run) => ['queued', 'running'].includes(run.status)).map((run) => `<form class="ex-console-action" method="post" action="/console/runs/${encodeURIComponent(run.id)}/cancel"><button class="ovk-btn ovk-btn--quiet" type="submit">Cancel ${esc(run.workflow_key || 'the run')} (${esc(String(run.created_at || '').slice(11, 16))} UTC)</button></form>`).join('');

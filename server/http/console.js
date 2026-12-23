@@ -7,6 +7,7 @@ const { consolePage, consoleNav } = require('../views/console');
 const { defaultsPage } = require('../views/task-defaults');
 const { imagesPage } = require('../views/console-images');
 const { creditsPage } = require('../views/console-credits');
+const abuseView = require('../views/console-abuse');
 const { createConsoleNames } = require('../console-names');
 
 const READS = Object.freeze({
@@ -31,11 +32,14 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
     // makers' marks come with them.
     // Runs and Usage (views/console-runs.js, console-usage.js) are styled there too; the sheet is content-hashed.
     const DESIGNED_HEAD = raw(`<link rel="stylesheet" href="${asset('css/console-ai.css')}"><style>${require('../views/console-ai').CSS}</style>`);
-    const page = (req, res, section, data, error = null, status = 200) => send(res, status, {
+    const page = (req, res, section, data, error = null, status = 200, extra = {}) => send(res, status, {
         viewer: req.viewer, config, path: req.originalUrl, index: false, title: 'AI operator console',
         head: ['providers', 'models', 'pricebook', 'supply', 'setup', 'runs', 'usage'].includes(section) ? DESIGNED_HEAD : undefined,
-        body: raw(consolePage({ section, data, error })),
+        body: raw(consolePage({ section, data, error, viewerSubject: req.viewer && req.viewer.subject, ...extra })),
     });
+    // The Abuse page's review queue (AI's abuse-review read). A read that fails is null, which the page says, never an
+    // empty queue.
+    const abuseReview = async () => { try { return await ai.adminRequest('/api/v1/admin/console/abuse-review'); } catch { return null; } };
     // Signed out, a page of the console sends the person to sign in and back here (11-14, the owner: the admin guide's
     // "Open Providers on Exchange" answered a bare "Not Found" to a phone that had not signed in to Exchange yet). A
     // signed-in person who is not the owner gets a page that says so; anything but a page read stays a plain refusal.
@@ -310,9 +314,17 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
                 const keys = [data.filters && data.filters.requester, ...(Array.isArray(data.byRequester) ? data.byRequester.map((g) => g && g.key) : [])].filter(Boolean);
                 try { data.names = await names.resolve(keys, { token: req.viewer.token, subject: req.viewer.subject }); } catch { data.names = {}; }
             }
+            if (section === 'abuse') {
+                const review = await abuseReview();
+                // After a disposition the notice comes from the case as AI holds it now, not from the request.
+                const id = String(req.query.reviewed || '');
+                const done = id && review && Array.isArray(review.cases) ? review.cases.find((c) => String(c.id) === id && c.status !== 'open') : null;
+                return page(req, res, section, data, null, 200, { review, notice: done ? { kind: 'ok', text: `Case marked ${done.status}.` } : null });
+            }
             return page(req, res, section, data);
         } catch (err) {
-            return page(req, res, section, {}, err.message || 'AI admin API did not answer.', err.status === 404 ? 404 : 502);
+            return page(req, res, section, {}, err.message || 'AI admin API did not answer.', err.status === 404 ? 404 : 502,
+                section === 'abuse' ? { review: await abuseReview() } : {});
         }
     });
     const sameOrigin = (req) => {
@@ -624,6 +636,29 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
             await ai.adminRequest(`/api/v1/admin/console/exchange/credits/${encodeURIComponent(req.params.id)}/resolve`, { method: 'POST', subject: req.viewer.subject });
             return res.redirect(303, '/console/exchange');
         } catch (err) { return page(req, res, 'exchange', {}, err.message || 'The settle row could not be resolved.', 502); }
+    });
+    // An operator's disposition of one abuse review case: acknowledged, dismissed or escalated, with an optional note.
+    // AI takes only an open case (a second answer is 409, a folded or unknown case 404); whatever happened, the page
+    // that follows reads the queue again, so a lost reply or a double click shows the case as it really stands.
+    r.post('/console/abuse/review/:id', async (req, res) => {
+        if (!sameOrigin(req)) return res.sendStatus(403);
+        const id = String(req.params.id || '');
+        const status = String(req.body.status || '');
+        const again = async (notice, code) => {
+            let data = {}; let error = null;
+            try { data = await ai.adminRequest(READS.abuse); } catch (err) { error = err.message || 'AI admin API did not answer.'; }
+            return page(req, res, 'abuse', data, error, code, { review: await abuseReview(), notice });
+        };
+        if (!/^[1-9][0-9]{0,15}$/.test(id) || !abuseView.STATUSES.includes(status)) return again({ kind: 'error', text: 'Choose Acknowledge, Dismiss or Escalate on a case.' }, 422);
+        const note = String(req.body.note || '').trim().slice(0, 2000) || null;
+        try {
+            await ai.adminRequest(`/api/v1/admin/console/abuse-review/${id}/disposition`, { method: 'POST', subject: req.viewer.subject, body: { status, note } });
+            return res.redirect(303, `/console/abuse?reviewed=${id}#review`);
+        } catch (err) {
+            if (err.status === 409) return again({ kind: 'warn', text: 'That case was already reviewed. It is shown below as it stands.' }, 409);
+            if (err.status === 404) return again({ kind: 'warn', text: 'That case is no longer in the queue.' }, 404);
+            return again({ kind: 'error', text: 'OpenVibe.AI did not save the review. The queue below shows each case as AI holds it now.' }, 502);
+        }
     });
     r.post('/console/runs/:id/cancel', async (req, res) => {
         if (!sameOrigin(req)) return res.sendStatus(403);
