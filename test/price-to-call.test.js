@@ -40,6 +40,17 @@ const STEPS = [
             });
         }
 
+        await check('a service\'s daily limit is promised only when the person sets one (it can be "No daily limit")', async () => {
+            const { DAY_CAPS } = require('../server/views/spending');
+            assert.ok(DAY_CAPS.includes(0), 'the spending page offers no daily limit');
+            for (const path of ['/pricing', '/models', '/pricing.md', '/models.md']) {
+                const r = await t.get(path);
+                assert.strictEqual(r.status, 200, path);
+                assert.ok(!r.text.includes('with a cap a task and a day'), `${path} does not promise a daily cap every yes may lack`);
+                assert.ok(r.text.includes('never more than your cap on one task, and your daily limit if you set one'), `${path} says the daily limit is the person's choice`);
+            }
+        });
+
         await check('each link lands: signed-in pages ask a stranger to sign in, /own shows the quote while renting is off', async () => {
             for (const p of ['/dashboard/keys', '/dashboard/usage']) {
                 const r = await t.get(p);

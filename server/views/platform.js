@@ -99,7 +99,8 @@ const pricingRows = () => `<ul class="xpr-list">${PRICING.map(([icon, name, what
     + '<p class="xpr-note">Every price shows before you call, and you pay only for what you use, from your Vibes.</p>';
 // From a price to a call (plan item 157): the public pages lead to the key, the usage, the own endpoint and the GPU
 // quote, and each says its cap and who says yes before anything is spent. The words follow what those pages enforce:
-// a key's monthly cap (dashboard.js), a service's yes and caps (/privacy/spending), Billing's hold and the owner's GPU
+// a key's monthly cap (dashboard.js), a service's yes with its task cap and its optional daily limit (/privacy/spending:
+// "No daily limit" is a choice, and AI's day_cap_vibes null means none), Billing's hold and the owner's GPU
 // cap (/own), and a quote that rents nothing while renting stays off until the owner sets a key and a cap.
 const CALL_PATH = [
     ['key', 'API keys', '/dashboard/keys#new', 'Make a key for the endpoint. It shows once.',
@@ -107,7 +108,7 @@ const CALL_PATH = [
         'You make each key and can revoke it at any time.'],
     ['chart', 'Usage', '/dashboard/usage', 'What you spent, by key, model and day, as CSV too.',
         'It spends nothing: it shows what your key and service caps let through.',
-        'A service pays from your Vibes only after you say yes in Privacy, with a cap a task and a day.'],
+        'A service pays from your Vibes only after you say yes in Privacy: never more than your cap on one task, and your daily limit if you set one.'],
     ['server', 'Your own endpoint', '/own', 'A private GPU for one model or your own weights, by the hour.',
         "Billing holds the worst case before a GPU is rented, the owner's monthly GPU cap is checked first, and it stops after your idle minutes.",
         'Nothing starts until you press Start, and it stays off until the owner turns it on.'],
