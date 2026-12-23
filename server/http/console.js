@@ -8,6 +8,7 @@ const { defaultsPage } = require('../views/task-defaults');
 const { imagesPage } = require('../views/console-images');
 const { creditsPage } = require('../views/console-credits');
 const { createConsoleNames } = require('../console-names');
+const { MODELS_PAGE } = require('../views/console-ai');
 
 const READS = Object.freeze({
     supply: '/api/v1/admin/console/supply',
@@ -102,6 +103,19 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
             return page(req, res, 'gpus', { quote: data });
         } catch (err) { return page(req, res, 'gpus', {}, err.message || 'The GPU quote is unavailable.', 502); }
     });
+    // The Models page asks AI for one provider's page (plan 239; config-agent 12-05: the whole catalogue, every model
+    // with its route, timed out before Exchange could page it): ?per_page=60 with only the provider, page and search
+    // asked for, each a single short string, so a malformed request never reaches AI as a refused size. An AI without
+    // per_page answers the whole list as before, and the view pages it itself.
+    const modelsRead = (query, provider = query.provider) => {
+        const params = new URLSearchParams({ per_page: String(MODELS_PAGE) });
+        const one = (v) => (typeof v === 'string' ? v.trim().slice(0, 80) : '');
+        if (one(provider)) params.set('provider', one(provider));
+        const at = parseInt(one(query.page), 10);
+        if (at > 1) params.set('page', String(Math.min(1000, at)));
+        if (one(query.q)) params.set('q', one(query.q));
+        return `${READS.models}?${params}`;
+    };
     // Small JSON read models for the owner panels and clients. Keep the page renderer out of this path so the
     // provider, model and pricebook sections can be arranged by the console owner without changing the API shape.
     r.get('/console/data/:section', async (req, res) => {
@@ -116,7 +130,7 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         } catch (err) { return res.status(err.status === 404 ? 404 : 502).json({ error: err.message || 'AI admin API did not answer.' }); }
     });
     r.get('/console/providers/:key/models', async (req, res) => {
-        try { return page(req, res, 'models', await ai.adminRequest(`/api/v1/admin/console/models?provider=${encodeURIComponent(req.params.key)}`)); }
+        try { return page(req, res, 'models', await ai.adminRequest(modelsRead(req.query, req.params.key))); }
         catch { return page(req, res, 'models', {}, 'The models could not be read.', 502); }
     });
     // Images (12-13, the owner: "make the image model options and configuration completely and vastly adjustable via the
@@ -279,7 +293,8 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         const endpoint = READS[section];
         if (!endpoint) return res.sendStatus(404);
         try {
-            const data = await ai.adminRequest(endpoint + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''));
+            const data = await ai.adminRequest(section === 'models' ? modelsRead(req.query)
+                : endpoint + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''));
             if (section === 'providers') {
                 // Each provider's spend cap and what it spent (AI's owner-inference read). A read that fails leaves the
                 // cards without a cap line rather than the page.
