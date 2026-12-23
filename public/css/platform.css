@@ -371,6 +371,7 @@
 .xs-dive-text h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; font-size: 1.02rem; }
 .xs-dive-text h2 svg { width: 18px; height: 18px; color: var(--ovk-accent); }
 .xs-dive-text p { margin: 0; color: var(--ovk-muted); font-size: .88rem; line-height: 1.45; }
+.xs-dive-text .xs-dive-example { margin-top: 6px; color: var(--ovk-text); }
 .xs-dive-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .xs-dive-depths { display: inline-flex; gap: 4px; margin: 0; padding: 4px; border: 1px solid var(--ovk-line); border-radius: 14px; background: var(--ovk-panel-2); min-width: 0; }
 .xs-dive-depths label { position: relative; display: inline-flex; }

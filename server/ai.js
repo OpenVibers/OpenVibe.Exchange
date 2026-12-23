@@ -45,6 +45,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     let communityHit = { at: 0, value: null };
     let enginesHit = { at: 0, value: null };
     let searchDepthsHit = { at: 0, value: null };
+    let creationsHit = { at: 0, value: null };
     let warnedAt = 0;
 
     // Warm from disk (2026-11-15, the owner: "openvibe.exchange is failing to load": after a deploy restarted Exchange
@@ -57,7 +58,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         if (cacheFile && fs.existsSync(cacheFile)) {
             const kept = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
             const back = (h) => (h && h.value && Number.isFinite(Number(h.at)) ? { at: Number(h.at), value: h.value } : { at: 0, value: null });
-            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines);
+            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations);
             for (const [k, h] of Object.entries(kept.usage || {})) { const b = back(h); if (b.value) usageHit.set(k, b); }
         }
     } catch (err) { log.warn(`[exchange] the kept AI answers could not be read: ${String((err && err.message) || err).slice(0, 120)}`); }
@@ -69,7 +70,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             saveTimer = null;
             try {
                 fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-                const body = JSON.stringify({ catalog: catalogHit, directory: directoryHit, community: communityHit, engines: enginesHit, usage: Object.fromEntries(usageHit) });
+                const body = JSON.stringify({ catalog: catalogHit, directory: directoryHit, community: communityHit, engines: enginesHit, creations: creationsHit, usage: Object.fromEntries(usageHit) });
                 fs.writeFileSync(`${cacheFile}.tmp`, body);
                 fs.renameSync(`${cacheFile}.tmp`, cacheFile);
             } catch (err) {
@@ -215,6 +216,27 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         } catch (err) {
             warned('search engines', err);
             return enginesHit.value || { engines: [] };
+        }
+    }
+
+    /** What AI can make (GET /api/v1/creations on AI, ai.creation-list@1): public, cached with the catalogue. */
+    async function creations() { return served(creationsHit, CATALOG_MS, 'creations', loadCreations); }
+    async function loadCreations() {
+        try {
+            const body = await get('/api/v1/creations', 'creations');
+            if (!Array.isArray(body.creations)) throw new Error('invalid creation catalogue');
+            const value = {
+                generated_at: body.generated_at || new Date(now()).toISOString(),
+                count: body.creations.length,
+                creations: body.creations,
+            };
+            creationsHit = { at: now(), value };
+            keep();
+            return value;
+        } catch (err) {
+            warned('creations', err);
+            if (creationsHit.value) return { ...creationsHit.value, stale: true };
+            return { unavailable: true, generated_at: new Date(now()).toISOString(), count: 0, creations: [] };
         }
     }
 
@@ -579,7 +601,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         return createCredentialsClient(client, { baseUrl: config.ai.url });
     }
 
-    return { catalog, directory, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
+    return { catalog, directory, creations, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
 }
 
 /**
