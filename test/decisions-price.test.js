@@ -6,7 +6,7 @@
 const assert = require('assert');
 const { boot, check, done } = require('./helpers/boot');
 const { createAi } = require('../server/ai');
-const { geminiFacts } = require('../server/views/decisions');
+const { geminiFacts, decisionsPage } = require('../server/views/decisions');
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const gemini = (over = {}) => ({ id: 'gemini/gemini-decision-1', provider: 'gemini', name: "Google's Decisions API", price_in_per_mtok: 0.07, price_out_per_mtok: 0, calibrated: true, available: false, ...over });
@@ -88,6 +88,23 @@ const gemini = (over = {}) => ({ id: 'gemini/gemini-decision-1', provider: 'gemi
         assert.strictEqual(geminiFacts({ models: [gemini({ price_in_per_mtok: 0.1, price_out_per_mtok: 0.4 })] }).price, '$0.10 per 1M input tokens. $0.40 per 1M output tokens.');
         assert.strictEqual(geminiFacts({ models: [gemini({ price_in_per_mtok: 0.035, price_out_per_mtok: null })] }).price, '$0.035 per 1M input tokens.');
         assert.strictEqual(geminiFacts({ models: [gemini({ available: undefined })] }).now, '', 'unknown availability says nothing');
+    });
+    await check('a blank, a list, an object or a hex string from AI is not a price, and not free', async () => {
+        // Number(' ') and Number([]) are 0 and Number('0x10') is 16: each once showed as a price ($0.00, read as free, or $16).
+        for (const v of [' ', '\t', [], [0.1], {}, '0x10', '1e2', '0.1abc', '0b1', 'Infinity', '-0.1']) {
+            const p = geminiFacts({ models: [gemini({ price_in_per_mtok: v })] }).price;
+            assert.strictEqual(p, 'No price published.', `price ${JSON.stringify(v)}`);
+            const out = geminiFacts({ models: [gemini({ price_in_per_mtok: 0.1, price_out_per_mtok: v })] }).price;
+            assert.strictEqual(out, '$0.10 per 1M input tokens.', `output price ${JSON.stringify(v)} says nothing`);
+        }
+        // Through the real client and the page: AI answering a blank price shows no number at all.
+        const config = { ai: { url: 'http://ai.test', timeoutMs: 30_000, audience: 'ai', scope: '' }, oauth: {}, networkInternalUrl: 'http://network.test' };
+        const ai = createAi({ config, fetchImpl: async () => json({ models: [gemini({ price_in_per_mtok: ' ', price_out_per_mtok: [] })] }), log: { warn() {} } });
+        const html = decisionsPage({ models: await ai.decisionModels() });
+        assert.ok(html.includes('No price published.'), 'said plainly');
+        assert.ok(!/\$\d[\d.]* per 1M/.test(html) && !html.includes('Output is free'), 'no $0.00 and no free output');
+        // A number AI sends as a decimal string still reads.
+        assert.strictEqual(geminiFacts({ models: [gemini({ price_in_per_mtok: '0.10', price_out_per_mtok: '0' })] }).price, '$0.10 per 1M input tokens. Output is free.');
     });
     done();
 })();

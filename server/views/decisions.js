@@ -17,9 +17,13 @@ const { esc } = require('../render/html');
 const ENDPOINT = 'https://ai.openvibe.services/api/v1/decisions';
 const GEMINI_ID = 'gemini/gemini-decision-1';
 
-/** USD per 1M tokens as AI gives it: two decimals, two significant digits under $0.10. Anything else is null. */
+/**
+ * USD per 1M tokens as AI gives it: two decimals, two significant digits under $0.10. Anything else is null.
+ * Only a number or a plain decimal string is a price: Number(' ') and Number([]) are 0 and Number('0x10') is 16, so
+ * a blank, a list or a hex string would read as free or as a price AI never set.
+ */
 function perMtok(v) {
-    if (v == null || v === '' || typeof v === 'boolean') return null;
+    if (typeof v !== 'number' && !(typeof v === 'string' && /^\d+(\.\d+)?$/.test(v))) return null;
     const n = Number(v);
     if (!Number.isFinite(n) || n < 0) return null;
     return `$${n >= 0.1 || n === 0 ? n.toFixed(2) : String(Number(n.toPrecision(2)))}`;
