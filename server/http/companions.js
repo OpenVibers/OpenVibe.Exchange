@@ -335,20 +335,62 @@ function createCompanionRoutes(ctx) {
         if (!card) return res.redirect(303, '/companions');
         const audience = ['private', 'unlisted', 'public'].includes(req.body && req.body.audience) ? req.body.audience : 'private';
         const allowRemix = !!(req.body && req.body.allow_remix);
-        try {
-            await sharing.setAudience({ subject: owner(req) }, 'character', card.id, audience);
-        } catch (err) {
-            log.warn('[Companions] the audience could not be changed:', err.message);
+        // Who may open (and so copy) the card is the sharing system's answer, not the column's: when that write
+        // fails, the card is not "private" just because the column says so. Say it, and leave the column as it was.
+        if (!await setCardAudience(req, card, audience)) {
+            await characters.update(owner(req), card.id, { allow_remix: allowRemix });
+            return audienceNotChanged(req, res, card);
         }
         await characters.update(owner(req), card.id, { audience, allow_remix: allowRemix });
         return res.redirect(303, '/c/' + encodeURIComponent(card.handle) + '/' + encodeURIComponent(card.slug));
     });
 
+    /**
+     * Who may open a card, in the sharing system, by its owner. A card whose registration failed when it was made has
+     * no share row (so nobody else can open it): it is registered now with the audience asked for. False when the
+     * sharing system did not take it.
+     */
+    async function setCardAudience(req, card, audience) {
+        try {
+            await sharing.setAudience({ subject: owner(req) }, 'character', card.id, audience);
+            return true;
+        } catch (err) {
+            const current = await sharing.audienceOf('character', card.id).catch(() => undefined);
+            if (current === null) {
+                try {
+                    await sharing.register({ subject: owner(req) }, 'character', card.id, audience);
+                    return true;
+                } catch (again) {
+                    log.warn('[Companions] the card could not be registered with the sharing system:', again.message);
+                    return audience === 'private';
+                }
+            }
+            log.warn('[Companions] the audience could not be changed:', err.message);
+            return false;
+        }
+    }
+
+    /** The sharing system did not take the change: nothing about who can see the card changed, and the page says so. */
+    function audienceNotChanged(req, res, card) {
+        return page(req, res, {
+            title: 'Not changed', index: false,
+            body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({
+                icon: 'shield', title: 'Who can see this character did not change',
+                text: 'The sharing system could not be reached, so it stays as it was. Try again in a moment.',
+                action: { href: '/c/' + encodeURIComponent(card.handle) + '/' + encodeURIComponent(card.slug), label: 'Back to the card' },
+            }) + '</div>'),
+        }, 503);
+    }
+
     r.post('/companions/:id/delete', async (req, res) => {
         if (!signedIn(req)) return res.redirect(303, '/companions');
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
         const card = await characters.get(owner(req), req.params.id);
-        if (card) await characters.update(owner(req), card.id, { audience: 'private' });
+        if (!card) return res.redirect(303, '/companions');
+        // A deleted card is withdrawn where the page, remix, export and talk look: the sharing system. The column
+        // alone left a public card open to anybody's copy.
+        if (!await setCardAudience(req, card, 'private')) return audienceNotChanged(req, res, card);
+        await characters.update(owner(req), card.id, { audience: 'private' });
         return res.redirect(303, '/companions');
     });
 

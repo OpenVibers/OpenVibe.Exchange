@@ -129,6 +129,61 @@ const FORM = {
             const mine = await t.get('/c/alice/ada', { as: alice });
             assert.ok(mine.text.includes('Export JSON'), 'the creator still exports their own card');
         });
+
+        await check('a deleted card is withdrawn: nobody else opens, copies, exports or talks to it', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Gone', description: 'A card about to go' } });
+            const gone = (await cardsOf(alice)).find((c) => c.name === 'Gone');
+            await t.get('/companions/' + gone.id + '/share', { as: alice, form: { audience: 'public', allow_remix: '1' } });
+            assert.strictEqual((await t.get('/c/alice/gone', { as: bob })).status, 200, 'shared before it is deleted');
+            const del = await t.get('/companions/' + gone.id + '/delete', { as: alice, method: 'POST' });
+            assert.strictEqual(del.status, 303, del.text);
+            assert.strictEqual(await t.ctx.sharing.audienceOf('character', gone.id), 'private', 'withdrawn in the sharing system');
+            const bobCards = (await cardsOf(bob)).length;
+            const bobChats = (await chatsOf(bob)).length;
+            assert.strictEqual((await t.get('/c/alice/gone', { as: bob })).status, 403);
+            const remix = await t.get('/c/alice/gone/remix', { as: bob, method: 'POST' });
+            assert.strictEqual(remix.status, 403, remix.text);
+            assert.strictEqual((await cardsOf(bob)).length, bobCards, 'no copy of a deleted card');
+            for (const as of [bob, undefined]) {
+                const out = await t.get('/companions/' + gone.id + '/export?format=json&handle=alice&slug=gone', { as });
+                assert.strictEqual(out.status, 403, out.text);
+                assert.ok(!out.text.includes('A card about to go'));
+            }
+            assert.strictEqual((await t.get('/c/alice/gone/talk', { as: bob, method: 'POST' })).status, 403);
+            assert.strictEqual((await chatsOf(bob)).length, bobChats);
+        });
+
+        await check('a card with no share row (its registration failed) is still deleted, and stays closed', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Orphan' } });
+            const orphan = (await cardsOf(alice)).find((c) => c.name === 'Orphan');
+            await t.ctx.s.db.prepare("DELETE FROM shares WHERE service = 'exchange' AND kind = 'character' AND resource_id = ?").run(orphan.id);
+            const del = await t.get('/companions/' + orphan.id + '/delete', { as: alice, method: 'POST' });
+            assert.strictEqual(del.status, 303, del.text);
+            assert.strictEqual((await t.get('/c/alice/orphan/remix', { as: bob, method: 'POST' })).status, 403);
+        });
+
+        await check('when the sharing system does not take "private" or a delete, the creator is told and nothing claims it', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Stuck' } });
+            const stuck = (await cardsOf(alice)).find((c) => c.name === 'Stuck');
+            await t.get('/companions/' + stuck.id + '/share', { as: alice, form: { audience: 'public', allow_remix: '1' } });
+            const setAudience = t.ctx.sharing.setAudience;
+            t.ctx.sharing.setAudience = async () => { throw new Error('sharing is down'); };
+            try {
+                const share = await t.get('/companions/' + stuck.id + '/share', { as: alice, form: { audience: 'private' } });
+                assert.strictEqual(share.status, 503, share.text);
+                assert.ok(share.text.includes('did not change'));
+                const after = (await cardsOf(alice)).find((c) => c.name === 'Stuck');
+                assert.strictEqual(after.audience, 'public', 'the column does not say private while the card is still shared');
+                assert.strictEqual(after.allow_remix, false, 'switching copies off still holds');
+                const del = await t.get('/companions/' + stuck.id + '/delete', { as: alice, method: 'POST' });
+                assert.strictEqual(del.status, 503, del.text);
+                assert.strictEqual((await cardsOf(alice)).find((c) => c.name === 'Stuck').audience, 'public');
+            } finally { t.ctx.sharing.setAudience = setAudience; }
+            assert.strictEqual(await t.ctx.sharing.audienceOf('character', stuck.id), 'public');
+            const again = await t.get('/companions/' + stuck.id + '/delete', { as: alice, method: 'POST' });
+            assert.strictEqual(again.status, 303, 'a retry once it is back withdraws it');
+            assert.strictEqual(await t.ctx.sharing.audienceOf('character', stuck.id), 'private');
+        });
     } finally { await t.close(); }
     done();
 })();
