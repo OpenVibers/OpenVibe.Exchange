@@ -7,7 +7,6 @@
  * read is unavailable the page says so and shows no invented figure.
  */
 const kit = require('openvibe-shared/kit');
-const thread = require('openvibe-shared/thread');
 const glyphs = require('openvibe-shared/glyphs');
 const GO = glyphs.svg('arrow-right', { size: 16 });
 const { esc } = require('../render/html');
@@ -478,7 +477,7 @@ ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached p
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
-${panel({ title: 'Try it', id: 'try', body: `${tryComposer(model)}<p class="ex-actions">${kit.button({ href: chatModel(model), label: `Chat with ${model.name}`, kind: 'quiet' })} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
+${panel({ title: 'Try it', id: 'try', body: `${tryIt(model)}<p class="ex-actions">${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
 ${kit.snippet({ code: sdk, id: 'model-sdk' })}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
@@ -546,22 +545,14 @@ ${kit.head({ title: chat ? 'A sealed chat' : 'A new sealed chat', sub: 'Your his
 }
 
 /**
- * Try it on a model page (plan 239): the Shared composer, the same box as Chat and the model search, in place of the
- * old trial textarea. Sending opens OpenVibe.Chat with this model chosen and the words in its box: Chat's ?ask= fills
- * a new chat and never sends it, so the run, the allowance and the 18+ floor stay Chat's. Words only (Chat's prefill
- * takes no file), and no draft kept on this public page.
+ * Try it on a model page: a link to OpenVibe.Chat carrying only the model (?models=), where the person writes and
+ * sends. No box here hands their words over: Chat takes another site's words only in the address (?ask=), which its
+ * access log keeps whether or not they send, and only its script reads ?models=, so a send before it loads goes to
+ * the default model. A box can come back when Chat takes the words outside the address and the model on its server.
  */
-const ASK_MAX = 1200;   // what Chat's prefill keeps (OpenVibe.Chat server/web/vibe-pages.js prefillOf)
-function tryComposer(model) {
+function tryIt(model) {
     const offers = model.offers || [];
-    const paused = offers.some(freePaused) && !offers.some(freeTier);
-    return `<div class="ex-try">${thread.composer({
-        action: CHAT, method: 'get', name: 'ask', id: 'model-try', label: `Ask ${model.name}`,
-        placeholder: `Ask ${model.name} anything`, sendLabel: 'Open in Chat', maxlength: ASK_MAX,
-        hidden: { models: model.slug },
-        note: paused ? FREE_PAUSED : 'Opens OpenVibe.Chat with this model and your words. You send it there.',
-        attrs: { 'data-ovc-no-draft': '', 'data-ovc-no-more': '', 'data-ovc-no-files': '' },
-    })}</div>`;
+    return offers.some(freePaused) && !offers.some(freeTier) ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : '';
 }
 
 function policyText(p) {

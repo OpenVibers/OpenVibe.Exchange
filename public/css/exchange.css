@@ -223,11 +223,6 @@ html, body { overflow-x: clip; }
 .ex-preset code { font-size: .78rem; color: var(--ovk-muted); }
 .ex-preset p { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--ovk-muted); }
 
-/* A model page's Try it box: the Shared composer (thread.css) outside a thread page, so it takes the theme's line and
-   accent here, starts at the panel's edge, and its send is a 44 px target. */
-.ex-try { max-width: 780px; margin: 0 0 12px; --ovt-line: var(--ovk-line); --ovt-accent: var(--ovk-accent); }
-.ex-try .ovt-composer { margin: 0; max-width: 100%; }
-.ex-try .ovt-send { min-width: 44px; min-height: 44px; }
 .ovt-settings-body textarea, .ovt-settings-body input[type="number"] {
     width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
     border: 1px solid var(--ovk-line); background: var(--ovk-input, var(--ovk-panel));

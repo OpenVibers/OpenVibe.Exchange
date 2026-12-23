@@ -206,7 +206,7 @@ function createPageRoutes(ctx) {
             jsonLd: [jsonLd, breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }, { name: model.name, path: modelPath(model) }]),
                 { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: model.name,
                 url: `${config.baseUrl}${modelPath(model)}`, description: claims.app,
-                applicationCategory: 'DeveloperApplication', featureList: claims.featureList }], head: raw(String(COMPOSER_HEAD) + metricsView.HEAD),
+                applicationCategory: 'DeveloperApplication', featureList: claims.featureList }], head: metricsView.HEAD,
             body: raw(views.modelPage({ model, viewer: req.viewer, result, problem, text, adult: isAdult, community, analysis, measured, window, path: modelPath(model) })),
         }, status);
     }
