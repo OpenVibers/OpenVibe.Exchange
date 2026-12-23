@@ -401,7 +401,14 @@ async function createApp(opts = {}) {
             if (req.path === '/.well-known/agent.json' || twinPath || twinFormat || twinAccept) return next();
             return next('router');
         });
-        agentLayer.mount(agent, { descriptor: require('./agent-descriptor'), render: require('./agent-pages').createAgentPages(ctx).renderPublicPage });
+        // The twins parse a query as the pages do (Express's own parser), so /models.md?… searches what /models?… does.
+        agentLayer.mount(agent, { descriptor: require('./agent-descriptor'), render: require('./agent-pages').createAgentPages({ ...ctx, parseQuery: app.get('query parser fn') }).renderPublicPage });
+        // A search the page refuses with 400 is refused by its twin too, in Markdown, never drawn as an empty 200 list.
+        agent.use((err, req, res, next) => {
+            if (!(err instanceof require('./public-pages').InvalidSearch)) return next(err);
+            res.status(400).set({ 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': cache.htmlHeaders({ private: true }), Vary: 'Accept' });
+            return res.end(req.method === 'HEAD' ? undefined : `# Invalid search\n\n${err.message}\n`);
+        });
         app.use(agent);
     }
     app.get(['/arena', '/arena/*'], (req,res) => res.redirect(301, 'https://openvibe.report/ai' + req.originalUrl));

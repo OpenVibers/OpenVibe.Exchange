@@ -18,8 +18,8 @@ const views = require('../server/views/search');
         include_text: ['since 1932', 'Alfama'], exclude_text: ['sponsored'], similar_to: 'https://example.org/lisbon', objective: 'plan a workshop visit',
         decisions: { questions: { q1: { type: 'yes_no', instructions: 'Open on Sundays?' }, q2: { type: 'yes_no', instructions: 'Is entry free?' } } },
     });
-    assert.deepStrictEqual(v2Body({ q: 'x', category: 'gossip', to: '2020-01-01', from: '2026-01-01', similar: 'http://plain.example.com' }, {}), { q: 'x', depth: 'fast', limit: 10, from: '2026-01-01' },
-        'an unknown kind, a date range that ends before it starts and a page that is not https are left out');
+    assert.deepStrictEqual(v2Body({ q: 'x', category: 'gossip', to: '2020-01-01', from: '2026-01-01', similar: 'http://plain.example.com' }, {}), { q: 'x', depth: 'fast', limit: 10 },
+        'an unknown kind, an inverted date range (both ends dropped, never one-sided) and a page that is not https are left out');
     assert.strictEqual(pageOf('javascript:alert(1)'), null);
     assert.strictEqual(pageOf('localhost'), null);
     assert.strictEqual(decisionsOf(''), null);
@@ -54,7 +54,7 @@ const views = require('../server/views/search');
     ok('each result shows its summary and key passages; the questions are decided with how sure and their sources');
 
     const page = views.searchPage({ engines: [], query: { kind: 'web', q: 'x', category: 'news', highlights: true, objective: 'a goal', decide: 'Is it open?' } });
-    assert.match(page, /<fieldset class="xs-cats"><legend class="ex-sr">What kind of page<\/legend>/);
+    assert.match(page, /<fieldset class="xs-cats"[^>]*><legend class="ex-sr">What kind of page<\/legend>/);
     assert.match(page, /value="news" checked><span>News<\/span>/);
     assert.match(page, /name="highlights" value="true" role="switch" checked/);
     assert.match(page, /name="summary" value="true" role="switch">/);

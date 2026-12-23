@@ -243,8 +243,8 @@ function createCompanionRoutes(ctx) {
         if (adultOk) res.set('X-Robots-Tag', 'noindex, nofollow');
         return page(req, res, {
             index: true,
-            title: q ? 'Characters: ' + q : 'Characters',
-            description: 'Character cards on OpenVibe.Exchange: bring a card in as Character Card V2 or V3, talk to it, and take it with you again.',
+            title: q ? 'AI characters: ' + q : 'AI Character Cards You Can Chat With',
+            description: 'AI character cards you can chat with: bring a card in as Character Card V2 or V3, talk to it on OpenVibe.Exchange, and take it with you again.',
             body: raw(views.galleryPage({
                 items: gallery.items, total: gallery.total, q, tags, sort, tagList, viewer: req.viewer, adult: adultOk, mine,
                 defaults: signedIn(req) ? exchangeViews.audienceDefaults({

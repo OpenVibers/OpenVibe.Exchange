@@ -91,7 +91,7 @@ function renderPage(o) {
         title: o.title || `${siteName}: ${siteTagline}`,
         titleSuffix: o.title ? ` · ${siteName}` : '',
         siteName,
-        description: o.description || `${siteName} — ${siteTagline} Every model's price, speed and uptime, live; one OpenAI-compatible endpoint; chat with one model or three side by side.`,
+        description: o.description || `${siteName} — ${siteTagline} Live AI API prices per million tokens, measured speed and uptime; one OpenAI-compatible endpoint; chat side by side.`,
         canonical,
         agentLayer: Boolean(o.agentLayer),
         robots: o.index === false ? 'noindex, nofollow' : 'index, follow',
@@ -114,7 +114,6 @@ ${appIcon.headTags({ site: site.icon || 'exchange' })}
 <script src="${ovServe.url('kit-web.js')}" defer></script>
 <script src="${asset('js/exchange.js')}" defer></script>
 ${o.head || ''}
-<meta property="og:site_name" content="${SITE_NAME}">
 <meta name="theme-color" content="#0b0f17">
 <script src="${ovServe.url('boost.js')}" data-main="#main" defer></script>`,
         body: `<a class="skip" href="#main">Skip to content</a>

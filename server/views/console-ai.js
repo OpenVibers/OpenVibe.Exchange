@@ -10,6 +10,7 @@
 const { esc } = require('../render/html');
 const marks = require('openvibe-shared/ai-marks');
 const glyphs = require('openvibe-shared/glyphs');
+const { capCoverageSection } = require('./console-cap-coverage');
 
 const ACCESS = Object.freeze({
     OWN_DEPLOYMENT: ['Our own deployment', 'Runs on machines OpenVibe controls.'],
@@ -213,6 +214,7 @@ function providersSection(data = {}) {
     return `<div class="exc">
 <header class="exc-head"><h2>Providers</h2><p>Who the Exchange routes to, in what order and at what markup. A key is stored sealed and never shown; "Not verified" providers serve people's own keys until a resale agreement is on file.</p>
 ${stats.length ? `<dl class="exc-stats">${stats.map(([n, l]) => `<div><dt>${esc(l)}</dt><dd>${esc(n)}</dd></div>`).join('')}</dl>` : ''}</header>
+${'coverage' in data ? capCoverageSection(data.coverage) : ''}
 <section class="exc-sec"><h3>On the Exchange <span class="exc-n">${providers.length}</span></h3>${providers.length ? `<ul class="exc-list">${ordered.map((p) => providerCard(p, models, data.caps || null)).join('')}</ul>` : '<p class="exc-note">No provider yet. Add one below.</p>'}</section>
 <section class="exc-sec" id="credit-plans">${creditPlansPanel(data)}</section>
 ${presets.length ? `<section class="exc-sec"><h3>Ready to add <span class="exc-n">${presets.length}</span></h3><p class="exc-note">Cheapest first, from each provider's own price page. Add one with its key and its models arrive with these prices.</p><ul class="exc-grid">${presets.map(presetCard).join('')}</ul></section>` : ''}

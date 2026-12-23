@@ -111,7 +111,7 @@ function createArenaRoutes(ctx) {
                 current: await sharing.defaultOf(owner(req), 'arena-round').catch(() => 'private'),
             }) : '';
         return page(req, res, {
-            title: 'The Arena', index: !signedIn(req), cache: signedIn(req) ? null : PUBLIC_CACHE,
+            title: 'AI Model Arena: Blind Comparison', index: !signedIn(req), cache: signedIn(req) ? null : PUBLIC_CACHE,
             description: 'One prompt, two models, side by side and unnamed. Vote, then see both names, their prices and their receipts.',
             body: raw(views.arenaHome({ viewer: req.viewer, catalog, rounds, problem, config, defaults })),
         }, status);
@@ -291,8 +291,8 @@ function createArenaRoutes(ctx) {
             ai.catalog(), ai.usage(30), bench.board({ kind: ARENA_KIND, category }),
         ]);
         return page(req, res, {
-            title: 'Rankings', index: true, cache: signedIn(req) ? null : PUBLIC_CACHE, agentLayer: true,
-            description: 'Model rankings by task category from blind Arena votes, beside each model’s price per million, measured speed and uptime.',
+            title: 'AI Model Rankings & Prices', index: true, cache: signedIn(req) ? null : PUBLIC_CACHE, agentLayer: true,
+            description: 'AI model rankings by task category from blind Arena votes, beside each model’s price per million tokens, measured speed and uptime.',
             body: raw(views.rankingsPage({ catalog, usage, board, category, sort, categories })),
         });
     });

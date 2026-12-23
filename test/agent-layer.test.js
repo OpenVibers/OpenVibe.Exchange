@@ -65,7 +65,7 @@ const { createFakeAi } = require('./helpers/ai');
             const acc = await t.get('/search/accuracy.md');
             assert.strictEqual(acc.status, 200);
             assert.ok(acc.text.includes('How accurate is search?'), 'the accuracy page itself');
-            for (const [path, title] of [['/code.md', 'Code'], ['/compute.md', 'Compute prices'], ['/decisions.md', 'Decisions']]) {
+            for (const [path, title] of [['/code.md', 'GitHub trending repositories'], ['/compute.md', 'GPU & computer prices per hour'], ['/decisions.md', 'AI decisions API: yes/no answers']]) {
                 const r = await t.get(path);
                 assert.strictEqual(r.status, 200, path);
                 assert.match(r.headers.get('content-type'), /^text\/markdown/);

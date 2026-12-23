@@ -20,6 +20,14 @@ jobs:
       syntax-dirs: ''
       pin-drift: false
       test: 'eval "$(node_modules/openvibe-sdk/scripts/test-services.sh up)" && npm run test:pg'
+  # R6 parity (item 114): Exchange's search categories and depths against OpenVibe.AI main's live lists (public
+  # source, parsed, never executed). test/search-parity.test.js pins a snapshot offline; this keeps it honest.
+  ai-search-lists:
+    uses: OpenVibers/OpenVibe.Shared/.github/workflows/test.yml@423fe519b5fe9594cc81b670e5ba5cb9f21f6176
+    with:
+      syntax-dirs: ''
+      pin-drift: false
+      test: 'node scripts/check-ai-search-lists.js'
   # Secret scan (gitleaks) and dependency audit, shared by every OpenVibers repo (Track Q).
   security:
     uses: OpenVibers/OpenVibe.Shared/.github/workflows/security.yml@0584043496d2b737dc667380b1bf2f700aaafcda

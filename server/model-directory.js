@@ -123,7 +123,7 @@ function directoryList(models, query, activeSlugs = []) {
     };
     return `<section class="ex-wrap xr" aria-labelledby="directory-more"><div class="xr-head"><h2 id="directory-more">More models in the registry</h2>
 <p>Every model a provider lists, routed or not: ${counts.all.toLocaleString('en-US')} from ${new Set(pool.map(m => providerOf(m).name)).size} providers. Prices and availability are dated at their sources.</p></div>
-<nav class="xr-tabs" aria-label="Model status">${tabs}</nav>
+<nav class="xr-tabs" data-ov-scroll="strip" aria-label="Model status">${tabs}</nav>
 ${list.length ? `<div class="xr-groups">${list.map(fold).join('')}</div>` : '<p class="xm-empty">No more models match this search.</p>'}</section>`;
 }
 function directoryDetail(m) {
