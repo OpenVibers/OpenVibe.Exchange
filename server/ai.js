@@ -9,6 +9,8 @@
  *   chat({...})  POST /api/v1/runs                one ai.complete run, on behalf of the person, with this
  *                                                 service's token (ai.run.create, ns ai.complete)
  *                GET /api/v1/receipts/:id         cached input share for the answer's receipt (best effort)
+ *   decisionModels()  GET /api/v1/decisions/models  the models that answer Decisions, their price and whether
+ *                                                 they can answer now (public)
  *
  * The catalog and usage reads are cached in this process, so a page view does not cost AI a request. When
  * AI cannot be reached the reads answer an empty catalog carrying `unavailable: true`: the pages say the
@@ -46,6 +48,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     let enginesHit = { at: 0, value: null };
     let searchDepthsHit = { at: 0, value: null };
     let creationsHit = { at: 0, value: null };
+    let decisionsHit = { at: 0, value: null };
     let warnedAt = 0;
 
     // Warm from disk (2026-11-15, the owner: "openvibe.exchange is failing to load": after a deploy restarted Exchange
@@ -58,7 +61,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         if (cacheFile && fs.existsSync(cacheFile)) {
             const kept = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
             const back = (h) => (h && h.value && Number.isFinite(Number(h.at)) ? { at: Number(h.at), value: h.value } : { at: 0, value: null });
-            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations);
+            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations); decisionsHit = back(kept.decisions);
             for (const [k, h] of Object.entries(kept.usage || {})) { const b = back(h); if (b.value) usageHit.set(k, b); }
         }
     } catch (err) { log.warn(`[exchange] the kept AI answers could not be read: ${String((err && err.message) || err).slice(0, 120)}`); }
@@ -70,7 +73,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             saveTimer = null;
             try {
                 fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-                const body = JSON.stringify({ catalog: catalogHit, directory: directoryHit, community: communityHit, engines: enginesHit, creations: creationsHit, usage: Object.fromEntries(usageHit) });
+                const body = JSON.stringify({ catalog: catalogHit, directory: directoryHit, community: communityHit, engines: enginesHit, creations: creationsHit, decisions: decisionsHit, usage: Object.fromEntries(usageHit) });
                 fs.writeFileSync(`${cacheFile}.tmp`, body);
                 fs.renameSync(`${cacheFile}.tmp`, cacheFile);
             } catch (err) {
@@ -237,6 +240,27 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             warned('creations', err);
             if (creationsHit.value) return { ...creationsHit.value, stale: true };
             return { unavailable: true, generated_at: new Date(now()).toISOString(), count: 0, creations: [] };
+        }
+    }
+
+    /**
+     * The models that answer Decisions (GET /api/v1/decisions/models on AI): public, cached with the catalogue. The
+     * /decisions page reads Google's price from here instead of writing it in the code. AI unreachable answers the
+     * last good list (stale past five minutes) or `unavailable: true` with no models: never an invented price.
+     */
+    async function decisionModels() { return served(decisionsHit, CATALOG_MS, 'decisions', loadDecisionModels); }
+    async function loadDecisionModels() {
+        try {
+            const body = await get('/api/v1/decisions/models', 'decision models');
+            if (!Array.isArray(body.models)) throw new Error('invalid decision model list');
+            const value = { generated_at: body.generated_at || new Date(now()).toISOString(), models: body.models };
+            decisionsHit = { at: now(), value };
+            keep();
+            return value;
+        } catch (err) {
+            warned('decision models', err);
+            if (decisionsHit.value) return { ...decisionsHit.value, stale: true };
+            return { unavailable: true, generated_at: new Date(now()).toISOString(), models: [] };
         }
     }
 
@@ -601,7 +625,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         return createCredentialsClient(client, { baseUrl: config.ai.url });
     }
 
-    return { catalog, directory, creations, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
+    return { catalog, directory, creations, decisionModels, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
 }
 
 /**

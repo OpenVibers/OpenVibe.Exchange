@@ -108,12 +108,16 @@ function createPageRoutes(ctx) {
 
     // The same page its Markdown twin draws (public-pages.js), and it names that twin in its head and Link header.
     r.get('/pricing', (req, res) => page(req, res, { agentLayer: true, ...require('../public-pages').pricingPage() }));
-    r.get('/decisions', (req, res) => page(req, res, {
-        title: 'AI Decisions API: Yes/No Answers',
-        description: "Yes/no, one-of-a-list and rubric questions about one input in one call, with calibrated probabilities from Google's Decisions API or the router's cheapest structured model.",
-        cache: PUBLIC_CACHE,
-        body: raw(decisionsView.decisionsPage()),
-    }));
+    // Google's price and whether it answers now come from AI's decision models, never from the code (plan 157).
+    r.get('/decisions', async (req, res) => {
+        const models = typeof ai.decisionModels === 'function' ? await ai.decisionModels().catch(() => null) : null;
+        return page(req, res, {
+            title: 'AI Decisions API: Yes/No Answers',
+            description: "Yes/no, one-of-a-list and rubric questions about one input in one call, with calibrated probabilities from Google's Decisions API or the router's cheapest structured model.",
+            cache: PUBLIC_CACHE,
+            body: raw(decisionsView.decisionsPage({ models })),
+        });
+    });
     r.get('/docs', (req,res) => res.redirect(301,'/api'));
     r.get('/docs/migrate', (req,res) => page(req,res,{title:'Migrate to Exchange', description:'Move an OpenAI or Anthropic client to Exchange, validate routing and inspect API receipts.', jsonLd:[{'@context':'https://schema.org','@type':'TechArticle',headline:'Move your application to Exchange',url:'https://openvibe.exchange/docs/migrate'}], body:raw(require('../views/migration').migrationPage())}));
 
