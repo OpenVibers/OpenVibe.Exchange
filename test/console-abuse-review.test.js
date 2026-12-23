@@ -18,25 +18,36 @@ const fresh = () => [
     { id: 8, kind: 'input', reason: 'velocity', asn: 3320, tier: 'established', hosting: false, shared: false, accounts: null, trace: 't2', status: 'open', events: 1, note: null, reviewed_by: null, reviewed_at: null, first_at: '2026-12-23T09:05:00.000Z', last_at: '2026-12-23T09:05:00.000Z' },
 ];
 // A fake AI that behaves like AI's disposeCase: only an open case takes a disposition (409 after), an unknown one 404.
-const ai = { cases: fresh(), calls: [], reviewDown: false, loseReply: false, delayMs: 0 };
+// oldAi: a release of AI before #961 (neither route: 404). oddReply: a 200 that is not AI's answer (a proxy page, {}),
+// nothing saved. downBeforeSave: AI unreachable before it saved anything.
+const ai = { cases: fresh(), calls: [], reviewDown: false, loseReply: false, delayMs: 0, oldAi: false, oddReply: false, downBeforeSave: false };
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const counts = () => ai.cases.reduce((m, c) => ({ ...m, [c.status]: (m[c.status] || 0) + 1 }), {});
 const adminRequest = async (path, options = {}) => {
     ai.calls.push({ path, options });
     if (path.split('?')[0] === '/api/v1/admin/console/abuse') return { report: { day: '2026-12-23', events: [], devices: 3 } };
-    if (path === REVIEW) {
+    if (path.split('?')[0] === REVIEW) {
+        if (ai.oldAi) throw fail(404, 'no such console section');
         if (ai.reviewDown) throw fail(502, 'AI admin data is unavailable.');
-        return { cases: ai.cases.map((c) => ({ ...c })), counts: counts() };
+        // As AI's reviewCases: ?status= filters, ?limit= is 100 by default (at most 500), open cases first, newest first.
+        const q = new URLSearchParams(path.split('?')[1] || '');
+        const lim = Math.min(500, Math.max(1, Math.trunc(Number(q.get('limit'))) || 100));
+        const rows = ai.cases.filter((c) => !q.get('status') || c.status === q.get('status'))
+            .sort((a, b) => (b.status === 'open') - (a.status === 'open') || String(b.last_at).localeCompare(String(a.last_at)) || b.id - a.id);
+        return { cases: rows.slice(0, lim).map((c) => ({ ...c })), counts: counts() };
     }
     const m = path.match(/^\/api\/v1\/admin\/console\/abuse-review\/(\d+)\/disposition$/);
     if (m && options.method === 'POST') {
+        if (ai.oldAi) throw fail(404, 'Not Found');
+        if (ai.oddReply) return {};
+        if (ai.downBeforeSave) throw new Error('fetch failed');
         await new Promise((r) => setTimeout(r, ai.delayMs));
         const c = ai.cases.find((x) => x.id === Number(m[1]));
         if (!c) throw fail(404, 'AI admin data is unavailable.');
         if (c.status !== 'open') throw fail(409, 'AI admin data is unavailable.');
         Object.assign(c, { status: options.body.status, note: options.body.note, reviewed_by: 'svc:exchange', reviewed_at: '2026-12-23T10:00:00.000Z' });
         if (ai.loseReply) throw new Error('The operation was aborted due to timeout');
-        return { id: c.id, status: c.status };
+        return { id: c.id, status: c.status, reviewed_by: 'svc:exchange', reviewed_at: c.reviewed_at, note: c.note };
     }
     throw fail(404, 'no such read');
 };
@@ -88,7 +99,7 @@ app.use(createConsoleRoutes({ config: { baseUrl: 'https://openvibe.exchange' }, 
         // A disposition: AI gets the status, the note and who asked; the page that follows says what AI now holds.
         r = await post(7, { status: 'dismissed', note: '  a school network on exam day  ' });
         assert.strictEqual(r.status, 303);
-        assert.strictEqual(r.location, '/console/abuse?reviewed=7#review');
+        assert.strictEqual(r.location, '/console/abuse?reviewed=7&as=dismissed#review');
         assert.deepStrictEqual(writes().at(-1), { path: `${REVIEW}/7/disposition`, options: { method: 'POST', subject: OWNER, body: { status: 'dismissed', note: 'a school network on exam day' } } });
         ({ html } = await page('/console/abuse?reviewed=7'));
         assert.ok(html.includes('Case marked dismissed.'), 'the saved disposition is confirmed');
@@ -113,12 +124,59 @@ app.use(createConsoleRoutes({ config: { baseUrl: 'https://openvibe.exchange' }, 
         r = await post(9, { status: 'acknowledged' });
         ai.loseReply = false;
         assert.strictEqual(r.status, 502);
-        assert.ok(r.html.includes('OpenVibe.AI did not save the review') === true && !r.html.includes('Case marked'), 'no saved claim');
+        assert.ok(!r.html.includes('Case marked'), 'no saved claim');
+        assert.ok(!r.html.includes('did not save'), 'nor a claim that it was not saved: AI did save it');
+        assert.ok(r.html.includes('OpenVibe.AI did not confirm the review. The case now reads acknowledged'), 'the notice says what AI holds now');
         assert.ok(caseBlock(r.html, 9).includes('Acknowledged by') && !caseBlock(r.html, 9).includes('<form'), 'the re-read shows it reviewed, not open');
         r = await post(9, { status: 'acknowledged' });
         assert.strictEqual(r.status, 409, 'the retry is not a second disposition');
 
+        // A lost reply and a re-read that fails too: nobody knows yet, and the page says exactly that.
+        ai.cases.push({ ...fresh()[0], id: 10, status: 'open' });
+        ai.loseReply = true; ai.reviewDown = true;
+        r = await post(10, { status: 'escalated' });
+        ai.loseReply = false; ai.reviewDown = false;
+        assert.strictEqual(r.status, 502);
+        assert.ok(!r.html.includes('did not save') && !r.html.includes('Case marked'), 'neither saved nor not saved is claimed');
+        assert.ok(r.html.includes('could not be read to check'), 'an unknown outcome is said');
+
+        // AI unreachable before it saved anything: the case is still open and the page says the review was not saved.
+        ai.cases.push({ ...fresh()[0], id: 11, status: 'open' });
+        ai.downBeforeSave = true;
+        r = await post(11, { status: 'dismissed' });
+        ai.downBeforeSave = false;
+        assert.strictEqual(r.status, 502);
+        assert.ok(r.html.includes('OpenVibe.AI did not save the review. The case is still open.'), 'not saved, said');
+        assert.ok(caseBlock(r.html, 11).includes('<form'), 'and it can be reviewed again');
+
+        // A 200 that is not AI's answer (a proxy page, an empty body): nothing was saved, so nothing reads as saved.
+        ai.oddReply = true;
+        r = await post(11, { status: 'dismissed' });
+        ai.oddReply = false;
+        assert.notStrictEqual(r.status, 303, 'an answer that does not name the case and its disposition is not a saved review');
+        assert.strictEqual(ai.cases.find((c) => c.id === 11).status, 'open');
+        assert.ok(r.html.includes('OpenVibe.AI did not save the review. The case is still open'), 'the open case is said');
+
         assert.strictEqual((await post(404, { status: 'dismissed' })).status, 404, 'a case that is gone');
+        assert.ok((await post(404, { status: 'dismissed' })).html.includes('That case is no longer in the queue'));
+
+        // An AI release without the review routes (before #961) answers 404 to both: that is not "the case is gone".
+        ai.oldAi = true;
+        r = await post(11, { status: 'dismissed' });
+        ai.oldAi = false;
+        assert.ok(!r.html.includes('no longer in the queue'), 'a missing route is not a missing case');
+        assert.ok(r.html.includes('could not be read to check'), 'the outcome is said to be unknown');
+
+        // More open cases than AI's first page (100): a case just reviewed sorts after all of them, yet it is confirmed.
+        ai.cases = ai.cases.filter((c) => c.status !== 'open');
+        for (let i = 0; i < 120; i += 1) ai.cases.push({ ...fresh()[0], id: 1000 + i, status: 'open', last_at: `2026-12-23T11:${String(i % 60).padStart(2, '0')}:00.000Z` });
+        r = await post(1000, { status: 'escalated' });
+        assert.strictEqual(r.status, 303);
+        ({ html } = await page(r.location.replace(/#.*$/, '')));
+        assert.ok(html.includes('Case marked escalated.'), 'confirmed although it is past the first page of the queue');
+        assert.ok(!(await page('/console/abuse?reviewed=1001&as=escalated')).html.includes('Case marked'), 'an open case is never confirmed, whatever the link says');
+        assert.ok(!(await page('/console/abuse?reviewed=1000&as=dismissed')).html.includes('Case marked'), 'nor with another disposition than AI holds');
+        ai.cases = ai.cases.filter((c) => c.id < 1000);
 
         // A queue AI could not read is not an empty queue.
         ai.reviewDown = true;

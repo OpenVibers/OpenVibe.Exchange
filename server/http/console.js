@@ -39,7 +39,19 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
     });
     // The Abuse page's review queue (AI's abuse-review read). A read that fails is null, which the page says, never an
     // empty queue.
-    const abuseReview = async () => { try { return await ai.adminRequest('/api/v1/admin/console/abuse-review'); } catch { return null; } };
+    const abuseReview = async (query = '') => { try { return await ai.adminRequest(`/api/v1/admin/console/abuse-review${query}`); } catch { return null; } };
+    const caseIn = (review, id) => (review && Array.isArray(review.cases) ? review.cases.find((c) => c && String(c.id) === id) : null) || null;
+    // After a disposition (?reviewed=<id>&as=<status>) the notice comes from the case as AI holds it now, not from the
+    // link. AI's queue is open cases first, 100 at a time, so a case just reviewed can sit past the first page: then it
+    // is looked up among the cases of the disposition asked for.
+    const reviewedNotice = async (req, review) => {
+        const id = String(req.query.reviewed || '');
+        if (!/^[1-9][0-9]{0,15}$/.test(id)) return null;
+        const as = String(req.query.as || '');
+        let c = caseIn(review, id);
+        if (!c && review && abuseView.STATUSES.includes(as)) c = caseIn(await abuseReview(`?status=${as}&limit=500`), id);
+        return c && c.status !== 'open' && (!as || c.status === as) ? { kind: 'ok', text: `Case marked ${c.status}.` } : null;
+    };
     // Signed out, a page of the console sends the person to sign in and back here (11-14, the owner: the admin guide's
     // "Open Providers on Exchange" answered a bare "Not Found" to a phone that had not signed in to Exchange yet). A
     // signed-in person who is not the owner gets a page that says so; anything but a page read stays a plain refusal.
@@ -316,15 +328,13 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
             }
             if (section === 'abuse') {
                 const review = await abuseReview();
-                // After a disposition the notice comes from the case as AI holds it now, not from the request.
-                const id = String(req.query.reviewed || '');
-                const done = id && review && Array.isArray(review.cases) ? review.cases.find((c) => String(c.id) === id && c.status !== 'open') : null;
-                return page(req, res, section, data, null, 200, { review, notice: done ? { kind: 'ok', text: `Case marked ${done.status}.` } : null });
+                return page(req, res, section, data, null, 200, { review, notice: await reviewedNotice(req, review) });
             }
             return page(req, res, section, data);
         } catch (err) {
-            return page(req, res, section, {}, err.message || 'AI admin API did not answer.', err.status === 404 ? 404 : 502,
-                section === 'abuse' ? { review: await abuseReview() } : {});
+            if (section !== 'abuse') return page(req, res, section, {}, err.message || 'AI admin API did not answer.', err.status === 404 ? 404 : 502);
+            const review = await abuseReview();
+            return page(req, res, section, {}, err.message || 'AI admin API did not answer.', err.status === 404 ? 404 : 502, { review, notice: await reviewedNotice(req, review) });
         }
     });
     const sameOrigin = (req) => {
@@ -644,21 +654,31 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         if (!sameOrigin(req)) return res.sendStatus(403);
         const id = String(req.params.id || '');
         const status = String(req.body.status || '');
-        const again = async (notice, code) => {
+        const again = async (notice, code, review) => {
             let data = {}; let error = null;
             try { data = await ai.adminRequest(READS.abuse); } catch (err) { error = err.message || 'AI admin API did not answer.'; }
-            return page(req, res, 'abuse', data, error, code, { review: await abuseReview(), notice });
+            return page(req, res, 'abuse', data, error, code, { review: review === undefined ? await abuseReview() : review, notice });
         };
         if (!/^[1-9][0-9]{0,15}$/.test(id) || !abuseView.STATUSES.includes(status)) return again({ kind: 'error', text: 'Choose Acknowledge, Dismiss or Escalate on a case.' }, 422);
         const note = String(req.body.note || '').trim().slice(0, 2000) || null;
+        let failure = null; let out = null;
         try {
-            await ai.adminRequest(`/api/v1/admin/console/abuse-review/${id}/disposition`, { method: 'POST', subject: req.viewer.subject, body: { status, note } });
-            return res.redirect(303, `/console/abuse?reviewed=${id}#review`);
-        } catch (err) {
-            if (err.status === 409) return again({ kind: 'warn', text: 'That case was already reviewed. It is shown below as it stands.' }, 409);
-            if (err.status === 404) return again({ kind: 'warn', text: 'That case is no longer in the queue.' }, 404);
-            return again({ kind: 'error', text: 'OpenVibe.AI did not save the review. The queue below shows each case as AI holds it now.' }, 502);
-        }
+            out = await ai.adminRequest(`/api/v1/admin/console/abuse-review/${id}/disposition`, { method: 'POST', subject: req.viewer.subject, body: { status, note } });
+        } catch (err) { failure = err; }
+        // Saved only when AI's answer names this case and this disposition; a 200 that says anything else is no answer.
+        if (!failure && out && String(out.id) === id && out.status === status) return res.redirect(303, `/console/abuse?reviewed=${id}&as=${status}#review`);
+        if (failure && failure.status === 409) return again({ kind: 'warn', text: 'That case was already reviewed. It is shown below as it stands.' }, 409);
+        // Anything else is told from the queue as AI holds it now: a reply lost after AI saved is not "not saved", and a
+        // 404 from an AI that lacks the route (an older release) is not "the case is gone".
+        const review = await abuseReview();
+        const readable = Boolean(review && Array.isArray(review.cases));
+        let c = caseIn(review, id);
+        for (const s of readable && !c ? [status, 'open'] : []) if (!c) c = caseIn(await abuseReview(`?status=${s}&limit=500`), id);
+        if (failure && failure.status === 404 && readable && !c) return again({ kind: 'warn', text: 'That case is no longer in the queue.' }, 404, review);
+        if (c && c.status !== 'open') return again({ kind: 'warn', text: `OpenVibe.AI did not confirm the review. The case now reads ${c.status}.` }, 502, review);
+        if (c) return again({ kind: 'error', text: 'OpenVibe.AI did not save the review. The case is still open.' }, 502, review);
+        if (readable) return again({ kind: 'error', text: 'OpenVibe.AI did not confirm the review, and the case is not among those it lists now. Look again in a minute before reviewing it again.' }, 502, review);
+        return again({ kind: 'error', text: 'OpenVibe.AI did not confirm the review, and the queue could not be read to check whether it was saved. Look again in a minute before reviewing it again.' }, 502, review);
     });
     r.post('/console/runs/:id/cancel', async (req, res) => {
         if (!sameOrigin(req)) return res.sendStatus(403);
