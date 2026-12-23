@@ -21,14 +21,18 @@ const metric = (v, unit = '') =>
     v == null
         ? 'Not measured'
         : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`;
+const { sellable } = require('../offer-rights');
+// The row's price is the cheapest offer OpenVibe may sell (server/offer-rights.js), as on the model page: a price
+// with no resale agreement on file is the provider's own, never the model's price here (plan 398).
 const best = (m) =>
     [...(m.offers || [])]
-        .filter((o) => o.price)
+        .filter((o) => o.price && sellable(o))
         .sort(
             (a, b) => a.price.in + a.price.out - b.price.in - b.price.out,
         )[0] ||
-    (m.offers || [])[0] ||
+    (m.offers || []).find(sellable) ||
     {};
+const sold = (m) => (m.offers || []).some(sellable);
 const chat = (m) =>
     `https://openvibe.chat/vibe?models=${encodeURIComponent(id(m))}`;
 const rank = (m) =>
@@ -79,12 +83,13 @@ function table(models, searchMeta = null) {
             (m.offers || []).some(free) ? kit.badge('Free to try') : (m.offers || []).some(paused) ? kit.badge('Free paused') : '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
+            (m.offers || []).length && !sold(m) ? kit.badge('Not sold here', 'warn') : '',
         ].filter(Boolean).join(' ');
         // Only what was measured: a fact with no value is left out, never a dash (the owner, 11-16).
         const fact = (label, value) => (value == null || value === '–' || value === '– / –' ? '' : `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`);
         return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}">${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${badges ? `<span class="xm-badges">${badges}</span>` : ''}</div>`
             + `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${found ? fact('Quality', found.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : 'Not measured') : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`
-            + `<p class="xm-acts">${kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } })} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
+            + `<p class="xm-acts">${sold(m) ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
     }).join('')}</ul>`;
 }
 // What each way of calling costs, in the reader's words (home's Pricing section and /pricing). Opus, 11-09.

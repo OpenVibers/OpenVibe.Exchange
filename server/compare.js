@@ -247,7 +247,9 @@ function summaryOf(model, catalog, quality) {
         price: best ? {
             in: best.price.in, out: best.price.out, cached: best.price.cached, blended: best.blended,
             per: best.price.per, currency: best.price.currency, provider: best.provider_name,
-        } : { available: false, reason: offers.length ? 'No offer has a per-token price.' : 'No live offer.' },
+        } : { available: false, reason: !offers.length ? 'No live offer.'
+            : priced.length ? 'No offer OpenVibe may sell has a per-token price: no resale agreement is on file for the priced ones.'
+                : 'No offer has a per-token price.' },
         price_range: priced.length ? {
             min_in: Math.min(...priced.map((o) => o.price.in)), max_in: Math.max(...priced.map((o) => o.price.in)),
             min_out: Math.min(...priced.map((o) => o.price.out)), max_out: Math.max(...priced.map((o) => o.price.out)),

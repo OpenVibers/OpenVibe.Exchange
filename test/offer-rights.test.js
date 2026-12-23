@@ -2,7 +2,7 @@
 // Plan 398: an offer OpenVibe has no resale agreement for is listed, never sold. AI calls every hosted API
 // "first-party" (trust), so the resale standing is read from the offer's access; a missing or unknown access is
 // "not verified", never allowed. Checked on every place that picks a price or a tier: the model page, the model
-// rows, /why, Compare, the run estimate's price, the arena's rankings and its round picker, model search, the model
+// rows (the live / and /models included), /why, Compare, the run estimate's price, the arena's rankings and its round picker, model search, the model
 // directory and the judge panel.
 //   node test/offer-rights.test.js
 const assert = require('assert');
@@ -15,6 +15,7 @@ const { priceOf } = require('../server/http/estimate');
 const { candidatesOf } = require('../server/detect/panel');
 const { withLiveCatalog } = require('../server/model-directory');
 const { rankingsPage } = require('../server/views/arena');
+const platform = require('../server/views/platform');
 const { boot } = require('./helpers/boot');
 const { createFakeAi } = require('./helpers/ai');
 const { createFakeBench } = require('./helpers/bench');
@@ -63,6 +64,25 @@ assert.ok(!/Try it/.test(row), 'and has no Try it');
 const front = home({ catalog: { models: [unsold, model([offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5)], 'qwen/qwen3-plus', 'Qwen3 Plus')] }, usage: {}, viewer: null });
 assert.ok(!/\$0\.10/.test(front), 'the home page never prints the unsold price as a best price');
 
+// 3b. The live / and /models rows (server/views/platform.js, the pages people open): the price is the cheapest sold
+// one, and a model with no sold offer says so, with no price and no Try in Chat.
+const livePlus = model([offer('dashscope', 'UNVERIFIED', 0.01), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5)], 'qwen/qwen3-plus', 'Qwen3 Plus');
+const liveRows = (html) => Object.fromEntries((html.match(/<li class="xm-row">[\s\S]*?<\/li>/g) || [])
+    .map((li) => [(li.match(/<a href="\/models\/[^"]*">([^<]*)<\/a>/) || [])[1], li]));
+for (const [where, html] of [['/', platform.home({ catalog: { models: [unsold, livePlus] }, usage: null, viewer: null })],
+    ['/models', platform.modelsPage({ catalog: { models: [unsold, livePlus] } })]]) {
+    const rows = liveRows(html);
+    assert.ok(rows['Qwen3 Max'] && rows['Qwen3 Plus'], `${where}: both models are listed`);
+    assert.match(rows['Qwen3 Plus'], /\$0\.5 \/ \$1</, `${where}: the row prints the sold price`);
+    assert.ok(!/\$0\.01/.test(rows['Qwen3 Plus']), `${where}: never the cheaper unsold one`);
+    assert.match(rows['Qwen3 Plus'], /Try in Chat/, `${where}: a sold model keeps Try in Chat`);
+    assert.match(rows['Qwen3 Max'], /Not sold here/, `${where}: a model with no sold offer says so`);
+    assert.ok(!/\$0\.1\b/.test(rows['Qwen3 Max']) && !/Try in Chat/.test(rows['Qwen3 Max']), `${where}: with no price and no Try in Chat`);
+    assert.ok(!/Not sold here/.test(rows['Qwen3 Plus']), `${where}: the sold model is not marked`);
+}
+const cheapChip = platform.modelsPage({ catalog: { models: [model([offer('dashscope', 'UNVERIFIED', 0.1), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 5)])] }, query: { price: 'cheap' } });
+assert.ok(!(cheapChip.match(/<li class="xm-row">/g) || []).length, '/models?price=cheap: an unsold price does not put a model under $2');
+
 // 4. The twin paths: the estimate's price, the judge panel, the directory and the arena take only a sellable offer.
 assert.deepStrictEqual(priceOf('credits', null, mixed), { in: 0.5, out: 1 }, 'the estimate prices the agreed offer, not the unsold one');
 assert.strictEqual(priceOf('credits', null, unsold), null, 'and nothing when none is sold');
@@ -87,6 +107,12 @@ assert.ok(why.includes('deepinfra') && !why.includes('dashscope') && !why.includ
     assert.deepStrictEqual([by.deepinfra.tier, by.deepinfra.sellable], ['authorized', true], 'Compare: the agreed offer is authorized');
     assert.strictEqual(out.model.price.in, 0.5, 'Compare: the model price is the sold one');
     assert.deepStrictEqual([out.model.tiers['first-party'], out.model.tiers.other], [0, 2], 'Compare: the tier counts follow access');
+    // A model whose priced offers are all unsold has no price, and the reason says why, not that nothing is priced.
+    const unsoldCompare = createCompare({ ai: { catalog: async () => ({ generated_at: '2026-12-23T00:00:00Z', models: [unsold] }) }, bench: { board: async () => ({ rows: [] }) } });
+    const lone = (await unsoldCompare.methods.model('qwen/qwen3-max')).model;
+    assert.deepStrictEqual([lone.price.available, lone.priced_offers], [false, 1], 'Compare: no sold price, one priced offer');
+    assert.match(lone.price.reason, /may sell/, 'Compare: the reason names the resale standing');
+    assert.ok(!/^No offer has a per-token price/.test(lone.price.reason), 'Compare: never "no offer has a per-token price" beside a priced offer');
 
     // The rankings print the cheapest sold price beside a model, and "not sold here" (never "free capacity") without one.
     const board = { rows: [{ subject: 'qwen/qwen3-max', elo: 1100, games: 5, win_rate: 0.5 }, { subject: 'qwen/qwen3-lite', elo: 1050, games: 5, win_rate: 0.5 }] };
