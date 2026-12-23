@@ -596,6 +596,13 @@ html[data-ov-motion="off"] .xs-out { animation: none; }
 .xpr-list .xpr-t > span { color: var(--ovk-muted); }
 .xpr-list .xpr-ic { color: var(--ovk-accent); }
 .ovk-section > .xpr-note, .xpr > .xpr-note { margin: 12px 16px 14px; }
+/* From price to your first call (/pricing, /models): each row's name is its link, a 44px target, and its cap and its
+   approval are their own lines that wrap on a phone. */
+.xpr-path { margin-top: 24px; }
+.xpr-path > h2 { margin: 0 2px 10px; font-size: 1.1rem; }
+.xpr-path .xpr-go { display: inline-flex; align-items: center; min-height: 44px; color: var(--ovk-accent); font-weight: 600; overflow-wrap: anywhere; }
+.xpr-path .xpr-term { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.xpr-path .xpr-term b { color: var(--ovk-text); font-weight: 600; }
 /* The chevron points down, and up when open. */
 .xp-q-chev { transform: rotate(90deg); }
 .xp-q[open] .xp-q-chev { transform: rotate(-90deg); }

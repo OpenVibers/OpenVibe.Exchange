@@ -97,6 +97,29 @@ const PRICING = [
 ];
 const pricingRows = () => `<ul class="xpr-list">${PRICING.map(([icon, name, what]) => `<li><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-t"><strong>${esc(name)}</strong><span>${esc(what)}</span></span></li>`).join('')}</ul>`
     + '<p class="xpr-note">Every price shows before you call, and you pay only for what you use, from your Vibes.</p>';
+// From a price to a call (plan item 157): the public pages lead to the key, the usage, the own endpoint and the GPU
+// quote, and each says its cap and who says yes before anything is spent. The words follow what those pages enforce:
+// a key's monthly cap (dashboard.js), a service's yes and caps (/privacy/spending), Billing's hold and the owner's GPU
+// cap (/own), and a quote that rents nothing while renting stays off until the owner sets a key and a cap.
+const CALL_PATH = [
+    ['key', 'API keys', '/dashboard/keys#new', 'Make a key for the endpoint. It shows once.',
+        'Each key has a monthly cap you set, and calls stop at it. A $0 key calls free models only.',
+        'You make each key and can revoke it at any time.'],
+    ['chart', 'Usage', '/dashboard/usage', 'What you spent, by key, model and day, as CSV too.',
+        'It spends nothing: it shows what your key and service caps let through.',
+        'A service pays from your Vibes only after you say yes in Privacy, with a cap a task and a day.'],
+    ['server', 'Your own endpoint', '/own', 'A private GPU for one model or your own weights, by the hour.',
+        "Billing holds the worst case before a GPU is rented, the owner's monthly GPU cap is checked first, and it stops after your idle minutes.",
+        'Nothing starts until you press Start, and it stays off until the owner turns it on.'],
+    ['gauge', 'GPU quote (dry run)', '/own#quote', 'Price a GPU for a model before you rent one.',
+        'A quote spends nothing: no GPU starts and no Vibes are charged.',
+        'Renting is off by default. The owner must set a provider key and a monthly cap first.'],
+];
+function callPath() {
+    const rows = CALL_PATH.map(([icon, name, href, what, cap, yes]) => `<li><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-t"><a class="xpr-go" href="${esc(href)}">${esc(name)}</a>`
+        + `<span>${esc(what)}<span class="xpr-term"><b>Cap:</b> ${esc(cap)}</span><span class="xpr-term"><b>You approve:</b> ${esc(yes)}</span></span></span></li>`).join('');
+    return `<section class="xpr xpr-path" aria-labelledby="xpr-path-h"><h2 id="xpr-path-h">From price to your first call</h2><ul class="xpr-list">${rows}</ul></section>`;
+}
 function pricing() {
     return section('Pricing', pricingRows());
 }
@@ -182,7 +205,7 @@ function computePage({ prices = [], checked_at, now = Date.now() }) {
 }
 /** /pricing: the page, with its head (it had no h1). */
 function pricingPage() {
-    return `<div class="ex-wrap xp">${kit.head({ title: 'Pricing', sub: 'What a call costs, before you make it.' })}<section class="xpr">${pricingRows()}</section></div>`;
+    return `<div class="ex-wrap xp">${kit.head({ title: 'Pricing', sub: 'What a call costs, before you make it.' })}<section class="xpr">${pricingRows()}</section>${callPath()}</div>`;
 }
 /** A model's name as a person reads it: a raw id ("qwen/qwen4-max") becomes "Qwen4 Max"; a real name is kept. */
 const UPPER = new Set(['gpt', 'oss', 'glm', 'ai', 'vl', 'tts', 'asr', 'llm', 'xl']);
@@ -326,6 +349,6 @@ function modelsPage({ catalog, query = {}, searchResults = null }) {
     // Filters that match nothing go last (still there, still saying 0), so the row starts with what narrows.
     const ordered = [...chips.filter((c) => !c.includes('is-empty')), ...chips.filter((c) => c.includes('is-empty'))];
     const sub = rows.length ? `${rows.length} to call now · live prices, measured speed` : 'None to call now match · the registry is below';
-    return `<div class="ex-wrap xp xm-page">${kit.head({ title: 'Models', sub })}${unavailable(catalog)}<div class="xm-find">${filters}<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">${ordered.join('')}</nav></div>${table(rows, searchMeta)}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
+    return `<div class="ex-wrap xp xm-page">${kit.head({ title: 'Models', sub })}${unavailable(catalog)}<div class="xm-find">${filters}<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">${ordered.join('')}</nav></div>${table(rows, searchMeta)}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
 }
-module.exports = { computePage, home, modelsPage, pricing, pricingPage, table };
+module.exports = { callPath, computePage, home, modelsPage, pricing, pricingPage, table };
