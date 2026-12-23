@@ -61,10 +61,12 @@ const { raw } = require('./render/html');
 
 const accountDataLib = require('./identity/account-data');
 const { createNetworkSender } = require('openvibe-sdk/account-data');
-const { createAnalyticsCollector } = require('./analytics');
+const analytics = require('openvibe-sdk/analytics');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const VERSION = require('../package.json').version;
+// The prefixes app.use() mounts routers at below, as written, so request counting names a route by its template.
+const MOUNTS = ['/auth', '/internal/events', '/shared', '/api/v1/arena', '/api/v1/detect', '/api/v1/analysis', '/api/v1/compare', '/api/v1/estimate', '/api/v1', '/api'];
 const { createHttpTelemetry } = require('openvibe-sdk/service');
 const { createPgTelemetrySink } = require('openvibe-sdk/telemetry');
 
@@ -153,10 +155,14 @@ async function createApp(opts = {}) {
     app.locals.metrics = metrics.registry;
     ctx.telemetry = createHttpTelemetry({ service: 'exchange', sink: opts.telemetrySink || createPgTelemetrySink({ db: s.db, log }), skipPrefixes: ['/shared'], intervalMs: 60_000 });
     app.use(ctx.telemetry.middleware());
-    // Analytics P1 (plan-analytics-1219): one bounded event per finished request, env-gated and inert
-    // when unconfigured. Created once per app from config.analytics (see server/analytics.js).
-    ctx.analytics = opts.analytics !== undefined ? opts.analytics : createAnalyticsCollector({ config, fetchImpl, log });
-    if (ctx.analytics) app.use(ctx.analytics);
+    // Request counting (openvibe-sdk analytics.forService): one bounded event per finished request to Network's
+    // ingest, before the routes. Null, nothing mounted, without ANALYTICS_INGEST_URL, in a drill or half-configured.
+    ctx.traffic = analytics.forService({
+        service: 'OpenVibe.Exchange', baseUrl: config.baseUrl, networkUrl: config.networkInternalUrl,
+        clientId: config.oauth.clientId, clientSecret: config.oauth.clientSecret, drill: config.drill, mounts: MOUNTS,
+        ingestUrl: config.analytics.ingestUrl, visitorKey: config.analytics.visitorKey, log, ...(opts.fetchImpl ? { fetch: fetchImpl } : {}),
+    });
+    if (ctx.traffic) app.use(ctx.traffic);
     app.locals.ctx = ctx;
 
     const valkey = opts.valkey !== undefined ? opts.valkey : (config.valkey.url ? require('openvibe-sdk/valkey').createValkey({ url: config.valkey.url, prefix: config.valkey.prefix, log }) : null);

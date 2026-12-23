@@ -53,7 +53,7 @@ function load(env = process.env) {
 
         // Analytics P1 collect (plan-analytics-1219): the SDK collector posts one bounded event per finished
         // request to Network's ingest with Exchange's own service token (network.analytics.ingest). Unset
-        // ANALYTICS_INGEST_URL: off, nothing mounted or sent (see ./analytics.js).
+        // ANALYTICS_INGEST_URL: off, nothing mounted or sent (analytics.forService in ./app.js).
         analytics: {
             ingestUrl: trim(env.ANALYTICS_INGEST_URL || ''),
             visitorKey: String(env.ANALYTICS_VISITOR_KEY || '').trim(),

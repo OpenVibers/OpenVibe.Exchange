@@ -20,9 +20,9 @@ function createLifecycle({ server, ctx, exit, signals, timers = [], extra = [] }
             () => { for (const t of timers) clearInterval(t); },
             () => ctx.keys.client.stop(),
             async () => { clearInterval(ctx.telemetryTick); if (ctx.retention) await ctx.retention.stop(); if (ctx.telemetry) await ctx.telemetry.stop(); },
-            async () => { if (ctx.analytics) await ctx.analytics.stop(); },
             () => ctx.s.close(),
             ...extra,
+            () => ctx.traffic?.stop(),
         ],
     });
 }
