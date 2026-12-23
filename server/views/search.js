@@ -9,6 +9,7 @@
 const kit = require('openvibe-shared/kit');
 const { esc } = require('../render/html');
 const { asset } = require('../render/layout');
+const research = require('./research');
 
 // What a picture's reuse rights say, in plain words, from the result's rights (OpenVibe.AI, plan §W.2 step 1). A web
 // discovery result grants nothing; a provider's licence is not an open licence; an open licence names its conditions.
@@ -270,9 +271,11 @@ function codeCard(q, depth, answer, apiBase) {
  * and answers with every source named (AI research.deep_dive); the search above stays the quick look.
  */
 function diveCard(q, depths) {
-    const list = (depths && depths.length ? depths : [{ key: 'quick', label: 'Quick', price_usd: 0.1, pages: 8 }, { key: 'thorough', label: 'Thorough', price_usd: 0.3, pages: 16 }, { key: 'expert', label: 'Expert', price_usd: 0.8, pages: 30 }]);
+    // AI's depths, or the deep dive's own fallback, whose prices are examples and say so (plan 157).
+    const list = research.depthsOf(depths);
+    const example = list.some((d) => d.example) ? `<p class="xs-dive-example">${kit.badge('Example')} ${esc(research.EXAMPLE_NOTE)}</p>` : '';
     const dollars = (n) => `$${Number(n || 0).toFixed(2)}`;
-    return `<section class="xs-dive" aria-labelledby="xs-dive-h"><div class="xs-dive-text"><h2 id="xs-dive-h">${kit.icon('spark')}<span>Deep dive this</span></h2><p>We plan the questions an expert would ask, read the best pages in full, and answer with every source named.</p></div>`
+    return `<section class="xs-dive" aria-labelledby="xs-dive-h"><div class="xs-dive-text"><h2 id="xs-dive-h">${kit.icon('spark')}<span>Deep dive this</span></h2><p>We plan the questions an expert would ask, read the best pages in full, and answer with every source named.</p>${example}</div>`
         + `<form method="post" action="/deep-dive" class="xs-dive-form"><input type="hidden" name="question" value="${esc(q)}">`
         + `<fieldset class="xs-dive-depths"><legend class="ex-sr">How deep</legend>${list.map((d, i) => `<label><input type="radio" name="depth" value="${esc(d.key)}"${i === 0 ? ' checked' : ''}><span><b>${esc(d.label || d.key)}</b><small>${esc(String(d.pages || ''))} pages · ${esc(dollars(d.price_usd))}</small></span></label>`).join('')}</fieldset>`
         + `${kit.button({ label: 'Deep dive', type: 'submit', icon: 'spark' })}</form></section>`;

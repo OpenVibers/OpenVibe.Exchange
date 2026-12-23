@@ -742,6 +742,9 @@ body.ex-companion-shell > main.ex { flex: 1; min-height: 0; display: flex; }
 .dd-depth-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
 /* A kit section pads only its heading and note: the cards and the steps keep their own inset. */
 .ovk-section > .dd-depth-list { margin: 6px 14px 14px; }
+/* The line over depths whose prices are examples (AI did not send its own): inset like the cards it sits over. */
+.ovk-section > .ovk-notice:has(+ .dd-depth-list) { margin: 6px 14px 0; }
+.dd-depth-price .ovk-badge { vertical-align: middle; }
 .ovk-section .dd-what { margin: 8px 14px 6px; }
 .dd-depths { border: 0; margin: 0; padding: 0; }
 .dd-depths legend { margin-bottom: 8px; font-weight: 700; }

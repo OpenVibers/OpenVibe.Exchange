@@ -31,6 +31,7 @@ const metricsView = require('../views/metrics');
 const platform = require('../views/platform');
 const decisionsView = require('../views/decisions');
 const credentialViews = require('../views/credentials');
+const creationViews = require('../views/creations');
 
 const PUBLIC_CACHE = cache.htmlHeaders({ maxAge: 60 });
 const COMPOSER_HEAD = raw(`<link rel="stylesheet" href="${ovServe.url('thread.css')}"><script src="${ovServe.url('ov-composer.js')}" defer></script>`);
@@ -1002,6 +1003,17 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
             }
         }
         return res.redirect(303, '/uncensored');
+    });
+
+    // ── What AI can make ─────────────────────────────────────
+    r.get('/creations', async (req, res) => {
+        const data = await ai.creations();
+        return page(req, res, {
+            index: true, cache: PUBLIC_CACHE, agentLayer: true,
+            title: 'What AI can make',
+            description: 'Everything OpenVibe.AI can make across the network: type, what you need first, where it lands, and whether it has been verified.',
+            body: raw(creationViews.creationsPage(data)),
+        });
     });
 
     // ── AI in OpenVibe ───────────────────────────────────────
