@@ -15,6 +15,9 @@
  */
 const { esc } = require('../render/html');
 
+/** A word table's own entry, never Object.prototype's: AI's `constructor` or `toString` is a value this page does not know. */
+const own = (table, key) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined);
+
 /** Where one reading is: [label, tone, what it means]. `queued` alone never says whether anything sends it. */
 const DELIVERY = {
     sending: ['Sending', 'warn', 'On its way to Billing now.'],
@@ -28,8 +31,8 @@ const DELIVERY = {
  * the outbox no longer holds as { state: 'sent', pruned: true }; a missing row is no acknowledgement (expiry removes
  * readings Billing never took), so that reads as not in AI, never as sent. */
 const FROM_STATE = { sent: 'sent', failed: 'refused', unknown: 'unknown' };
-const deliveryOf = (r = {}) => (DELIVERY[r.delivery] ? r.delivery : r.pruned || r.missing ? 'unknown'
-    : FROM_STATE[r.state] || (r.state === 'queued' ? 'queued' : 'unknown'));
+const deliveryOf = (r = {}) => (own(DELIVERY, r.delivery) ? r.delivery : r.pruned || r.missing ? 'unknown'
+    : own(FROM_STATE, r.state) || (r.state === 'queued' ? 'queued' : 'unknown'));
 const QUEUED = ['Waiting to send', 'warn', 'AI has not said whether anything is sending it.'];
 const wordsOf = (d) => DELIVERY[d] || QUEUED;
 
@@ -64,7 +67,7 @@ const PIPE = {
     held: ['Held in AI', 'warn', 'AI keeps readings, but nothing on this host sends them to Billing. They wait until sending is set up, or end with their run.'],
     off: ['Off', '', 'AI makes no Billing readings here (USAGE_SAMPLES=off).'],
 };
-const pipeOf = (b) => (PIPE[b.delivery] ? b.delivery : b.relay ? 'on' : b.enabled ? 'held' : 'off');
+const pipeOf = (b) => (own(PIPE, b.delivery) ? b.delivery : b.relay ? 'on' : b.enabled ? 'held' : 'off');
 const unavailable = (what) => `<p class="exc-usage-note">${esc(`AI did not answer for ${what} in time. The rest of the page is complete; try again in a minute.`)}</p>`;
 
 /** The Usage page's Billing readings: the whole pipe, counts by where they are, and the last send errors. */
@@ -98,7 +101,7 @@ ${rows ? `<div class="ovk-table-wrap ovk-table--stack" role="region" aria-label=
 }
 
 const METRIC = { 'input-tokens': 'Input tokens', 'cached-input-tokens': 'Cached input tokens', 'output-tokens': 'Output tokens' };
-const metricWords = (m) => { const s = String(m || ''); const i = s.indexOf(':'); const k = i < 0 ? s : s.slice(0, i); return { what: METRIC[k] || k || 'Unknown', model: i < 0 ? '' : s.slice(i + 1) }; };
+const metricWords = (m) => { const s = String(m || ''); const i = s.indexOf(':'); const k = i < 0 ? s : s.slice(0, i); return { what: own(METRIC, k) || k || 'Unknown', model: i < 0 ? '' : s.slice(i + 1) }; };
 const day = (ms) => { const x = num(ms); return x == null || x >= 8.64e15 ? '' : new Date(x).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }); };
 /** When an allowance starts again, in words: a one-time allowance never does. */
 function resetsWords(f) {

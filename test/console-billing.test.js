@@ -82,4 +82,17 @@ for (const pipe of [{ enabled: true, relay: false, delivery: 'held' }, { enabled
 // acknowledgement (expiry removes readings Billing never took), so it reads "Not in AI", never "Billing has it".
 const pruned = text(runsSection({ run: { ...run, explain: { usage_readings: [{ idempotency_key: key(1), state: 'sent', pruned: true }] } } }));
 assert.ok(/Reading 1 Not in AI AI no longer keeps this reading\. That does not mean Billing has it/.test(pruned) && !/\bSent\b/.test(pruned), `a pruned reading is not "sent": ${pruned.slice(pruned.indexOf('Billing readings'))}`);
+// A value AI sends that this page does not know reads as unknown, even when it names an Object.prototype key: a
+// delivery of "constructor" or "toString" once threw, and the whole Runs or Usage page answered 502.
+for (const odd of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const one = text(runsSection({ run: { ...run, explain: { usage_readings: [{ idempotency_key: key(1), state: odd, delivery: odd }] } } }));
+    assert.ok(/Reading 1 Not in AI/.test(one) && one.includes('ai.complete'), `a reading in "${odd}" reads as not in AI: ${one.slice(one.indexOf('Billing readings'))}`);
+    const queued = text(runsSection({ run: { ...run, explain: { usage_readings: [{ idempotency_key: key(1), state: 'queued', delivery: odd }] } } }));
+    assert.ok(/Reading 1 Waiting to send/.test(queued), `a queued reading in "${odd}" waits: ${queued.slice(queued.indexOf('Billing readings'))}`);
+    const odds = text(usageSection(report({ billing_readings: { enabled: true, relay: false, delivery: odd, counts: { queued: 7, retrying: 2, sent: 40, failed: 1 }, failures: [{ ...heldErr, state: odd, delivery: odd }] },
+        free_allowance: [{ subject: 'service:chat', provider: 'cerebras', metric: `${odd}:gemma-4`, period_end: 0, free_used: 1, free_allowance: 2, bonus: 0, remaining: 1, resets: odd }] }), { now: NOW }));
+    assert.ok(/Billing readings Held in AI/.test(odds) && /Held in AI 7 /.test(odds) && /Last send errors.* Not in AI 2026-12-22/.test(odds),
+        `the pipe in "${odd}" reads from relay and enabled: ${odds.slice(odds.indexOf('Billing readings'), odds.indexOf('Billing readings') + 300)}`);
+    assert.ok(!/function|native code|\[object/.test(odds) && new RegExp(`Chat Service cerebras ${odd} gemma-4 1 2 1 Unknown`).test(odds), `a metric "${odd}" is said as it is: ${odds.slice(odds.indexOf('Free allowance'))}`);
+}
 console.log('console-billing: readings in words on Runs and Usage, a free allowance that never resets says Never');
