@@ -6,9 +6,11 @@
  * its link. A run opens as a summary of the same, with its input and output below.
  *
  * Data: AI's /api/v1/admin/console/runs ({ rows, next, filters, facets, invalid_filters }) and
- * /api/v1/admin/console/run ({ run, input, output, requests }).
+ * /api/v1/admin/console/run ({ run, input, output, requests }); a run's Billing readings (run.explain.usage_readings)
+ * read as where each one is (views/console-billing.js).
  */
 const { esc } = require('../render/html');
+const { runReadings } = require('./console-billing');
 
 const STATUS = {
     succeeded: ['Worked', 'ok'], cached: ['From the cache', 'ok'], running: ['Running', 'warn'], queued: ['Waiting', 'warn'],
@@ -57,14 +59,24 @@ ${rows.map((r) => `<tr><td><a href="/console/runs/${encodeURIComponent(r.id)}">$
     return `${filtersForm(f, data.facets || {})}${bad}${table}${more}`;
 }
 
+/** AI's run is nested (workflow.key, usage.tokens_in, provenance.provider, error.code); a list row is flat. Read both. */
+function flatRun(x) {
+    const u = x.usage || {}, p = x.provenance || {};
+    return { ...x, workflow_key: x.workflow_key || (x.workflow && x.workflow.key), requester_type: x.requester_type || (x.requester && x.requester.type),
+        requester_id: x.requester_id || (x.requester && x.requester.id), provider_key: x.provider_key || p.provider, model_key: x.model_key || p.model,
+        fallback_used: x.fallback_used || p.fallback_used, attempts: x.attempts ?? u.attempts, tokens_in: x.tokens_in ?? u.tokens_in,
+        tokens_out: x.tokens_out ?? u.tokens_out, cost_usd: x.cost_usd ?? u.cost_usd, error_code: x.error_code || (x.error && x.error.code) };
+}
+
 function runView(data) {
-    const r = data.run;
+    const r = data.run ? flatRun(data.run) : null;
     if (!r) return '<p class="exc-quiet">No such run.</p>';
     const row = (k, v) => (v === '' || v == null ? '' : `<dt>${esc(k)}</dt><dd>${v}</dd>`);
     return `<p><a href="/console/runs">All runs</a></p><dl class="exc-run">
 ${row('How it went', statusTag(r.status))}${row('Task', esc(r.workflow_key || ''))}${row('Asked by', esc(asker(r.requester_type, r.requester_id)))}
 ${row('Model', esc(model(r)))}${row('Attempts', esc(n(r.attempts)))}${row('Tokens in / out', `${n(r.tokens_in)} / ${n(r.tokens_out)}`)}
-${row('Cost', esc(money(r.cost_usd)))}${row('Problem', esc(r.error_code || ''))}${row('Started', esc(when(r.created_at)))}${row('Finished', esc(when(r.finished_at)))}</dl>`;
+${row('Cost', esc(money(r.cost_usd)))}${row('Problem', esc(r.error_code || ''))}${row('Started', esc(when(r.created_at)))}${row('Finished', esc(when(r.finished_at)))}</dl>
+${runReadings(r)}`;
 }
 
 function runsSection(data = {}) {

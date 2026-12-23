@@ -307,7 +307,9 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
             if (section === 'usage' && data && typeof data === 'object' && !Array.isArray(data)) {
                 // People and projects by name from Network (server/console-names.js): at most 30 lookups, about 2 s
                 // each, kept 10 minutes. A lookup that fails leaves only that name out ("A person · usr_01KK…").
-                const keys = [data.filters && data.filters.requester, ...(Array.isArray(data.byRequester) ? data.byRequester.map((g) => g && g.key) : [])].filter(Boolean);
+                // The free allowance's subjects come last, so the requesters keep their names when the 30 run out.
+                const keys = [data.filters && data.filters.requester, ...(Array.isArray(data.byRequester) ? data.byRequester.map((g) => g && g.key) : []),
+                    ...(Array.isArray(data.free_allowance) ? data.free_allowance.map((f) => f && f.subject) : [])].filter(Boolean);
                 try { data.names = await names.resolve(keys, { token: req.viewer.token, subject: req.viewer.subject }); } catch { data.names = {}; }
             }
             return page(req, res, section, data);
