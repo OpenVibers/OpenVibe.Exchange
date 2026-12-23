@@ -355,15 +355,18 @@ function createCompanionRoutes(ctx) {
     r.post('/c/:handle/:character/remix', async (req, res) => {
         if (!signedIn(req)) return signInPage(req, res, { title: 'Sign in to remix', text: 'A remix is a copy of somebody else&#39;s card, with their name on it.', next: '/companions' });
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
-        const original = await characters.bySlug(req.params.handle, req.params.character);
-        if (!original) return res.redirect(303, '/companions');
+        // The same gate as the card's page (privacy, then 18+): a card nobody shared is never copied, whatever its
+        // remix switch says, and a card that is not yours is copied only when its creator allows it.
+        const original = await cardFor(req, res);
+        if (!original) return undefined;
         if (!original.allow_remix) return page(req, res, { title: original.name, index: false, body: raw(views.characterPage({ card: original, allowRemix: false, problem: 'The creator has switched remixing off for this character.' })) }, 403);
         const copy = await characters.create({
             owner: owner(req), handle: handle(req), name: original.name, slug: original.slug,
             description: original.description, personality: original.personality, scenario: original.scenario,
             first_message: original.first_message, example_dialogue: original.example_dialogue,
             avatar_url: original.avatar_url, rating: original.rating, age: original.age, model: original.model,
-            tags: original.tags, remix_of: original.id, original_author: original.handle,
+            // The credit goes to the person who made the character first: a remix of a remix still names them.
+            tags: original.tags, remix_of: original.id, original_author: original.original_author || original.handle,
         });
         try {
             await sharing.register({ subject: owner(req) }, 'character', copy.id, await sharing.defaultOf(owner(req), 'character').catch(() => 'private'));
@@ -373,16 +376,30 @@ function createCompanionRoutes(ctx) {
         return res.redirect(303, '/c/' + encodeURIComponent(copy.handle) + '/' + encodeURIComponent(copy.slug));
     });
 
+    /**
+     * The card out. Your own card by its id; somebody else's only by its page address, through the same gate as its
+     * page (privacy, then 18+), and only when its creator allows copies: an export is a copy that leaves the site.
+     */
     r.get('/companions/:id/export', async (req, res) => {
         const id = String(req.params.id || '');
-        const card = await characters.get(owner(req), id).catch(() => null);
-        const found = card || await characters.bySlug((req.query.handle || ''), (req.query.slug || ''));
-        const target = found || (await characters.get(owner(req), id)) || null;
-        if (!target) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such card' }) + '</div>') }, 404);
+        let target = signedIn(req) ? await characters.get(owner(req), id) : null;
+        if (!target) {
+            const where = { handle: String(req.query.handle || ''), character: String(req.query.slug || '') };
+            const notFound = () => page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such card' }) + '</div>') }, 404);
+            if (!where.handle || !where.character) return notFound();
+            const card = await cardFor(req, res, where);
+            if (!card) return undefined;
+            if (card.id !== id) return notFound();
+            if (!card.allow_remix) {
+                return page(req, res, { title: card.name, index: false, body: raw(views.characterPage({ card, allowRemix: false, problem: 'The creator keeps copies of this character to themselves.' })) }, 403);
+            }
+            target = card;
+        }
         const format = req.query.format === 'png' ? 'png' : 'json';
-        const out = codec.exportCard(target, { format, spec: format === 'png' ? 'v3' : 'v3' });
+        const out = codec.exportCard(target, { format, spec: 'v3' });
         res.set('Content-Type', out.contentType);
         res.set('Content-Disposition', 'attachment; filename="' + out.filename + '"');
+        res.set('Cache-Control', 'private, no-store');
         return res.send(out.buffer);
     });
 
@@ -420,10 +437,9 @@ function createCompanionRoutes(ctx) {
     r.post('/c/:handle/:character/talk', async (req, res) => {
         if (!signedIn(req)) return signInPage(req, res, { title: 'Sign in to talk', text: 'Your chat stays in your account.', next: req.originalUrl });
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
-        const card = await characters.bySlug(req.params.handle, req.params.character);
-        if (!card) return res.redirect(303, '/companions');
-        const adultOk = await isAdult(req);
-        if (card.rating === 'adult' && !adultOk) return page(req, res, { title: '18+', index: false, body: raw(views.adultGate()) }, 403);
+        // The same gate as the card's page: a private card's name never lands in somebody else's chat list.
+        const card = await cardFor(req, res);
+        if (!card) return undefined;
         const chat = await companionChats.create({ owner: owner(req), characterId: card.id, title: card.name, settings: { model: card.model || null } });
         // A character whose Locker is on gets every new chat locked from its first message.
         const lock = await lockRow(card.id, owner(req)).catch(() => null);
@@ -436,8 +452,8 @@ function createCompanionRoutes(ctx) {
 
     // ── Memory and lorebooks: the panels of a character ─────────────────────
     /** The card a page is about, with the same sharing and 18+ rules as its own page. */
-    async function cardFor(req, res) {
-        const card = await characters.bySlug(req.params.handle, req.params.character);
+    async function cardFor(req, res, where = req.params) {
+        const card = await characters.bySlug(where.handle, where.character);
         if (!card) {
             page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such character', text: 'There is no card at this address.' }) + '</div>') }, 404);
             return null;

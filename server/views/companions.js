@@ -109,7 +109,9 @@ function characterPage({ card, tags = [], viewer = null, mine = false, problem =
         + '<header class="ex-companion-head">'
         + (card.avatar_url ? '<img class="ex-companion-avatar" src="' + esc(card.avatar_url) + '" alt="" width="96" height="96">' : monogram(card.name, 'ex-companion-avatar ex-mono'))
         + '<div><h1>' + esc(card.name) + '</h1>'
-        + '<p class="ex-companion-by">by <span>' + esc(card.handle) + '</span>' + (card.rating === 'adult' ? ' <span class="ex-chip ex-chip-18">18+</span>' : '') + '</p></div></header>'
+        + '<p class="ex-companion-by">by <span>' + esc(card.handle) + '</span>'
+        + (card.original_author ? ' · remix of a character by <span class="ex-companion-credit">' + esc(card.original_author) + '</span>' : '')
+        + (card.rating === 'adult' ? ' <span class="ex-chip ex-chip-18">18+</span>' : '') + '</p></div></header>'
         + (problem ? kit.notice({ kind: 'error', text: problem }) : '')
         + (notice ? kit.notice({ kind: 'info', text: notice }) : '')
         + (card.description ? '<p class="ex-companion-desc">' + esc(card.description) + '</p>' : '')
@@ -123,10 +125,20 @@ function characterPage({ card, tags = [], viewer = null, mine = false, problem =
         + section('Example dialogue', card.example_dialogue)
         + (card.model ? '<p class="ex-companion-model">Works best on <b>' + esc(card.model) + '</b>. You can pick any model or preset when you talk.</p>' : '')
         + (card.voice ? '<p class="ex-companion-voice">Speaks in the voice <b>' + esc(card.voice) + '</b>: its answers are read aloud in it.</p>' : '')
-        + '<p class="ex-companion-meta">' + remixes + ' remix' + (remixes === 1 ? '' : 'es')
-        + ' · <a class="ex-companion-export" href="/companions/' + esc(card.id) + '/export?format=json">Export JSON</a>'
-        + ' · <a class="ex-companion-export" href="/companions/' + esc(card.id) + '/export?format=png">Export PNG</a></p>'
+        + '<p class="ex-companion-meta">' + remixes + ' remix' + (remixes === 1 ? '' : 'es') + exportLinks(card, { mine, allowRemix }) + '</p>'
         + '</article></div>';
+}
+
+/**
+ * The export links: always on your own card; on somebody else's only when its creator allows copies, and by the
+ * card's address, so the export goes through the same gate as the page.
+ */
+function exportLinks(card, { mine = false, allowRemix = true } = {}) {
+    if (!mine && !allowRemix) return '';
+    const where = mine ? '' : '&handle=' + encodeURIComponent(card.handle) + '&slug=' + encodeURIComponent(card.slug);
+    const href = (format) => '/companions/' + encodeURIComponent(card.id) + '/export?format=' + format + where;
+    return ' · <a class="ex-companion-export" href="' + esc(href('json')) + '">Export JSON</a>'
+        + ' · <a class="ex-companion-export" href="' + esc(href('png')) + '">Export PNG</a>';
 }
 
 /** The gate for an 18+ card: the person must be signed in with the 18+ confirmation. */
