@@ -7,6 +7,7 @@
  * read is unavailable the page says so and shows no invented figure.
  */
 const kit = require('openvibe-shared/kit');
+const thread = require('openvibe-shared/thread');
 const glyphs = require('openvibe-shared/glyphs');
 const GO = glyphs.svg('arrow-right', { size: 16 });
 const { esc } = require('../render/html');
@@ -477,7 +478,7 @@ ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached p
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
-${panel({ title: 'Try it', id: 'try', body: `<p class="ex-actions">${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
+${panel({ title: 'Try it', id: 'try', body: `${tryComposer(model)}<p class="ex-actions">${kit.button({ href: chatModel(model), label: `Chat with ${model.name}`, kind: 'quiet' })} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
 ${kit.snippet({ code: sdk, id: 'model-sdk' })}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
@@ -544,23 +545,23 @@ ${kit.head({ title: chat ? 'A sealed chat' : 'A new sealed chat', sub: 'Your his
 </div>`;
 }
 
-function tryBox(model, viewer, { result, problem, text, adult }) {
-    const canTry = viewer && viewer.kind === 'user' && viewer.subject;
-    const blocked = model.uncensored && !adult;
-    if (blocked) {
-        return kit.card({ tone: 'wait', icon: 'shield', title: 'This is an uncensored model', text: 'Adults only, with the floor. Confirm you are 18 or over to use it.', html: '<p><a class="ovk-btn ovk-btn--primary" href="/uncensored">Read the floor and confirm</a></p>' });
-    }
-    if (!canTry) {
-        return `<div class="ex-signin">${kit.button({ href: `/auth/login?next=${encodeURIComponent(hrefOf(model))}`, label: 'Sign in to try it' })}<span class="ex-muted">Free daily allowance, no card.</span></div>`;
-    }
-    const paused = (model.offers || []).some(freePaused) && !(model.offers || []).some(freeTier);
-    return `<form class="ovk-form ex-try" method="post" action="${hrefOf(model)}/try">
-${problem ? kit.notice({ kind: 'error', text: problem }) : ''}${paused ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : ''}
-<label class="ex-label" for="try-text">Try ${esc(model.name)}</label>
-<textarea id="try-text" name="text" rows="4" maxlength="4000" required placeholder="Ask it anything. The answer is one run on your own allowance.${model.uncensored ? ' The floor applies.' : ''}">${esc(text)}</textarea>
-<div class="ex-try-row">${kit.button({ label: 'Send', type: 'submit' })}<span class="ex-muted">Free daily allowance; the run’s cost is shown with the answer.</span></div>
-</form>
-${result ? resultCard(result) : ''}`;
+/**
+ * Try it on a model page (plan 239): the Shared composer, the same box as Chat and the model search, in place of the
+ * old trial textarea. Sending opens OpenVibe.Chat with this model chosen and the words in its box: Chat's ?ask= fills
+ * a new chat and never sends it, so the run, the allowance and the 18+ floor stay Chat's. Words only (Chat's prefill
+ * takes no file), and no draft kept on this public page.
+ */
+const ASK_MAX = 1200;   // what Chat's prefill keeps (OpenVibe.Chat server/web/vibe-pages.js prefillOf)
+function tryComposer(model) {
+    const offers = model.offers || [];
+    const paused = offers.some(freePaused) && !offers.some(freeTier);
+    return `<div class="ex-try">${thread.composer({
+        action: CHAT, method: 'get', name: 'ask', id: 'model-try', label: `Ask ${model.name}`,
+        placeholder: `Ask ${model.name} anything`, sendLabel: 'Open in Chat', maxlength: ASK_MAX,
+        hidden: { models: model.slug },
+        note: paused ? FREE_PAUSED : 'Opens OpenVibe.Chat with this model and your words. You send it there.',
+        attrs: { 'data-ovc-no-draft': '', 'data-ovc-no-more': '', 'data-ovc-no-files': '' },
+    })}</div>`;
 }
 
 function policyText(p) {
@@ -570,24 +571,6 @@ function policyText(p) {
     if (p.retention_days != null) bits.push(p.retention_days === 0 ? 'no retention' : `kept ${p.retention_days} d`);
     if (p.region) bits.push(esc(p.region));
     return bits.join(' · ');
-}
-
-function resultCard(result) {
-    const privacy = answerPrivacy(result);
-    const facts = [
-        ['Offer', result.provider ? (INTERNAL.test(String(result.provider)) ? 'OpenVibe' : result.provider) : '–'],
-        ['Privacy', privacy ? `${privacy.label}${privacy.facts ? ` · ${privacy.facts}` : ''}` : '–'],
-        ['Cost', result.cost_usd == null ? '–' : `$${Number(result.cost_usd).toFixed(6)}`],
-        ['Latency', result.latency_ms == null ? '–' : ms(result.latency_ms)],
-        ['Tokens', `${count(result.tokens_in)} in · ${count(result.tokens_out)} out`],
-        ...(result.cached_input_percent == null ? [] : [['Cached input', `${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)`]]),
-        ['Run', result.run_id || '–'],
-    ];
-    return kit.receipt({
-        title: result.model ? `${result.model} answered` : 'The answer',
-        body: `<div class="ex-answer">${esc(result.content || '(no text)')}</div>`,
-        facts,
-    });
 }
 
 // ── API ────────────────────────────────────────────────────

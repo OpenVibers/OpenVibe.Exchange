@@ -173,7 +173,8 @@ async function createApp(opts = {}) {
                 frameAncestors: ["'none'"],
                 objectSrc: ["'none'"],
                 baseUri: ["'self'"],
-                formAction: ["'self'", 'https://openvibe.network'],
+                // A model page's Try it box opens OpenVibe.Chat with the model and the words (a GET to /vibe, plan 239).
+                formAction: ["'self'", 'https://openvibe.network', 'https://openvibe.chat'],
             },
         },
         frameguard: { action: 'deny' },
