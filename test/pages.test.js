@@ -76,6 +76,19 @@ const contracts = require('openvibe-contracts');
         assert.match(deadPage, /2 offers · 0 up now/);
     });
 
+    await check('/models keeps both the up-only "to call now" count and the shared scroll strip on its filters', async () => {
+        // Both sides of the merge with main 03879b25 edited the same line: this branch's count of models that answer
+        // now and main's data-ov-scroll strip on the filter row. One render must carry both.
+        const { modelsPage } = require('../server/views/platform');
+        const catalog = JSON.parse(JSON.stringify(createFakeAi().catalogData));
+        const listedCount = require('../server/views/exchange').chatModels(catalog).length;
+        const qwen = catalog.models.find((x) => x.slug === 'qwen/qwen3-32b');
+        for (const o of qwen.offers) o.status = 'down';
+        const html = modelsPage({ catalog, query: {} });
+        assert.ok(html.includes(`${listedCount - 1} to call now · live prices, measured speed`), 'a model whose every offer is down is not counted as callable');
+        assert.ok(html.includes('<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">'), 'the model filters stay a shared scroll strip');
+    });
+
     await check('the feeds agents read count only offers that answer now', async () => {
         const fake = createFakeAi();
         const deepseek = fake.catalogData.models.find((x) => x.slug === 'deepseek/deepseek-chat');
