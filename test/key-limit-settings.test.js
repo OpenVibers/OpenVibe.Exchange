@@ -20,6 +20,8 @@ const keys = {
 };
 const puts = [];
 let mode = 'ok';
+let written = () => {};
+let afterList = null;   // the slow write, held until the page has read the list again
 
 const stub = http.createServer((req, res) => {
     const chunks = [];
@@ -27,6 +29,8 @@ const stub = http.createServer((req, res) => {
     req.on('end', async () => {
         const json = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(body == null ? '' : JSON.stringify(body)); };
         if (req.url === '/api/v1/me/credentials' && req.method === 'GET') {
+            if (afterList) res.on('finish', afterList);
+            afterList = null;
             return json(200, { credentials: [
                 ...Object.entries(keys).map(([provider, limit]) => ({ id: provider, kind: 'api_key', provider, label: provider, hint: '9876', key: secret, limit: { ...limit, day: '2026-12-24' } })),
                 // A key read from an AI that has no limit yet: no `limit` on it.
@@ -39,12 +43,25 @@ const stub = http.createServer((req, res) => {
             const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
             puts.push({ provider: decodeURIComponent(m[1]), body, auth: req.headers.authorization });
             if (mode === 'gone') return json(404, { code: 'credential.not_found', detail: 'no openai key is stored' });
+            // An AI from before the limit has no such route: its own 404, not "no such key".
+            if (mode === 'old-ai') return json(404, { code: 'ai.not_found', detail: 'no route PUT ' + req.url });
+            // AI checks the zone as validTimeZone does (OpenVibe.AI server/key-day-limit.js).
+            if (body.time_zone != null && body.time_zone !== '') {
+                let known = /^[A-Za-z0-9_+/-]{1,64}$/.test(body.time_zone);
+                try { new Intl.DateTimeFormat('en-US', { timeZone: body.time_zone }); } catch { known = false; }
+                if (!known) return json(422, { code: 'input.invalid', detail: 'time_zone must be a time zone name, for example Europe/Berlin.' });
+            }
+            // AI is slow: the limit is written only after Exchange stopped waiting and read the list again.
+            if (mode === 'slow-write') await new Promise((r) => { afterList = r; });
             const amount = body.usd_per_day == null || body.usd_per_day === '' ? null : Number(body.usd_per_day);
             if (amount !== null && !(Number.isFinite(amount) && amount > 0 && amount <= 1000)) return json(422, { code: 'input.invalid', detail: 'The daily limit must be more than $0 and at most $1000, or empty for none.' });
             const k = keys[decodeURIComponent(m[1])];
             k.usd_per_day = amount;
             if (body.time_zone) k.time_zone = body.time_zone;
             if (mode === 'late') await new Promise((r) => setTimeout(r, 600));
+            if (mode === 'slow-write') written();
+            // AI writes the limit, then reading today's use for its answer fails: a 500 after the write.
+            if (mode === 'write-then-500') return json(500, { code: 'internal', detail: 'the day\'s use of the key could not be read' });
             return json(200, { provider: m[1], limit: k });
         }
         return json(404, { code: 'not_found' });
@@ -120,8 +137,44 @@ const stub = http.createServer((req, res) => {
         res = await post('openai', { usd_per_day: '7', time_zone: 'Europe/Berlin' });
         html = await res.text();
         assert.strictEqual(res.status, 200);
-        assert.ok(html.includes('could not save that limit. The amount shown is the one it has now.'));
+        assert.ok(!html.includes('could not save'), 'a late answer is not read as "not saved"');
+        assert.ok(html.includes('did not confirm that limit, so it may still be saved.'));
         assert.ok(formOf(html, 'openai').includes('value="7"'), 'the redraw reads AI again, so it shows the 7 AI saved');
+
+        // AI writes the limit only after Exchange stopped waiting and drew the page: the page drew the old amount, so it
+        // must not say that amount is the one AI has, nor that nothing was saved (here the limit is being cleared).
+        mode = 'slow-write';
+        keys.openai.usd_per_day = 3;
+        const landed = new Promise((r) => { written = r; });
+        res = await post('openai', { usd_per_day: '', time_zone: 'Europe/Berlin' });
+        html = await res.text();
+        await landed;
+        assert.strictEqual(keys.openai.usd_per_day, null, 'AI did clear the limit, after the page was drawn');
+        assert.ok(formOf(html, 'openai').includes('value="3"'), 'the page was drawn before AI wrote it');
+        assert.ok(!html.includes('could not save') && !html.includes('is the one it has now'), 'the old $3 is not claimed as what AI has');
+        assert.ok(html.includes('may still be saved. Reload this page in a moment'));
+
+        // A 500 that came after AI wrote the limit: the page shows the saved 9 and does not say it was not saved.
+        mode = 'write-then-500';
+        html = await (await post('openai', { usd_per_day: '9' })).text();
+        assert.strictEqual(keys.openai.usd_per_day, 9);
+        assert.ok(formOf(html, 'openai').includes('value="9"') && !html.includes('could not save'), 'no "could not save" beside the amount AI saved');
+
+        // An AI from before the limit (no route) answers 404: the key is still there, so it is not "no longer saved".
+        mode = 'old-ai';
+        html = await (await post('openai', { usd_per_day: '4' })).text();
+        assert.ok(!html.includes('no longer saved') && html.includes('could not save that limit'), 'an unknown route is not a removed key');
+
+        // A browser that cannot tell its zone reports "Etc/Unknown": that is not sent, so the amount still saves and AI
+        // keeps the zone it has (it is never typed by the person, who could not fix it).
+        mode = 'ok';
+        res = await post('openai', { usd_per_day: '8', time_zone: 'Etc/Unknown' });
+        assert.strictEqual(res.status, 303, 'the amount saves');
+        assert.deepStrictEqual(puts.at(-1).body, { usd_per_day: '8' });
+        assert.strictEqual(keys.openai.usd_per_day, 8);
+        assert.strictEqual(keys.openai.time_zone, 'Europe/Berlin');
+        res = await post('openai', { usd_per_day: '8', time_zone: 'x'.repeat(70) });
+        assert.deepStrictEqual([res.status, puts.at(-1).body], [303, { usd_per_day: '8' }], 'a zone longer than any name is not sent cut short');
 
         // Two clicks at once send the same amount twice; the result is the same limit.
         mode = 'ok';

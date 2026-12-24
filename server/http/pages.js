@@ -39,6 +39,12 @@ const RETIRED_PATHS = ['/listings', '/listings/*', '/submit', '/sandbox', '/sand
 
 const textOf = (s) => esc(String(s || '')).replace(/\n/g, '<br>');
 
+/** A time zone name this runtime knows (as AI checks it): anything else is not sent as the person's zone. */
+function timeZoneName(zone) {
+    if (typeof zone !== 'string' || !/^[A-Za-z0-9_+/-]{1,64}$/.test(zone)) return false;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; } catch { return false; }
+}
+
 function createPageRoutes(ctx) {
     const { config, ai, network, history, openapi, chats, adult, sharing, log } = ctx;
     const r = asyncRouter();
@@ -577,20 +583,27 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
     });
     // "Stop at $X a day" on one own key: AI checks the amount and the zone and saves both; empty is no limit. An empty
     // time_zone (no JavaScript) is not sent, so AI keeps the zone it has. Every outcome redraws from a fresh list read.
+    // The zone is the browser's, never typed by the person: one that is not a time zone name (a browser that cannot tell
+    // its own zone reports "Etc/Unknown") is not sent either, so it never stops the amount from saving.
     r.post('/privacy/credentials/:provider/limit', async (req, res) => {
         if (!signedIn(req)) return res.sendStatus(404);
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
         const body = req.body || {};
         const amount = String(body.usd_per_day == null ? '' : body.usd_per_day).trim();
-        const zone = String(body.time_zone == null ? '' : body.time_zone).trim().slice(0, 64);
-        const payload = { usd_per_day: amount === '' ? null : amount, ...(zone ? { time_zone: zone } : {}) };
+        const zone = String(body.time_zone == null ? '' : body.time_zone).trim();
+        const payload = { usd_per_day: amount === '' ? null : amount, ...(timeZoneName(zone) ? { time_zone: zone } : {}) };
         try {
             await ai.meRequest(req.viewer.token, `/api/v1/me/credentials/${encodeURIComponent(req.params.provider)}/limit`, { method: 'PUT', body: payload });
             return res.redirect(303, `/privacy/keys#key-${encodeURIComponent(req.params.provider)}`);
         } catch (err) {
-            const error = err && err.status === 404 ? 'That key is no longer saved. Nothing was changed.'
-                : err && err.status === 422 ? credentialFailure(err)
-                    : 'OpenVibe.AI could not save that limit. The amount shown is the one it has now.';
+            // Only AI's own "no such key" says the key is gone (an AI without the limit route answers 404 too). A refusal
+            // (4xx) saved nothing. No answer in time, or a 5xx, may still have saved it (AI writes the limit before it
+            // reads today's use for the answer), so the page does not say it was not saved.
+            const status = err && err.status;
+            const error = status === 404 && err.code === 'credential.not_found' ? 'That key is no longer saved. Nothing was changed.'
+                : status === 422 ? credentialFailure(err)
+                    : status >= 400 && status < 500 ? 'OpenVibe.AI could not save that limit. The amount shown is the one it has now.'
+                        : 'OpenVibe.AI did not confirm that limit, so it may still be saved. Reload this page in a moment to see the amount it has.';
             return credentialPage(req, res, { error }, 200);
         }
     });
