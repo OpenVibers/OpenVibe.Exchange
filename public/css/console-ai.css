@@ -256,10 +256,14 @@
 .exc-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border, #2b3a55); color: inherit; text-decoration: none; font-size: .88rem; }
 .exc-chip small { opacity: .7; }
 .exc-chip.is-on { border-color: var(--accent, #3b82f6); background: color-mix(in srgb, var(--accent, #3b82f6) 14%, transparent); }
+/* A gap in the page links (1 … 4 5 6 … 240), and touch-sized chips and search on a phone (44 px, plan 239). */
+.exc-gap { display: inline-flex; align-items: center; min-height: 36px; padding: 0 4px; opacity: .7; }
 .exc-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0 0 8px; }
 .exc-search label { display: grid; gap: 4px; flex: 1 1 220px; min-width: 0; }
 .exc-search label span { font-size: 12px; opacity: .75; }
 .exc-search input[type="search"] { min-height: 40px; width: 100%; }
+/* After the 36/40 px rules above, at the same specificity, so the 44 px wins on a phone. */
+@media (pointer: coarse) { .exc-chip, .exc-gap, .exc-search input[type="search"] { min-height: 44px; } }
 .exc-note { margin: 0 0 12px; opacity: .8; font-size: .9rem; }
 
 /* What each cap holds (plan item 36): AI's cap-coverage read on the Providers page. Theme tokens only, phone first. */
