@@ -108,12 +108,16 @@ function createPageRoutes(ctx) {
 
     // The same page its Markdown twin draws (public-pages.js), and it names that twin in its head and Link header.
     r.get('/pricing', (req, res) => page(req, res, { agentLayer: true, ...require('../public-pages').pricingPage() }));
-    r.get('/decisions', (req, res) => page(req, res, {
-        title: 'AI Decisions API: Yes/No Answers',
-        description: "Yes/no, one-of-a-list and rubric questions about one input in one call, with calibrated probabilities from Google's Decisions API or the router's cheapest structured model.",
-        cache: PUBLIC_CACHE,
-        body: raw(decisionsView.decisionsPage()),
-    }));
+    // Google's price and whether it answers now come from AI's decision models, never from the code (plan 157).
+    r.get('/decisions', async (req, res) => {
+        const models = typeof ai.decisionModels === 'function' ? await ai.decisionModels().catch(() => null) : null;
+        return page(req, res, {
+            title: 'AI Decisions API: Yes/No Answers',
+            description: "Yes/no, one-of-a-list and rubric questions about one input in one call, with calibrated probabilities from Google's Decisions API or the router's cheapest structured model.",
+            cache: PUBLIC_CACHE,
+            body: raw(decisionsView.decisionsPage({ models })),
+        });
+    });
     r.get('/docs', (req,res) => res.redirect(301,'/api'));
     r.get('/docs/migrate', (req,res) => page(req,res,{title:'Migrate to Exchange', description:'Move an OpenAI or Anthropic client to Exchange, validate routing and inspect API receipts.', jsonLd:[{'@context':'https://schema.org','@type':'TechArticle',headline:'Move your application to Exchange',url:'https://openvibe.exchange/docs/migrate'}], body:raw(require('../views/migration').migrationPage())}));
 
@@ -281,12 +285,9 @@ ${kit.chips({ name: 'models', label: 'Compare up to three models', options: mode
             const body = m.error
                 ? thread.card({ tone: 'bad', title: 'Did not answer', text: m.error })
                 : thread.answer({ html: textOf(m.content), meta: [] });
-            const pv = m.meta && m.meta.privacy
-                ? views.answerPrivacy({ privacy: m.meta.privacy, privacy_detail: m.meta.privacy_detail })
-                : null;
             const receipt = `<details class="ex-receipt"><summary>Receipt</summary><dl>
 <dt>Offer</dt><dd>${esc(m.meta && m.meta.provider ? views.providerLabel({ provider: m.meta.provider }) : '—')}${m.meta && m.meta.answered_model ? ` · ${esc(m.meta.answered_model)}` : ''}</dd>
-<dt>Privacy</dt><dd>${pv ? `${kit.badge(pv.label, pv.kind)}${pv.facts ? ` · ${esc(pv.facts)}` : ''}` : '—'}</dd>
+<dt>Privacy</dt><dd>${m.meta && m.meta.privacy ? views.answerPrivacyHtml({ privacy: m.meta.privacy, privacy_detail: m.meta.privacy_detail, company_says: m.meta.company_says }) : '—'}</dd>
 ${m.meta && m.meta.preset ? `<dt>Preset</dt><dd>${esc(m.meta.preset)}</dd>` : ''}
 <dt>Price</dt><dd>${cost == null ? '—' : Number(cost) === 0 ? 'free' : `$${Number(cost).toFixed(6)}`}</dd>
 <dt>Tokens</dt><dd>${m.meta && (m.meta.tokens_in != null || m.meta.tokens_out != null) ? `${Number(m.meta.tokens_in || 0).toLocaleString('en-US')} in · ${Number(m.meta.tokens_out || 0).toLocaleString('en-US')} out` : '—'}</dd>
@@ -470,7 +471,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
                     content: out.content || '(no text)', model: out.model, provider: out.provider, run_id: out.run_id,
                     cost_usd: out.cost_usd, tokens_in: out.tokens_in, tokens_out: out.tokens_out, tokens_cached: out.tokens_cached,
                     cached_input_percent: out.cached_input_percent, latency_ms: out.latency_ms,
-                    why: out.why, privacy: out.privacy, privacy_detail: out.privacy_detail, preset: out.preset,
+                    why: out.why, privacy: out.privacy, privacy_detail: out.privacy_detail, company_says: out.company_says || null, preset: out.preset,
                 },
             });
         } catch (err) {
@@ -723,7 +724,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
                         run_id: out.run_id, provider: out.provider, answered_model: out.model, cost_usd: out.cost_usd,
                         tokens_in: out.tokens_in, tokens_out: out.tokens_out, tokens_cached: out.tokens_cached,
                         cached_input_percent: out.cached_input_percent, latency_ms: out.latency_ms, why: out.why,
-                        privacy: out.privacy, privacy_detail: out.privacy_detail, preset: out.preset,
+                        privacy: out.privacy, privacy_detail: out.privacy_detail, company_says: out.company_says || null, preset: out.preset,
                     },
                 });
             } catch (err) {

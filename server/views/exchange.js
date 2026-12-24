@@ -102,12 +102,6 @@ function listSaid(xs) {
     return xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }
 
-/**
- * The privacy label the design asks for, from facts only. AI's offer carries the label it read from the provider's
- * own terms (`offer.privacy`, the same function the router filters on): Private when it keeps nothing and trains on
- * nothing, Anonymized when it declares a policy that is weaker, Community for a person's machine. An offer that
- * declares nothing is Standard. "No training" is said as that when the provider promises only that.
- */
 /** The tier, the latency class and the free allowance of one offer, in words (AI reads them from the provider). */
 function tierOf(offer) { return offer && offer.service_tier === 'flex' ? 'Flex' : null; }
 function latencyOf(offer) {
@@ -120,22 +114,57 @@ function freeAllowanceOf(offer) {
     return `${count(a.left)} free tokens left${a.ends_at ? ' until ' + String(a.ends_at).slice(0, 10) : ''}`;
 }
 
+/**
+ * The privacy label the design asks for, from facts only. AI's offer carries the label it read from the provider's
+ * own terms (`offer.privacy`, the same function the router filters on): Private when it keeps nothing and trains on
+ * nothing, Community for a person's machine. An offer that declares nothing is Standard. "No training" is said as
+ * that when the provider promises only that.
+ *
+ * Where the label would be "Anonymized" (a policy weaker than Private), the word said nothing about what the company
+ * does (the owner, 12-23). The offer says its company's own sentence instead (`company_says`, from AI's list of AI
+ * companies, joined in server/ai.js): "Keeps what you send for 30 days, and does not train on it." With no sentence
+ * (the list not read, or no line for that company) it says it was not read: `says` null, no word in its place.
+ */
+function saidByCompany(offer) {
+    const says = typeof offer.company_says === 'string' ? offer.company_says.trim() : '';
+    return says
+        ? { label: says, kind: 'accent', short: says, says }
+        : { label: 'Not read yet', kind: '', short: null, says: null, unread: true };
+}
 function privacyOf(offer) {
     if (!offer) return null;
     if (offer.trust === 'community') return { label: 'Community', kind: 'accent', short: 'Community' };
     const label = offer.privacy && offer.privacy.label;
     if (label === 'private') return { label: 'Private', kind: 'ok', short: 'Private' };
     const p = offer.data_policy;
-    if (p && p.anonymized === true) return { label: 'Anonymized', kind: 'accent', short: 'Anonymized' };
+    if (p && p.anonymized === true) return saidByCompany(offer);
     if (p && p.trains === false) return { label: 'No training', kind: 'ok', short: 'No training' };
-    if (label === 'anonymized') return { label: 'Anonymized', kind: 'accent', short: 'Anonymized' };
+    if (label === 'anonymized') return saidByCompany(offer);
     return { label: 'Standard', kind: '', short: 'Standard' };
 }
 
-/** The label of an answer, from the run's own explain (`privacy` in AI). */
-const ANSWER_LABELS = { private: ['Private', 'ok'], anonymized: ['Anonymized', 'accent'], community: ['Community', 'accent'] };
+/** An offer's privacy in a table cell: a badge for a label, the company's sentence as plain words. */
+function privacyCell(p) {
+    if (!p) return '';
+    if (p.says) return `<span>${esc(p.says)}</span>`;
+    if (p.unread) return '<small class="ex-muted">What it does with what you send: not read yet</small>';
+    return kit.badge(p.label, p.kind);
+}
+
+/**
+ * The label of an answer, from the run's own explain (`privacy` in AI). Where it would be "Anonymized" the receipt
+ * says the answering company's own sentence instead (`company_says`, read beside the answer in server/ai.js
+ * answerSays), as plain words with no facts beside it (the run's "no training" next to a company's "trains on it"
+ * would be two voices); with none, or an answer saved before it was read, it says it was not read.
+ */
+const ANSWER_LABELS = { private: ['Private', 'ok'], community: ['Community', 'accent'] };
+const ANSWER_UNREAD = 'What it does with what you send: not read yet';
 function answerPrivacy(result) {
     if (!result || !result.privacy) return null;
+    if (result.privacy === 'anonymized') {
+        const says = typeof result.company_says === 'string' ? result.company_says.trim().slice(0, 400) : '';
+        return says ? { label: says, kind: '', facts: '', says } : { label: ANSWER_UNREAD, kind: '', facts: '', says: null, unread: true };
+    }
     const [name, kind] = ANSWER_LABELS[result.privacy] || ['Standard', ''];
     const d = result.privacy_detail || {};
     const facts = [];
@@ -145,6 +174,14 @@ function answerPrivacy(result) {
     if (d.trust === 'own_deployment') facts.push('OpenVibe’s own hardware');
     if (d.trust === 'community') facts.push('a community machine sees the prompt');
     return { label: name, kind, facts: facts.join(' · ') || (d.known === false ? 'the offer declared no policy' : '') };
+}
+/** An answer's privacy on a receipt, as HTML: a label badge with its facts, or the company's sentence as plain words. */
+function answerPrivacyHtml(result) {
+    const pv = answerPrivacy(result);
+    if (!pv) return '—';
+    if (pv.says) return `<span>${esc(pv.says)}</span>`;
+    if (pv.unread) return `<small class="ex-muted">${ANSWER_UNREAD}</small>`;
+    return `${kit.badge(pv.label, pv.kind)}${pv.facts ? ` · ${esc(pv.facts)}` : ''}`;
 }
 
 // Free to try now: AI's free_now (a free-tier offer whose provider can answer); free_tier alone on an older AI.
@@ -211,7 +248,7 @@ function modelRow(m, { withTry = true } = {}) {
     const refuses = refusalText(best);
     if (refuses) bits.push(refuses);
     const pv = privacyOf(best || fallbackOffer(m));
-    if (pv) bits.push(pv.short);
+    if (pv && pv.short) bits.push(pv.short);
     if (best && tierOf(best)) bits.push(tierOf(best));
     if (best && latencyOf(best)) bits.push(latencyOf(best) + ' only');
     if (best && freeAllowanceOf(best)) bits.push(freeAllowanceOf(best));
@@ -466,7 +503,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
             first: o.speed && o.speed.ttft_ms != null ? ms(o.speed.ttft_ms) : '–',
             uptime: o.uptime == null ? '–' : pct(o.uptime),
             errors: o.error_rate == null ? '–' : pct(o.error_rate),
-            privacy: `${p ? kit.badge(p.label, p.kind) : ''}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
+            privacy: `${privacyCell(p)}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
             policy: policyText(o.data_policy),
             // A down offer cannot answer: no Try it that would fail (UI note #213).
             try: String(o.status || 'up') === 'down' ? '\u2013' : `<a class="ex-mini" href="${chatModel(model)}">Try it</a>`,
@@ -1331,7 +1368,7 @@ ${result.content ? `<div class="ex-answer-body"><p class="ex-answer-text">${esc(
 <dt>Objective</dt><dd>${esc(x.objective || 'balanced')}</dd>
 <dt>Tokens</dt><dd>${count(result.tokens_in)} in · ${count(result.tokens_out)} out</dd>
 ${result.cached_input_percent == null ? '' : `<dt>Cached input</dt><dd>${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)</dd>`}
-<dt>Privacy</dt><dd>${esc(result.privacy || '—')}</dd>
+<dt>Privacy</dt><dd>${answerPrivacyHtml(result)}</dd>
 </dl>
 ${reasons.length ? `<h3 class="ex-h3">Why</h3><ul class="ex-list">${reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
 ${rows.length ? `<h3 class="ex-h3">Every candidate</h3>${kit.table({ columns: [{ key: 'offer', label: 'Offer', primary: true, html: true }, { key: 'eligible', label: 'State', html: true }, { key: 'cost', label: 'Estimated cost' }, { key: 'latency', label: 'Estimated latency' }, { key: 'why', label: 'Why not', html: true }], rows, label: 'Every candidate the router considered', stack: true })}` : ''}
@@ -1401,4 +1438,4 @@ ${panel({ title: 'Still building', id: 'next', body: `<p>${kit.button({ href: '/
 </div>`;
 }
 
-module.exports = { availableOffer, unpricedLabel, windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, providerLabel, familyLabel, chatModels, ENDPOINT };
+module.exports = { availableOffer, unpricedLabel, windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, answerPrivacyHtml, providerLabel, familyLabel, chatModels, ENDPOINT };
