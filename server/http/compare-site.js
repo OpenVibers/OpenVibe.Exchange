@@ -51,9 +51,17 @@ function qualityText(q) {
     return `${q.score}${q.games ? ` · ${count(q.games)} games` : ''}`;
 }
 
-function privacyText(p) {
+/**
+ * The privacy cell. AI's raw "anonymized" said nothing about what a company does (the owner, 12-23): in its place the
+ * company's own sentence (`company_says` on an offer, `says` on a model, from server/compare.js), or that it was not
+ * read. Never another company's sentence, and never the word "anonymized".
+ */
+const NOT_READ = '<span class="ovk-muted">What it does with what you send: not read yet</span>';
+function privacyText(p, says) {
     if (!p || !p.label) return '<span class="ovk-muted">not stated</span>';
-    return esc(p.label);
+    if (p.label !== 'anonymized') return esc(p.label);
+    if (says) return esc(says);
+    return p.says_differs ? '<span class="ovk-muted">Differs by company: see each offer</span>' : NOT_READ;
 }
 
 function policyText(p) {
@@ -119,7 +127,7 @@ function picker(models, { action = '/compare', selected = [] } = {}) {
         price: m.price && m.price.in != null ? `<b>${money(m.price.in)}</b> in · ${money(m.price.out)} out` : '<span class="ovk-muted">no price</span>',
         speed: m.speed && m.speed.p50_ms != null ? `${ms(m.speed.p50_ms)} <small>p50</small> · ${ms(m.speed.p95_ms)} <small>p95</small>` : '<span class="ovk-muted">not measured</span>',
         quality: m.quality && m.quality.available ? `${m.quality.score} <small>Elo · ${count(m.quality.games)} games</small>` : `<span class="ovk-muted">${esc((m.quality && m.quality.reason) || 'not measured')}</span>`,
-        privacy: privacyText(m.privacy),
+        privacy: privacyText(m.privacy, m.privacy && m.privacy.says),
         offers: count(m.offers_count),
     }));
     const body = rows.length ? `<form method="get" action="${esc(action)}">
@@ -225,7 +233,7 @@ ${kit.section({ title: 'Sources', body: sourceList(list.sources) })}
                 price: o.price ? `<b>${money(o.price.in)}</b> in · ${money(o.price.out)} out${o.price.cached != null ? `<br><span class="ovk-muted">cached ${money(o.price.cached)}</span>` : ''}` : '<span class="ovk-muted">no per-token price</span>',
                 speed: o.speed.p50_ms == null && o.speed.p95_ms == null ? '<span class="ovk-muted">not measured</span>' : `${ms(o.speed.p50_ms)} <small>p50</small> · ${ms(o.speed.p95_ms)} <small>p95</small>`,
                 uptime: o.uptime == null ? '–' : pct(o.uptime),
-                privacy: `${privacyText(o.privacy)}<br><span class="ovk-muted">${policyText(o.data_policy)}</span>`,
+                privacy: `${privacyText(o.privacy, o.company_says)}<br><span class="ovk-muted">${policyText(o.data_policy)}</span>`,
                 measured: day(o.measured_at) || '–',
             }));
             const qualityRows = (m.quality.by_benchmark || []).map((b) => ({

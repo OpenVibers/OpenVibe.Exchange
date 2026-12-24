@@ -609,5 +609,5 @@ function setupSection(data = {}) {
 }
 
 const SECTIONS = { providers: providersSection, models: modelsSection, pricebook: pricebookSection, supply: supplySection, sync: syncSection, orientation: orientationSection, setup: setupSection, runs: require('./console-runs').runsSection,
-    usage: require('./console-usage').usageSection };
+    usage: require('./console-usage').usageSection, 'local-model': require('./console-local-model').localModelSection };
 module.exports = { MODELS_ALL_MAX, providersSection, modelsSection, pricebookSection, supplySection, gpuPolicySection, syncSection, orientationSection, setupSection, creditPlansPanel, SECTIONS, CSS: marks.CSS };

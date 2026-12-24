@@ -98,12 +98,6 @@ function listSaid(xs) {
     return xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }
 
-/**
- * The privacy label the design asks for, from facts only. AI's offer carries the label it read from the provider's
- * own terms (`offer.privacy`, the same function the router filters on): Private when it keeps nothing and trains on
- * nothing, Anonymized when it declares a policy that is weaker, Community for a person's machine. An offer that
- * declares nothing is Standard. "No training" is said as that when the provider promises only that.
- */
 /** The tier, the latency class and the free allowance of one offer, in words (AI reads them from the provider). */
 function tierOf(offer) { return offer && offer.service_tier === 'flex' ? 'Flex' : null; }
 function latencyOf(offer) {
@@ -116,22 +110,57 @@ function freeAllowanceOf(offer) {
     return `${count(a.left)} free tokens left${a.ends_at ? ' until ' + String(a.ends_at).slice(0, 10) : ''}`;
 }
 
+/**
+ * The privacy label the design asks for, from facts only. AI's offer carries the label it read from the provider's
+ * own terms (`offer.privacy`, the same function the router filters on): Private when it keeps nothing and trains on
+ * nothing, Community for a person's machine. An offer that declares nothing is Standard. "No training" is said as
+ * that when the provider promises only that.
+ *
+ * Where the label would be "Anonymized" (a policy weaker than Private), the word said nothing about what the company
+ * does (the owner, 12-23). The offer says its company's own sentence instead (`company_says`, from AI's list of AI
+ * companies, joined in server/ai.js): "Keeps what you send for 30 days, and does not train on it." With no sentence
+ * (the list not read, or no line for that company) it says it was not read: `says` null, no word in its place.
+ */
+function saidByCompany(offer) {
+    const says = typeof offer.company_says === 'string' ? offer.company_says.trim() : '';
+    return says
+        ? { label: says, kind: 'accent', short: says, says }
+        : { label: 'Not read yet', kind: '', short: null, says: null, unread: true };
+}
 function privacyOf(offer) {
     if (!offer) return null;
     if (offer.trust === 'community') return { label: 'Community', kind: 'accent', short: 'Community' };
     const label = offer.privacy && offer.privacy.label;
     if (label === 'private') return { label: 'Private', kind: 'ok', short: 'Private' };
     const p = offer.data_policy;
-    if (p && p.anonymized === true) return { label: 'Anonymized', kind: 'accent', short: 'Anonymized' };
+    if (p && p.anonymized === true) return saidByCompany(offer);
     if (p && p.trains === false) return { label: 'No training', kind: 'ok', short: 'No training' };
-    if (label === 'anonymized') return { label: 'Anonymized', kind: 'accent', short: 'Anonymized' };
+    if (label === 'anonymized') return saidByCompany(offer);
     return { label: 'Standard', kind: '', short: 'Standard' };
 }
 
-/** The label of an answer, from the run's own explain (`privacy` in AI). */
-const ANSWER_LABELS = { private: ['Private', 'ok'], anonymized: ['Anonymized', 'accent'], community: ['Community', 'accent'] };
+/** An offer's privacy in a table cell: a badge for a label, the company's sentence as plain words. */
+function privacyCell(p) {
+    if (!p) return '';
+    if (p.says) return `<span>${esc(p.says)}</span>`;
+    if (p.unread) return '<small class="ex-muted">What it does with what you send: not read yet</small>';
+    return kit.badge(p.label, p.kind);
+}
+
+/**
+ * The label of an answer, from the run's own explain (`privacy` in AI). Where it would be "Anonymized" the receipt
+ * says the answering company's own sentence instead (`company_says`, read beside the answer in server/ai.js
+ * answerSays), as plain words with no facts beside it (the run's "no training" next to a company's "trains on it"
+ * would be two voices); with none, or an answer saved before it was read, it says it was not read.
+ */
+const ANSWER_LABELS = { private: ['Private', 'ok'], community: ['Community', 'accent'] };
+const ANSWER_UNREAD = 'What it does with what you send: not read yet';
 function answerPrivacy(result) {
     if (!result || !result.privacy) return null;
+    if (result.privacy === 'anonymized') {
+        const says = typeof result.company_says === 'string' ? result.company_says.trim().slice(0, 400) : '';
+        return says ? { label: says, kind: '', facts: '', says } : { label: ANSWER_UNREAD, kind: '', facts: '', says: null, unread: true };
+    }
     const [name, kind] = ANSWER_LABELS[result.privacy] || ['Standard', ''];
     const d = result.privacy_detail || {};
     const facts = [];
@@ -141,6 +170,14 @@ function answerPrivacy(result) {
     if (d.trust === 'own_deployment') facts.push('OpenVibe’s own hardware');
     if (d.trust === 'community') facts.push('a community machine sees the prompt');
     return { label: name, kind, facts: facts.join(' · ') || (d.known === false ? 'the offer declared no policy' : '') };
+}
+/** An answer's privacy on a receipt, as HTML: a label badge with its facts, or the company's sentence as plain words. */
+function answerPrivacyHtml(result) {
+    const pv = answerPrivacy(result);
+    if (!pv) return '—';
+    if (pv.says) return `<span>${esc(pv.says)}</span>`;
+    if (pv.unread) return `<small class="ex-muted">${ANSWER_UNREAD}</small>`;
+    return `${kit.badge(pv.label, pv.kind)}${pv.facts ? ` · ${esc(pv.facts)}` : ''}`;
 }
 
 // Free to try now: AI's free_now (a free-tier offer whose provider can answer); free_tier alone on an older AI.
@@ -203,7 +240,7 @@ function modelRow(m, { withTry = true } = {}) {
     const refuses = refusalText(best);
     if (refuses) bits.push(refuses);
     const pv = privacyOf(best || m.offers[0]);
-    if (pv) bits.push(pv.short);
+    if (pv && pv.short) bits.push(pv.short);
     if (best && tierOf(best)) bits.push(tierOf(best));
     if (best && latencyOf(best)) bits.push(latencyOf(best) + ' only');
     if (best && freeAllowanceOf(best)) bits.push(freeAllowanceOf(best));
@@ -453,7 +490,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
             first: o.speed && o.speed.ttft_ms != null ? ms(o.speed.ttft_ms) : '–',
             uptime: o.uptime == null ? '–' : pct(o.uptime),
             errors: o.error_rate == null ? '–' : pct(o.error_rate),
-            privacy: `${p ? kit.badge(p.label, p.kind) : ''}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
+            privacy: `${privacyCell(p)}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
             policy: policyText(o.data_policy),
             // A down offer cannot answer: no Try it that would fail (UI note #213).
             try: String(o.status || 'up') === 'down' ? '\u2013' : `<a class="ex-mini" href="${chatModel(model)}">Try it</a>`,
@@ -473,11 +510,12 @@ ${lifecycleLines(offers).map((l) => `<p class="ex-prose ex-muted">${l}</p>`).joi
 ${measuredPanel(measured)}
 ${unavailableNotice(model, offers)}
 ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
+${rulesPanel(model)}
 <p class="ex-more"><a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug)}">Compare ${esc(model.name)} with another model ${GO}</a></p>
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
-${panel({ title: 'Try it', id: 'try', body: `<p class="ex-actions">${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
+${panel({ title: 'Try it', id: 'try', body: `${tryIt(model)}<p class="ex-actions">${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
 ${kit.snippet({ code: sdk, id: 'model-sdk' })}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
@@ -544,23 +582,15 @@ ${kit.head({ title: chat ? 'A sealed chat' : 'A new sealed chat', sub: 'Your his
 </div>`;
 }
 
-function tryBox(model, viewer, { result, problem, text, adult }) {
-    const canTry = viewer && viewer.kind === 'user' && viewer.subject;
-    const blocked = model.uncensored && !adult;
-    if (blocked) {
-        return kit.card({ tone: 'wait', icon: 'shield', title: 'This is an uncensored model', text: 'Adults only, with the floor. Confirm you are 18 or over to use it.', html: '<p><a class="ovk-btn ovk-btn--primary" href="/uncensored">Read the floor and confirm</a></p>' });
-    }
-    if (!canTry) {
-        return `<div class="ex-signin">${kit.button({ href: `/auth/login?next=${encodeURIComponent(hrefOf(model))}`, label: 'Sign in to try it' })}<span class="ex-muted">Free daily allowance, no card.</span></div>`;
-    }
-    const paused = (model.offers || []).some(freePaused) && !(model.offers || []).some(freeTier);
-    return `<form class="ovk-form ex-try" method="post" action="${hrefOf(model)}/try">
-${problem ? kit.notice({ kind: 'error', text: problem }) : ''}${paused ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : ''}
-<label class="ex-label" for="try-text">Try ${esc(model.name)}</label>
-<textarea id="try-text" name="text" rows="4" maxlength="4000" required placeholder="Ask it anything. The answer is one run on your own allowance.${model.uncensored ? ' The floor applies.' : ''}">${esc(text)}</textarea>
-<div class="ex-try-row">${kit.button({ label: 'Send', type: 'submit' })}<span class="ex-muted">Free daily allowance; the run’s cost is shown with the answer.</span></div>
-</form>
-${result ? resultCard(result) : ''}`;
+/**
+ * Try it on a model page: a link to OpenVibe.Chat carrying only the model (?models=), where the person writes and
+ * sends. No box here hands their words over: Chat takes another site's words only in the address (?ask=), which its
+ * access log keeps whether or not they send, and only its script reads ?models=, so a send before it loads goes to
+ * the default model. A box can come back when Chat takes the words outside the address and the model on its server.
+ */
+function tryIt(model) {
+    const offers = model.offers || [];
+    return offers.some(freePaused) && !offers.some(freeTier) ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : '';
 }
 
 function policyText(p) {
@@ -572,22 +602,55 @@ function policyText(p) {
     return bits.join(' · ');
 }
 
-function resultCard(result) {
-    const privacy = answerPrivacy(result);
-    const facts = [
-        ['Offer', result.provider ? (INTERNAL.test(String(result.provider)) ? 'OpenVibe' : result.provider) : '–'],
-        ['Privacy', privacy ? `${privacy.label}${privacy.facts ? ` · ${privacy.facts}` : ''}` : '–'],
-        ['Cost', result.cost_usd == null ? '–' : `$${Number(result.cost_usd).toFixed(6)}`],
-        ['Latency', result.latency_ms == null ? '–' : ms(result.latency_ms)],
-        ['Tokens', `${count(result.tokens_in)} in · ${count(result.tokens_out)} out`],
-        ...(result.cached_input_percent == null ? [] : [['Cached input', `${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)`]]),
-        ['Run', result.run_id || '–'],
-    ];
-    return kit.receipt({
-        title: result.model ? `${result.model} answered` : 'The answer',
-        body: `<div class="ex-answer">${esc(result.content || '(no text)')}</div>`,
-        facts,
-    });
+/**
+ * The company's rules on a model: `rules` on each model of AI's catalog (OpenVibe.AI server/company-rules.js, the same
+ * `catalog.models()` /api/v1/exchange/models/{slug} answers with): who may use it, what it may not be used for, and
+ * with whose key it runs here. A line is shown only with its own https page and a real day it was read; anything else
+ * (no `rules` from an older AI, a line nobody read, a line without its page or day) says "Not checked yet", never a
+ * guess. What is kept or trained on is each offer's own data policy, beside it, not a line of the rules.
+ */
+const NOT_CHECKED = 'Not checked yet';
+const notChecked = () => `<span class="ex-muted">${NOT_CHECKED}</span>`;
+function ruleLine(line) {
+    if (!line || typeof line !== 'object' || typeof line.says !== 'string') return null;
+    const says = line.says.trim();
+    if (!says || says === NOT_CHECKED || says.length > 300) return null;
+    let page;
+    try { page = new URL(String(line.source || '')); } catch { return null; }
+    if (page.protocol !== 'https:') return null;
+    const day = typeof line.read_on === 'string' ? line.read_on : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return null;
+    // A day still to come (after today, UTC) is not a day it was read: AI refuses one too (company-rules.js checkRule).
+    if (day > new Date().toISOString().slice(0, 10)) return null;
+    return { says, href: page.href, host: page.host.replace(/^www\./, ''), day };
+}
+function ruleHtml(line) {
+    const l = ruleLine(line);
+    if (!l) return notChecked();
+    return `${esc(l.says)} <small class="ex-rule-src"><a href="${esc(l.href)}" rel="noopener nofollow">${esc(l.host)}</a>, read ${esc(l.day)}</small>`;
+}
+const KEY_ANSWERS = ['ours', 'yours', 'open'];
+function rulesPanel(model) {
+    const rules = model && model.rules && typeof model.rules === 'object' ? model.rules : {};
+    const company = typeof rules.company === 'string' && rules.company.trim() ? esc(rules.company.trim().slice(0, 80)) : notChecked();
+    const bans = (Array.isArray(rules.may_not) ? rules.may_not : []).filter((l) => ruleLine(l)).slice(0, 12);
+    const key = rules.key && KEY_ANSWERS.includes(rules.key.answer) && typeof rules.key.says === 'string' && rules.key.says.trim()
+        ? esc(rules.key.says.trim().slice(0, 300)) : notChecked();
+    const offers = (model && model.offers) || [];
+    const kept = offers.length
+        ? `<ul class="ex-rules-list">${offers.map((o) => `<li><b>${esc(providerLabel(o))}</b>: ${privacyCell(privacyOf(o))} <small class="ex-muted">${policyText(o.data_policy)}</small></li>`).join('')}</ul>`
+        : notChecked();
+    const row = (label, html) => `<div><dt>${esc(label)}</dt><dd>${html}</dd></div>`;
+    const body = `<dl class="ex-rules">${[
+        row('Company', company),
+        row('Age', ruleHtml(rules.age)),
+        row('Places', ruleHtml(rules.places)),
+        row('Business or private', ruleHtml(rules.business)),
+        row('May not be used for', bans.length ? `<ul class="ex-rules-list">${bans.map((l) => `<li>${ruleHtml(l)}</li>`).join('')}</ul>` : notChecked()),
+        row('Whose key', key),
+        row('What is kept or trained on', kept),
+    ].join('')}</dl>`;
+    return panel({ title: 'The company\u2019s rules', note: 'Set by the company that makes the model, in its own words, shortened. Each line links its page and the day it was read.', id: 'rules', body });
 }
 
 // ── API ────────────────────────────────────────────────────
@@ -1318,7 +1381,7 @@ ${result.content ? `<div class="ex-answer-body"><p class="ex-answer-text">${esc(
 <dt>Objective</dt><dd>${esc(x.objective || 'balanced')}</dd>
 <dt>Tokens</dt><dd>${count(result.tokens_in)} in · ${count(result.tokens_out)} out</dd>
 ${result.cached_input_percent == null ? '' : `<dt>Cached input</dt><dd>${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)</dd>`}
-<dt>Privacy</dt><dd>${esc(result.privacy || '—')}</dd>
+<dt>Privacy</dt><dd>${answerPrivacyHtml(result)}</dd>
 </dl>
 ${reasons.length ? `<h3 class="ex-h3">Why</h3><ul class="ex-list">${reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
 ${rows.length ? `<h3 class="ex-h3">Every candidate</h3>${kit.table({ columns: [{ key: 'offer', label: 'Offer', primary: true, html: true }, { key: 'eligible', label: 'State', html: true }, { key: 'cost', label: 'Estimated cost' }, { key: 'latency', label: 'Estimated latency' }, { key: 'why', label: 'Why not', html: true }], rows, label: 'Every candidate the router considered', stack: true })}` : ''}
@@ -1388,4 +1451,4 @@ ${panel({ title: 'Still building', id: 'next', body: `<p>${kit.button({ href: '/
 </div>`;
 }
 
-module.exports = { windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, providerLabel, familyLabel, chatModels, ENDPOINT };
+module.exports = { windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, answerPrivacyHtml, providerLabel, familyLabel, chatModels, ENDPOINT };
