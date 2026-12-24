@@ -50,6 +50,6 @@ const home = read('server/views/platform.js');
 assert.ok(/class="xp-features"/.test(home) && /xp-feature-ic/.test(home) && /class="xp-faq"/.test(home) && /xpr-ic/.test(home));
 
 // The deep dive's note sits under its button.
-assert.match(read('server/views/deep-dive.js'), /<p class="dd-go-note">/);
+assert.match(read('server/views/research.js'), /<p class="dd-go-note">/);
 assert.match(read('public/css/exchange.css'), /label\.dd-depth input \{ appearance: none;/, 'the dot is drawn');
 console.log('exchange-polish-1112: scope, menu glyphs, the base, search reasons, /compute cards, the home, the deep dive');

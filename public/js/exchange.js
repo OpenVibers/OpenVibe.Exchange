@@ -65,10 +65,12 @@
         return n;
     }
     function pair(dl, k, v) { dl.appendChild(node('dt', null, k)); dl.appendChild(node('dd', null, v)); }
-    function privacyText(label) {
+    // Where the label is Anonymized, the answering company's own sentence (server/ai.js answerSays); a turn sealed
+    // before it was read, or with none, says so.
+    function privacyText(label, says) {
         if (label === 'private') return 'Private · keeps nothing, trains on nothing';
         if (label === 'community') return 'Community · a person’s machine sees the prompt';
-        if (label === 'anonymized') return 'Anonymized';
+        if (label === 'anonymized') return typeof says === 'string' && says.trim() ? says.trim().slice(0, 400) : 'What it does with what you send: not read yet';
         return '—';
     }
 
@@ -93,7 +95,7 @@
                 d.appendChild(node('summary', null, 'Receipt'));
                 var dl = node('dl', null);
                 pair(dl, 'Offer', meta.provider ? String(meta.provider) : '—');
-                pair(dl, 'Privacy', privacyText(meta.privacy));
+                pair(dl, 'Privacy', privacyText(meta.privacy, meta.company_says));
                 if (meta.preset) pair(dl, 'Preset', String(meta.preset));
                 pair(dl, 'Cost', meta.cost_usd == null ? '—' : '$' + Number(meta.cost_usd).toFixed(6));
                 if (meta.latency_ms != null) pair(dl, 'Latency', Number(meta.latency_ms).toLocaleString('en-US') + ' ms');
@@ -179,7 +181,7 @@
             var a = body.answer;
             state.messages.push({
                 role: 'assistant', content: a.content, model: model,
-                meta: { provider: a.provider, privacy: a.privacy, preset: a.preset, cost_usd: a.cost_usd, latency_ms: a.latency_ms },
+                meta: { provider: a.provider, privacy: a.privacy, company_says: a.company_says || null, preset: a.preset, cost_usd: a.cost_usd, latency_ms: a.latency_ms },
             });
             await save();
             render();

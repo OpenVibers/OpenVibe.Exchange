@@ -13,6 +13,7 @@ const rooms = require('openvibe-shared/rooms');
 const ovServe = require('openvibe-shared/serve');
 const cache = require('openvibe-shared/cache-policy');
 const { render, esc } = require('./html');
+const minifiedAssets = require('./minified-assets');
 
 const NETWORK_URL = 'https://openvibe.network';
 const SITE_NAME = 'OpenVibe.Exchange';
@@ -35,6 +36,9 @@ const NAV = [
 const hashes = new Map();
 function assetVersion(rel) {
     if (hashes.has(rel)) return hashes.get(rel);
+    // A console stylesheet is sent minified: its version is the hash of the bytes sent, not of the file on disk.
+    const sent = minifiedAssets.sent(rel);
+    if (sent) { hashes.set(rel, sent.version); return sent.version; }
     let v = 'dev';
     try { v = crypto.createHash('sha256').update(fs.readFileSync(path.join(PUBLIC_DIR, rel))).digest('hex').slice(0, 10); } catch { /* missing asset */ }
     hashes.set(rel, v);

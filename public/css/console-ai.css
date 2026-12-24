@@ -281,3 +281,14 @@
 .exc-cov-items li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;min-width:0;font-size:.88rem}
 .exc-cov-items span{overflow-wrap:anywhere;min-width:0}
 .exc-cov-items small{color:var(--ovk-muted);font-variant-numeric:tabular-nums}
+
+/* Local model (server/views/console-local-model.js, plan new 243): the facts as a wrapping row, and each caller's use
+   this window as a meter beside its words. Under 600 px the kit's table stacks each caller as a card. */
+.exc-lm{display:grid;gap:14px;min-width:0}
+.exc-lm-facts{display:flex;flex-wrap:wrap;gap:10px 22px;margin:0}
+.exc-lm-facts>div{display:grid;gap:2px;min-width:0}
+.exc-lm-facts dt{color:var(--ovk-muted);font-size:.8rem}
+.exc-lm-facts dd{margin:0;overflow-wrap:anywhere}
+.exc-lm-use{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.exc-lm-use .ovk-meter{width:4rem;min-width:0;flex:none}
+.exc-lm .ovk-table td,.exc-lm .ovk-table th{font-variant-numeric:tabular-nums}
