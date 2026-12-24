@@ -1,12 +1,11 @@
 'use strict';
 /**
- * /deep-dive: the start, a run's live steps and its report (plain kit markup; the look is the main session's).
+ * The design deep dive's run and report on /deep-dive/:id (plain kit markup; the look is the main session's).
  *
- * The words are the owner's (deep-dive.md): "Deep dive", "Expert design research: we search everywhere, capture
- * the best sites at phone and computer sizes, and tell you what works and why.", "What are you designing?", the
- * three depths with their prices, and the step names Planning, Searching, Choosing sites, Capturing, Analysing,
- * Writing it up. Nothing here restyles another page; it uses kit.head, kit.section, kit.badge, kit.button,
- * kit.empty and kit.table, and plain lists and forms.
+ * /deep-dive itself starts the general deep dive (views/research.js, since 11-15); new design deep dives start on
+ * OpenVibe.Design. These views read the design runs started here before then. There is no start page here, so no
+ * depth or price list: a run's price is the one AI held for it. The step names are the owner's (deep-dive.md):
+ * Planning, Searching, Choosing sites, Capturing, Analysing, Writing it up. Nothing here restyles another page.
  *
  * Every screenshot is private to the run's owner and is shown through /deep-dive/:id/shot/:shot with its source
  * URL and capture date as commentary, never republished wholesale.
@@ -38,41 +37,6 @@ function progressBar(progress) {
     return `<div class="dd-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct(progress)}"><span style="display:block;width:${pct(progress)}%"></span></div>`;
 }
 
-/** One depth as a card: its name, the price large, sites and time, then what it adds (11-12 design pass: the three were
- * one bulleted run-on where the prices were lost). The same card is a radio choice on the form. */
-const depthBody = (d) => `<span class="dd-depth-name">${esc(d.label || d.key)}</span><span class="dd-depth-price">${price(d.price_usd)}</span>`
-    + `<span class="dd-depth-size">${esc(String(d.sites || ''))} sites · about ${esc(String(d.minutes || '?'))} min</span>${d.analysis ? `<small>${esc(d.analysis)}</small>` : ''}`;
-
-function depthCards(depths, selected = 'quick') {
-    return `<fieldset class="dd-depths"><legend>Depth</legend><div class="dd-depth-row">${(depths || []).map((d) => `<label class="dd-depth"><input type="radio" name="depth" value="${esc(d.key)}"${d.key === selected ? ' checked' : ''}>${depthBody(d)}</label>`).join('')}</div></fieldset>`;
-}
-
-function depthList(depths) {
-    return `<ul class="dd-depth-row dd-depth-list">${(depths || []).map((d) => `<li class="dd-depth">${depthBody(d)}</li>`).join('')}</ul>`;
-}
-
-function signIn(next = '/deep-dive') {
-    return kit.empty({ icon: 'person', title: 'Sign in to run a deep dive', text: 'A deep dive keeps private screenshots and spends your allowance, so it needs your account. You can read what it does below first.', action: { href: `/auth/login?next=${encodeURIComponent(next)}`, label: 'Sign in with OpenVibe' } });
-}
-
-/** The six steps as a timeline: an icon, the step's name, its sentence; what a capture measures as chips. */
-const MEASURED = ['type scale', 'palette', 'spacing', 'radii', 'shadows', 'grid', 'navigation', 'heading outline', 'button and link words', 'components'];
-const EXPERT_ADDS = ['open menus', 'hover and focus states', 'a transition frame strip', 'axe-core findings', 'LCP/CLS/INP'];
-const chips = (words) => `<ul class="dd-chips">${words.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`;
-function whatItDoes() {
-    const step = (icon, title, text, extra = '') => `<li><span class="dd-what-ic" aria-hidden="true">${kit.icon(icon)}</span><div><strong>${title}</strong><p>${text}</p>${extra}</div></li>`;
-    return kit.section({ title: 'What a deep dive does', body: `<ol class="dd-what">
-${step('search', 'Search every way we have.', 'Our research sources, Exchange\'s web, picture and icon engines, open-source projects on GitHub through <a href="/code">Code</a>, design write-ups, and our own rules register and component registry.')}
-${step('check', 'Choose the sites worth a look.', 'A model ranks them with a reason each; you can add or drop any before Capture (Quick goes straight on).')}
-${step('image', 'Capture them properly.', '390 and 1280 px, dark and light where the site supports it, the whole page after a slow scroll so lazy sections load, and the DOM facts:',
-        `${chips(MEASURED)}<p class="dd-what-sub">Expert adds</p>${chips(EXPERT_ADDS)}`)}
-${step('eye', 'Read them.', 'A vision model reads each screenshot and a text model reads the measured facts and the words: hierarchy, density, what draws the eye, what is good and what fails.')}
-${step('spark', 'Synthesise.', 'The patterns and how many sites use each, a comparison, the best version, what everyone gets wrong, the gap nobody fills, reference tokens as inspiration, do and don\'t, accessibility and speed, and recommendations checked against OpenVibe\'s own rules.')}
-${step('book', 'Show the evidence.', 'Every claim names its site, capture and the date it was read. Screenshots stay private to you and are shown as attributed commentary, never republished.')}
-</ol>
-<p class="ovk-note">The price is shown before it starts and held; cancelling stops the spend. No paid screenshot service: our own Chrome, one page budget at a time.</p>` });
-}
-
 /**
  * Code and tools are evidence too: a deep dive about a library, a protocol or a tool should be able to cite
  * the repositories it found. The repositories are Sources' (Exchange never reads GitHub itself), and this
@@ -83,26 +47,6 @@ function codeSources() {
         `<p class="ovk-prose">A repository is evidence for how a tool is built and how active it is. The rankings and the search are read through <a href="/code">Code</a>: trending today, hot by stars gained, new and most starred, or GitHub's own query syntax.</p>`
         + kit.find({ action: '/code', name: 'q', placeholder: 'Find a repository: stars:>500 topic:ai', icon: 'search', maxlength: 200 })
         + `<p class="ovk-note">No repository code or README is copied; a card keeps what the repository states about itself and links to it.</p>` });
-}
-
-function homePage({ viewer, depths = [], capture = null, error = null }) {
-    const signedIn = Boolean(viewer && viewer.kind === 'user');
-    const cards = (depths && depths.length ? depths : [
-        { key: 'quick', label: 'Quick', sites: 6, minutes: 3, price_usd: 0.2, analysis: 'captures and reads each site' },
-        { key: 'thorough', label: 'Thorough', sites: 15, minutes: 8, price_usd: 0.5, analysis: 'more sites' },
-        { key: 'expert', label: 'Expert', sites: 30, minutes: 18, price_usd: 1.2, analysis: 'plus interactions, accessibility and speed' },
-    ]).map((d) => ({ ...d, key: d.key || d.depth, price_usd: d.price_usd ?? d.price }));
-    const form = signedIn
-        ? `<form method="post" action="/deep-dive" class="dd-form">
-<label class="dd-field"><span>What are you designing?</span><textarea name="question" rows="3" maxlength="500" required placeholder="a phone-first robot control panel"></textarea></label>
-${depthCards(cards)}
-<label class="dd-field"><span>Sites you already know (optional, one per line)</span><textarea name="sites" rows="2" maxlength="2048" placeholder="https://example.com/panel"></textarea></label>
-<div class="dd-go">${kit.button({ label: 'Start the deep dive', type: 'submit' })}<p class="dd-go-note">${require('openvibe-shared/glyphs').svg('lock')}The price is held before it starts; you can cancel at any step.</p></div>
-</form>${error ? `<p class="dd-error" role="alert">${esc(error)}</p>` : ''}`
-        : signIn();
-    return `<div class="ex-wrap dd">${kit.head({ title: 'Deep dive', sub: 'Expert design research: we search everywhere, capture the best sites at phone and computer sizes, and tell you what works and why.' })}${form}${signedIn ? '' : `<section class="ovk-section"><h2>The depths and their prices</h2>${depthList(cards)}</section>`}`
-        + (capture && capture.enabled === false ? `<p class="dd-error">Capture is off on this host right now (drill mode or Chrome missing), so a deep dive cannot start.</p>` : '')
-        + whatItDoes() + codeSources() + `</div>`;
 }
 
 function choosing(row, id) {
@@ -248,4 +192,4 @@ function exportMarkdown(report) {
     return lines.join('\n');
 }
 
-module.exports = { homePage, runPage, reportPage, exportMarkdown, codeSources, STEP_LABELS };
+module.exports = { runPage, reportPage, exportMarkdown, codeSources, STEP_LABELS };

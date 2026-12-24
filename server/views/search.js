@@ -9,6 +9,7 @@
 const kit = require('openvibe-shared/kit');
 const { esc } = require('../render/html');
 const { asset } = require('../render/layout');
+const research = require('./research');
 
 // What a picture's reuse rights say, in plain words, from the result's rights (OpenVibe.AI, plan §W.2 step 1). A web
 // discovery result grants nothing; a provider's licence is not an open licence; an open licence names its conditions.
@@ -153,7 +154,8 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); 
 // the chosen depth's own, so nobody has to touch them.
 const STEP_ROWS = [
     ['rewrites', 'rewrites', 'Rewritten queries', [0, 1, 2, 3], 'The question asked again in other words.'],
-    ['second', 'second_round', 'Second round', [0, 2, 3], 'Searches for what the first round missed.'],
+    // `second_round`, not `second`: `second` is the compare form's second engine (server/http/search.js STEPS).
+    ['second_round', 'second_round', 'Second round', [0, 2, 3], 'Searches for what the first round missed.'],
     ['pages', 'pages_read', 'Pages read', [0, 3, 6, 10], 'Top pages read for the passage that answers.'],
 ];
 function stepsBlock(steps) {
@@ -269,9 +271,11 @@ function codeCard(q, depth, answer, apiBase) {
  * and answers with every source named (AI research.deep_dive); the search above stays the quick look.
  */
 function diveCard(q, depths) {
-    const list = (depths && depths.length ? depths : [{ key: 'quick', label: 'Quick', price_usd: 0.1, pages: 8 }, { key: 'thorough', label: 'Thorough', price_usd: 0.3, pages: 16 }, { key: 'expert', label: 'Expert', price_usd: 0.8, pages: 30 }]);
+    // AI's depths, or the deep dive's own fallback, whose prices are examples and say so (plan 157).
+    const list = research.depthsOf(depths);
+    const example = list.some((d) => d.example) ? `<p class="xs-dive-example">${kit.badge('Example')} ${esc(research.EXAMPLE_NOTE)}</p>` : '';
     const dollars = (n) => `$${Number(n || 0).toFixed(2)}`;
-    return `<section class="xs-dive" aria-labelledby="xs-dive-h"><div class="xs-dive-text"><h2 id="xs-dive-h">${kit.icon('spark')}<span>Deep dive this</span></h2><p>We plan the questions an expert would ask, read the best pages in full, and answer with every source named.</p></div>`
+    return `<section class="xs-dive" aria-labelledby="xs-dive-h"><div class="xs-dive-text"><h2 id="xs-dive-h">${kit.icon('spark')}<span>Deep dive this</span></h2><p>We plan the questions an expert would ask, read the best pages in full, and answer with every source named.</p>${example}</div>`
         + `<form method="post" action="/deep-dive" class="xs-dive-form"><input type="hidden" name="question" value="${esc(q)}">`
         + `<fieldset class="xs-dive-depths"><legend class="ex-sr">How deep</legend>${list.map((d, i) => `<label><input type="radio" name="depth" value="${esc(d.key)}"${i === 0 ? ' checked' : ''}><span><b>${esc(d.label || d.key)}</b><small>${esc(String(d.pages || ''))} pages · ${esc(dollars(d.price_usd))}</small></span></label>`).join('')}</fieldset>`
         + `${kit.button({ label: 'Deep dive', type: 'submit', icon: 'spark' })}</form></section>`;
@@ -365,13 +369,17 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
         : singleDefault === 'auto' ? "The router's pick" : nameOf({ id: singleDefault });
     const optsWords = [engineWords, query.free_only ? 'free engines only' : '', capSet ? `cap ${money(query.max_cost_usd)}` : 'no cap', query.time_limit ? `${query.time_limit} s limit` : '', query.steps ? 'own steps' : '', filterCount ? `${filterCount} filter${filterCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
     const optsOpen = mode === 'compare' || capSet || filterCount > 0 || !!query.free_only || !!query.time_limit || !!query.steps;
-    // Spending less (web, one search): only what costs nothing, and a time after which the search answers with what it
-    // has. Both are search v2's (free_only, max_time_ms); the Stop button while it runs is the third way.
-    const saving = kind === 'web' && mode === 'single'
-        ? `<label class="xs-answer-sw xs-free-sw"><input type="checkbox" name="free_only" value="true" role="switch"${query.free_only ? ' checked' : ''}><span class="xs-sw" aria-hidden="true"></span><span>Free engines only<small>OpenVibe's own index, Wikipedia and the metasearch: the search itself costs nothing.</small></span></label>`
-            + `<div class="xs-field xs-time"><span id="xs-time-l">Time limit</span><fieldset class="xs-modes" aria-labelledby="xs-time-l">${[['', 'None'], ...[5, 15, 30].map((n) => [String(n), `${n} s`])].map(([v, l]) => `<label><input type="radio" name="time_limit" value="${v}"${String(query.time_limit || '') === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset><small>When it runs out, you get the results found so far and pay only for what ran.</small></div>`
-            + stepsBlock(query.steps)
+    // Spending less (web): only what costs nothing, and (one search) a time after which the search answers with what it
+    // has. Both are search v2's (free_only, max_time_ms); the Stop button while it runs is the third way. Free engines
+    // only is offered in Compare too, so a comparison run free stays free when the form is sent again; it says it is
+    // for web search, as AI's v2 serves web only (a picture or icon search with it on is refused, never charged).
+    const freeOnly = kind === 'web'
+        ? `<label class="xs-answer-sw xs-free-sw"><input type="checkbox" name="free_only" value="true" role="switch"${query.free_only ? ' checked' : ''}><span class="xs-sw" aria-hidden="true"></span><span>Free engines only<small>Web search only. OpenVibe's own index, Wikipedia and the metasearch: the search itself costs nothing${mode === 'compare' ? '; an engine that is not free is not run' : ''}.</small></span></label>`
         : '';
+    const saving = freeOnly + (kind === 'web' && mode === 'single'
+        ? `<div class="xs-field xs-time"><span id="xs-time-l">Time limit</span><fieldset class="xs-modes" aria-labelledby="xs-time-l">${[['', 'None'], ...[5, 15, 30].map((n) => [String(n), `${n} s`])].map(([v, l]) => `<label><input type="radio" name="time_limit" value="${v}"${String(query.time_limit || '') === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset><small>When it runs out, you get the results found so far and pay only for what ran.</small></div>`
+            + stepsBlock(query.steps)
+        : '');
     // 11-15 (the owner: "nothing happens upon search attempt … the search bar fixed float top when you scroll down"):
     // the box, its button and the kind ride at the top while the page scrolls; the answer (results, or why there are
     // none) comes straight under them; the engine, the cap and the filters fold below, closed until they matter. The

@@ -48,7 +48,7 @@ function createDeepDiveRoutes({ config, ai, log = console }) {
 
     r.get('/deep-dive', async (req, res) => {
         const question = String(req.query.q || '').replace(/\s+/g, ' ').trim().slice(0, 500);
-        page(req, res, { title: 'Deep dive', description: 'Any question, researched like an expert would: the questions planned, every search, the best pages read in full, and an answer with every source named.', body: await home(req, { question }) });
+        page(req, res, { title: 'AI Deep Research', description: 'AI deep research: any question, researched like an expert would — the questions planned, every search, the best pages read in full, and an answer with every source named.', body: await home(req, { question }) });
     });
 
     r.post('/deep-dive', async (req, res) => {
@@ -70,7 +70,7 @@ function createDeepDiveRoutes({ config, ai, log = console }) {
     });
 
     r.get('/deep-dive/:id', async (req, res) => {
-        if (!signedIn(req)) return page(req, res, { title: 'Deep dive', body: await home(req) }, 401);
+        if (!signedIn(req)) return page(req, res, { title: 'Deep dive', index: false, body: await home(req) }, 401);
         try {
             const out = await ai.deepDiveGet(req.params.id);
             const row = out.deep_dive;

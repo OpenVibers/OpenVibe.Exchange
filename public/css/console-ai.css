@@ -261,3 +261,19 @@
 .exc-search label span { font-size: 12px; opacity: .75; }
 .exc-search input[type="search"] { min-height: 40px; width: 100%; }
 .exc-note { margin: 0 0 12px; opacity: .8; font-size: .9rem; }
+
+/* What each cap holds (plan item 36): AI's cap-coverage read on the Providers page. Theme tokens only, phone first. */
+.exc-cov h4{margin:0;font-size:.95rem}
+.exc-cov-warn{margin:0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--ovk-warn) 40%,var(--ovk-line));border-radius:12px;color:var(--ovk-text);font-size:.9rem;line-height:1.45}
+.exc-cov-gaps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.exc-cov-gaps>li{display:grid;gap:6px;justify-items:start;min-width:0;padding:10px 12px;border:1px solid var(--ovk-line);border-radius:12px;background:var(--ovk-panel);font-size:.9rem;line-height:1.45}
+.exc-cov-gaps span:last-child{overflow-wrap:anywhere}
+.exc-cov-more>summary{min-height:44px}
+.exc-cov-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
+.exc-cov-card{display:grid;gap:8px;min-width:0;padding:12px;border:1px solid var(--ovk-line);border-radius:12px;background:var(--ovk-panel)}
+.exc-cov-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}
+.exc-cov-row b{overflow-wrap:anywhere;min-width:0}
+.exc-cov-items{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.exc-cov-items li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;min-width:0;font-size:.88rem}
+.exc-cov-items span{overflow-wrap:anywhere;min-width:0}
+.exc-cov-items small{color:var(--ovk-muted);font-variant-numeric:tabular-nums}

@@ -188,7 +188,11 @@ const contracts = require('openvibe-contracts');
             assert.ok(r.text.includes('<h1>Decisions</h1>'), 'the title');
             assert.ok(r.text.includes('https://ai.openvibe.services/api/v1/decisions'), 'the endpoint');
             for (const type of ['noul', 'choice', 'score']) assert.ok(r.text.includes(`&quot;type&quot;: &quot;${type}&quot;`), `${type} has its JSON example`);
-            assert.ok(r.text.includes('gemini-decision-1') && r.text.includes('$0.10 per 1M input tokens'), 'who answers and its price');
+            // The price is AI's (the fake says $0.12), never one written in the page's code.
+            assert.ok(r.text.includes('gemini-decision-1') && r.text.includes('$0.12 per 1M input tokens. Output is free.'), 'who answers and AI\'s price');
+            assert.ok(!r.text.includes('$0.10 per 1M'), 'no price from the code');
+            assert.ok(r.text.includes('Right now Google&#39;s Decisions API is answering.'), 'whether it answers now, from AI');
+            assert.ok(r.text.includes('Example request') && r.text.includes('Example answer'), 'the request and answer are marked Example');
             assert.ok(r.text.includes('calibrated: false'), 'the fallback is marked');
             const home = await t.get('/');
             assert.ok(home.text.includes('"href":"/decisions"'), 'the nav links the page beside Search and Code');
@@ -389,6 +393,10 @@ const contracts = require('openvibe-contracts');
             const home = await down.get('/');
             assert.ok(home.text.includes('not reachable') || home.text.includes('not available'), 'the honest notice');
             assert.ok(!home.text.includes('requests today'), 'no invented live number');
+            const dec = await down.get('/decisions');
+            assert.strictEqual(dec.status, 200);
+            assert.ok(dec.text.includes('Not available right now: OpenVibe.AI did not answer.'), 'Decisions says the price is not available');
+            assert.ok(!/\$\d[\d.]* per 1M input tokens/.test(dec.text), 'Decisions invents no price');
         });
     } finally { await down.close(); }
     done();

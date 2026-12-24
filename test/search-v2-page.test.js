@@ -133,8 +133,8 @@ const views = require('../server/views/search');
 
     // A depth's steps, changed for one search: only the offered values, only the ones changed.
     const { stepsOf } = require('../server/http/search');
-    assert.deepStrictEqual(stepsOf({ rewrites: '0', second: '', pages: '6' }), { rewrites: 0, pages_read: 6 });
-    assert.strictEqual(stepsOf({ rewrites: '', second: '', pages: '' }), null, 'the depth\'s own');
+    assert.deepStrictEqual(stepsOf({ rewrites: '0', second_round: '', pages: '6' }), { rewrites: 0, pages_read: 6 });
+    assert.strictEqual(stepsOf({ rewrites: '', second_round: '', pages: '' }), null, 'the depth\'s own');
     assert.deepStrictEqual(stepsOf({ rewrites: '9', pages: '4' }), null, 'only the values offered');
     let stepAsked = null;
     await streamSearch({ ai: { meStream: async (t, p, o) => { stepAsked = o.body; o.onEvent('done', v2); } }, token: 't', body: { q: 'x', depth: 'standard', rewrites: '0', pages: '10' }, engines: [], apiBase: null, dive: null, write: () => {} });
