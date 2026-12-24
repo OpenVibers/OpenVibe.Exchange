@@ -190,6 +190,23 @@ section('early-outage-and-restart', async () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+section('restart-keeps-company-lines', async () => {
+    // A restart reads back the kept company list next to the kept catalogue (main #583). The catalogue is still
+    // unconfirmed, so its free claim is gone, but each offer keeps the line about what its company does.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exchange-free-says-'));
+    try {
+        const t0 = 1_800_000_000_000;
+        const says = 'DeepSeek runs the model on its own servers.';
+        const cacheFile = path.join(dir, 'kept.json');
+        fs.writeFileSync(cacheFile, JSON.stringify({ catalog: { at: t0, value: live() }, companies: { at: t0, value: { companies: [{ id: 'deepseek', company: 'DeepSeek', says }] } } }));
+        const config = { ai: { url: 'http://ai.test', timeoutMs: 1000, audience: 'ai', scope: '', cacheFile }, oauth: {}, networkInternalUrl: 'http://network.test' };
+        const ai = createAi({ config, fetchImpl: async () => { throw new Error('AI is down'); }, log: { warn() {} }, now: () => t0 + 60_000 });
+        const first = await ai.catalog();
+        noClaim(first, 'restart with the company list');
+        assert.strictEqual(first.models[0].offers[0].company_says, says, 'the kept company line is on the offer');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 section('mixed-paused-and-unknown-offers', () => {
     // One offer AI paused (free_now false), one free-tier offer whose free state is not known now (no free_now, or
     // free_now without measured answers). The model is not "Free paused": its aggregate is unknown. Each offer keeps
