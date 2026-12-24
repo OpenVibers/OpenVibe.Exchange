@@ -20,7 +20,12 @@ const READS = Object.freeze({
     gpus: '/api/v1/admin/console/gpus', pricebook: '/api/v1/admin/console/pricebook', exchange: '/api/v1/admin/console/exchange',
     abuse: '/api/v1/admin/console/abuse', glossary: '/api/v1/admin/console/glossary',
     sync: '/api/v1/admin/console/sync', orders: '/api/v1/admin/console/orders',
+    'local-model': '/api/v1/admin/console/local-model',
 });
+// AI answers these only to Exchange naming the owner it verified (OpenVibe.AI #1039: every caller's local model budget
+// is the owner's to see). Every path that reads one passes the owner along: the page and its JSON (/console/data/…).
+const OWNER_READS = new Set(['local-model']);
+const readAs = (section, req) => (OWNER_READS.has(section) ? { subject: req.viewer.subject, role: req.viewer.role } : {});
 
 /** fetchImpl reads Network (the Usage section's names); no config.networkUrl, no reads. */
 function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = console }) {
@@ -34,7 +39,7 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
     const DESIGNED_HEAD = raw(`<link rel="stylesheet" href="${asset('css/console-ai.css')}"><style>${require('../views/console-ai').CSS}</style>`);
     const page = (req, res, section, data, error = null, status = 200, extra = {}) => send(res, status, {
         viewer: req.viewer, config, path: req.originalUrl, index: false, title: 'AI operator console',
-        head: ['providers', 'models', 'pricebook', 'supply', 'setup', 'runs', 'usage'].includes(section) ? DESIGNED_HEAD : undefined,
+        head: ['providers', 'models', 'pricebook', 'supply', 'setup', 'runs', 'usage', 'local-model'].includes(section) ? DESIGNED_HEAD : undefined,
         body: raw(consolePage({ section, data, error, viewerSubject: req.viewer && req.viewer.subject, ...extra })),
     });
     // The Abuse page's review queue (AI's abuse-review read). A read that fails is null, which the page says, never an
@@ -65,7 +70,7 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
     });
     // The owner's AI defaults: one row per task, the model inline, and the fallback order. Posting one task's form
     // saves only that task, and AI resolves it within a minute.
-    const DEFAULTS_HEAD = raw('<link rel="stylesheet" href="/css/task-defaults.css"><script src="/js/task-defaults.js" defer></script>');
+    const DEFAULTS_HEAD = raw(`<link rel="stylesheet" href="${asset('css/task-defaults.css')}"><script src="/js/task-defaults.js" defer></script>`);
     // Owner defaults are OpenVibe supply only, so each picker lists the network's offers for the task's kind: the
     // chat (or code, vision) models, and for an image task its image models too. A failed read leaves that task's
     // pickers empty rather than the page; the saved values still render from the defaults.
@@ -125,7 +130,7 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         // Every section's data on its own (12-13): a page too big to carry its JSON links here instead.
         if (!Object.hasOwn(READS, section)) return res.sendStatus(404);
         try {
-            const data = await ai.adminRequest(READS[section]);
+            const data = await ai.adminRequest(READS[section], readAs(section, req));
             const scrub = (value) => Array.isArray(value) ? value.map(scrub) : value && typeof value === 'object'
                 ? Object.fromEntries(Object.entries(value).filter(([key]) => !['api_key', 'secret', 'key_value'].includes(key.toLowerCase())).map(([key, child]) => [key, scrub(child)])) : value;
             return res.set('Cache-Control', 'no-store').json(scrub(data));
@@ -295,7 +300,7 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         const endpoint = READS[section];
         if (!endpoint) return res.sendStatus(404);
         try {
-            const data = await ai.adminRequest(endpoint + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''));
+            const data = await ai.adminRequest(endpoint + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''), readAs(section, req));
             if (section === 'providers') {
                 // Each provider's spend cap and what it spent (AI's owner-inference read). A read that fails leaves the
                 // cards without a cap line rather than the page.

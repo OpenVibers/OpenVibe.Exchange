@@ -262,6 +262,8 @@ async function streamSearch({ ai, token, body, engines, apiBase, dive, write, si
                     write('html', { live: live(views.multiResults(state, engines, { pending: pendingWords(data.stage), answering: wantsAnswer, asked })) });
                 } else if (event === 'answer' && data) {
                     state.answer = data.answer || null;
+                    // Why there is none (AI #995), so the line said while the search finishes is the step that failed.
+                    state.no_answer = !state.answer && data.no_answer ? data.no_answer : undefined;
                     write('html', { live: live(views.multiResults(state, engines, { pending: 'finishing', answering: false, asked })) });
                 } else if (event === 'decisions' && data) {
                     state.decisions = data.decisions || null;

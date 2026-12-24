@@ -4,14 +4,48 @@
  * (text, or content parts: text, image, audio, video, document by https link), answered in one call with
  * probabilities and a confidence: noul (yes/no), choice (one of 2-255 options) and score (a rubric level from 0).
  *
- * Google's Decisions API (gemini-decision-1) answers when OpenVibe.AI has a Gemini key: calibrated, $0.10 per 1M
- * input tokens, nothing for output. Without it the router's cheapest structured model answers text with estimated
- * probabilities, and says calibrated: false. The page copies the shapes from OpenVibe.AI's server/api/decisions.js.
+ * Google's Decisions API (gemini-decision-1) answers when OpenVibe.AI has a Gemini key: calibrated, priced per 1M
+ * input tokens. Without it the router's cheapest structured model answers text with estimated probabilities, and
+ * says calibrated: false. The page copies the shapes from OpenVibe.AI's server/api/decisions.js.
+ *
+ * The price and whether Google answers now are read from AI (GET /api/v1/decisions/models, 12-23), never written
+ * here: a list AI could not give says so, and no number is shown in its place. The request and answer are examples.
  */
 const kit = require('openvibe-shared/kit');
 const { esc } = require('../render/html');
 
 const ENDPOINT = 'https://ai.openvibe.services/api/v1/decisions';
+const GEMINI_ID = 'gemini/gemini-decision-1';
+
+/**
+ * USD per 1M tokens as AI gives it: two decimals, two significant digits under $0.10. Anything else is null.
+ * Only a number or a plain decimal string is a price: Number(' ') and Number([]) are 0 and Number('0x10') is 16, so
+ * a blank, a list or a hex string would read as free or as a price AI never set.
+ */
+function perMtok(v) {
+    if (typeof v !== 'number' && !(typeof v === 'string' && /^\d+(\.\d+)?$/.test(v))) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return `$${n >= 0.1 || n === 0 ? n.toFixed(2) : String(Number(n.toPrecision(2)))}`;
+}
+
+/**
+ * Google's row from AI's decision models: { price, now }. `price` is what the table says; `now` is one line on
+ * whether it answers right now, or '' when that is not known. A failed or stale read never reads as a price.
+ */
+function geminiFacts(models) {
+    const list = models && !models.unavailable && Array.isArray(models.models) ? models.models : null;
+    const entry = list ? list.find((m) => m && m.id === GEMINI_ID) : null;
+    if (!entry) return { price: 'Not available right now: OpenVibe.AI did not answer.', now: '' };
+    const inp = perMtok(entry.price_in_per_mtok);
+    const out = perMtok(entry.price_out_per_mtok);
+    const price = inp == null ? 'No price published.'
+        : `${inp} per 1M input tokens.${out == null ? '' : out === '$0.00' ? ' Output is free.' : ` ${out} per 1M output tokens.`}`;
+    if (models.stale) return { price: `${price} Last known price: OpenVibe.AI is not answering now.`, now: '' };
+    const now = entry.available === true ? "Right now Google's Decisions API is answering."
+        : entry.available === false ? "Right now Google's Decisions API is not answering, so the router answers text." : '';
+    return { price, now };
+}
 
 /** The page's card: one section in the page's column, its body on the heading's line. */
 const panel = ({ title, note = '', id, body, cls = '' }) =>
@@ -74,7 +108,8 @@ const INPUT_PARTS = `{
   ]
 }`;
 
-function decisionsPage() {
+function decisionsPage({ models = null } = {}) {
+    const gemini = geminiFacts(models);
     const types = TYPES.map((t) => `<article class="xd-type" id="xd-${esc(t.key)}">
 <h3>${esc(t.name)} <code>${esc(t.key)}</code></h3>
 <p>${esc(t.text)}</p>
@@ -86,7 +121,7 @@ ${kit.snippet({ code: t.code, id: `xd-${t.key}-snippet` })}
             when: 'A Gemini key is set',
             who: "Google's Decisions API (gemini-decision-1)",
             what: 'Calibrated. Text, pictures, audio, video and PDFs by link.',
-            price: '$0.10 per 1M input tokens. Output is free.',
+            price: gemini.price,
         },
         {
             when: 'No Gemini key, or Google is away',
@@ -106,12 +141,13 @@ ${panel({ title: 'The three question types', id: 'types', body: `<p class="ex-pr
 <div class="xd-types">${types}</div>` })}
 ${panel({ title: 'One request, one answer', id: 'request', body: `<p class="ex-prose">Send a POST to <code>${esc(ENDPOINT)}</code> with an OpenVibe token that can make a run, or a person's own token. Up to 1,000 questions and 50 input parts; a choice has 2 to 255 options and a score has 2 to 20 levels. Question names are lowercase letters, digits and <code>_</code>.</p>
 <p class="ex-prose"><code>prefer</code> is <code>"calibrated"</code> by default. <code>"cheap"</code> asks for the router's cheap structured model first when the input is text.</p>
-<div class="xd-pair"><div><h3>Request</h3>${kit.snippet({ code: REQUEST, id: 'xd-request-snippet' })}</div><div><h3>Answer</h3>${kit.snippet({ code: ANSWER, id: 'xd-answer-snippet' })}</div></div>` })}
+<div class="xd-pair"><div><h3>Example request</h3>${kit.snippet({ code: REQUEST, id: 'xd-request-snippet' })}</div><div><h3>Example answer</h3>${kit.snippet({ code: ANSWER, id: 'xd-answer-snippet' })}</div></div>` })}
 ${panel({ title: 'Who answers', id: 'who', body: `<p class="ex-prose">Google's Decisions API answers when OpenVibe.AI has a Gemini key. Otherwise the router's cheapest structured model answers text, and the answer says <code>calibrated: false</code>.</p>
 ${kit.table({ columns: [{ key: 'when', label: 'When', primary: true }, { key: 'who', label: 'Who answers' }, { key: 'what', label: 'What you get' }, { key: 'price', label: 'Price' }], rows, label: 'Who answers Decisions', stack: true })}
+${gemini.now ? `<p class="ex-prose">${esc(gemini.now)}</p>` : ''}
 ${kit.notice({ kind: 'info', text: "Google's free tier may use what it reads to improve its models. Send public or synthetic data only." })}
 <p class="ex-prose">Without a Gemini key, pictures, audio, video and PDFs cannot be answered. Every call is metered like any request, and the <code>receipt</code> says which provider and model ran and what it cost.</p>` })}
 </div>`;
 }
 
-module.exports = { decisionsPage, ENDPOINT };
+module.exports = { decisionsPage, geminiFacts, ENDPOINT };

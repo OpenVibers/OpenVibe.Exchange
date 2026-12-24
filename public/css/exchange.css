@@ -223,8 +223,7 @@ html, body { overflow-x: clip; }
 .ex-preset code { font-size: .78rem; color: var(--ovk-muted); }
 .ex-preset p { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--ovk-muted); }
 
-.ex-try { max-width: 780px; margin: 0; }
-.ex-try textarea, .ovt-settings-body textarea, .ovt-settings-body input[type="number"] {
+.ovt-settings-body textarea, .ovt-settings-body input[type="number"] {
     width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
     border: 1px solid var(--ovk-line); background: var(--ovk-input, var(--ovk-panel));
     color: var(--ovk-text); font: inherit; line-height: 1.5;
@@ -735,6 +734,14 @@ body.ex-companion-shell > main.ex { flex: 1; min-height: 0; display: flex; }
 .ex-credential-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
 .ex-credential-form label { display: grid; gap: 6px; min-width: 0; }
 .ex-credential-form input, .ex-credential-form select { width: 100%; min-width: 0; min-height: 44px; }
+.ex-key-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 8px; padding: 10px 0; border-top: 1px solid var(--ovk-line); min-width: 0; }
+.ex-credential-card form.ex-key-limit { display: flex; margin: 4px 0 8px; }
+.ex-key-limit-amount { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.ex-key-limit-amount label { font-weight: 600; }
+.ex-key-limit input[type="number"] { width: 6.5em; min-width: 0; min-height: 44px; }
+.ex-key-limit .ovk-btn { min-height: 44px; }
+.ex-key-limit-note { flex-basis: 100%; margin: 0; color: var(--ovk-muted); font-size: .85rem; }
+.ex-key-limit-alert { flex-basis: 100%; margin: 0; color: var(--ovk-warn); font-weight: 600; font-size: .88rem; }
 .ex-credential-balance pre { max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Tap targets (11-09 audit, WCAG 2.5.8): "Try it" was 34 px tall and a model row 38 px; both reach 44 px. */
@@ -1055,3 +1062,16 @@ html[data-ov-motion="off"] .rs-cite { transition: none; }
    (#2050, #2051). */
 .ovt-composer:focus-within { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; border-radius: 14px; }
 .ovs .ovs-input:focus-visible { outline: 2px solid var(--accent, #3b82f6) !important; outline-offset: 2px !important; border-radius: 6px; }
+
+/* The company's rules on a model page (views/exchange.js rulesPanel): a label and its line, one under the other on a phone. */
+.ex-rules { display: grid; gap: 10px; margin: 4px 14px 14px; }
+.ex-rules > div { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: 2px 16px; padding-bottom: 10px; border-bottom: 1px solid var(--ovk-line); }
+.ex-rules > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.ex-rules dt { color: var(--ovk-muted); font-weight: 600; }
+.ex-rules dd { margin: 0; line-height: 1.55; overflow-wrap: anywhere; min-width: 0; }
+.ex-rules-list { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
+.ex-rule-src { color: var(--ovk-muted); white-space: nowrap; }
+.ex-rule-src a { color: var(--ovk-accent); text-underline-offset: 2px; }
+@media (max-width: 640px) { .ex-rules > div { grid-template-columns: minmax(0, 1fr); } .ex-rule-src { white-space: normal; } }
+/* A finger-sized target on touch without moving the line: the padding is taken back by the margin. */
+@media (hover: none), (pointer: coarse) { .ex-rule-src a { display: inline-block; padding: 13px 0; margin: -13px 0; } }
