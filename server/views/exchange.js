@@ -147,10 +147,20 @@ function privacyCell(p) {
     return kit.badge(p.label, p.kind);
 }
 
-/** The label of an answer, from the run's own explain (`privacy` in AI). */
-const ANSWER_LABELS = { private: ['Private', 'ok'], anonymized: ['Anonymized', 'accent'], community: ['Community', 'accent'] };
+/**
+ * The label of an answer, from the run's own explain (`privacy` in AI). Where it would be "Anonymized" the receipt
+ * says the answering company's own sentence instead (`company_says`, read beside the answer in server/ai.js
+ * answerSays), as plain words with no facts beside it (the run's "no training" next to a company's "trains on it"
+ * would be two voices); with none, or an answer saved before it was read, it says it was not read.
+ */
+const ANSWER_LABELS = { private: ['Private', 'ok'], community: ['Community', 'accent'] };
+const ANSWER_UNREAD = 'What it does with what you send: not read yet';
 function answerPrivacy(result) {
     if (!result || !result.privacy) return null;
+    if (result.privacy === 'anonymized') {
+        const says = typeof result.company_says === 'string' ? result.company_says.trim().slice(0, 400) : '';
+        return says ? { label: says, kind: '', facts: '', says } : { label: ANSWER_UNREAD, kind: '', facts: '', says: null, unread: true };
+    }
     const [name, kind] = ANSWER_LABELS[result.privacy] || ['Standard', ''];
     const d = result.privacy_detail || {};
     const facts = [];
@@ -160,6 +170,14 @@ function answerPrivacy(result) {
     if (d.trust === 'own_deployment') facts.push('OpenVibe’s own hardware');
     if (d.trust === 'community') facts.push('a community machine sees the prompt');
     return { label: name, kind, facts: facts.join(' · ') || (d.known === false ? 'the offer declared no policy' : '') };
+}
+/** An answer's privacy on a receipt, as HTML: a label badge with its facts, or the company's sentence as plain words. */
+function answerPrivacyHtml(result) {
+    const pv = answerPrivacy(result);
+    if (!pv) return '—';
+    if (pv.says) return `<span>${esc(pv.says)}</span>`;
+    if (pv.unread) return `<small class="ex-muted">${ANSWER_UNREAD}</small>`;
+    return `${kit.badge(pv.label, pv.kind)}${pv.facts ? ` · ${esc(pv.facts)}` : ''}`;
 }
 
 // Free to try now: AI's free_now (a free-tier offer whose provider can answer); free_tier alone on an older AI.
@@ -1337,7 +1355,7 @@ ${result.content ? `<div class="ex-answer-body"><p class="ex-answer-text">${esc(
 <dt>Objective</dt><dd>${esc(x.objective || 'balanced')}</dd>
 <dt>Tokens</dt><dd>${count(result.tokens_in)} in · ${count(result.tokens_out)} out</dd>
 ${result.cached_input_percent == null ? '' : `<dt>Cached input</dt><dd>${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)</dd>`}
-<dt>Privacy</dt><dd>${esc(result.privacy || '—')}</dd>
+<dt>Privacy</dt><dd>${answerPrivacyHtml(result)}</dd>
 </dl>
 ${reasons.length ? `<h3 class="ex-h3">Why</h3><ul class="ex-list">${reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
 ${rows.length ? `<h3 class="ex-h3">Every candidate</h3>${kit.table({ columns: [{ key: 'offer', label: 'Offer', primary: true, html: true }, { key: 'eligible', label: 'State', html: true }, { key: 'cost', label: 'Estimated cost' }, { key: 'latency', label: 'Estimated latency' }, { key: 'why', label: 'Why not', html: true }], rows, label: 'Every candidate the router considered', stack: true })}` : ''}
@@ -1407,4 +1425,4 @@ ${panel({ title: 'Still building', id: 'next', body: `<p>${kit.button({ href: '/
 </div>`;
 }
 
-module.exports = { windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, providerLabel, familyLabel, chatModels, ENDPOINT };
+module.exports = { windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, answerPrivacyHtml, providerLabel, familyLabel, chatModels, ENDPOINT };
