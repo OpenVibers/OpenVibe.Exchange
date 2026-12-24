@@ -247,6 +247,26 @@ section('mixed-paused-and-unknown-offers', () => {
     assert.strictEqual(offersFreeState([paused, offer({ free_now: true })]), 'available');
 });
 
+section('platform-counts-only-answering-offers', () => {
+    // Main (#502): a /models row is built from the offers that answer now; a model whose every offer is down is
+    // Unavailable. The free state on that row is the same offers' aggregate: a down offer neither pauses nor blurs it.
+    const downPaused = catalogOf([offer({ free_now: false, status: 'down' })], { free_available: false });
+    const row = platform.modelsPage({ catalog: downPaused });
+    assert.ok(row.includes('Unavailable'), 'every offer down: the row says Unavailable');
+    assert.ok(!row.includes('Free paused'), 'a down offer does not label the row Free paused');
+    assert.ok(!row.includes('Free to try'));
+    // An answering offer AI paused, beside a down offer whose free state is not known: the row is Free paused.
+    const upPaused = offer({ free_now: false, status: 'degraded', id: 'deepseek/deepseek-chat@paused' });
+    const downUnknown = offer({ provider: 'deepinfra', provider_name: 'DeepInfra', id: 'deepseek/deepseek-chat@v2', status: 'down' });
+    const mixed = platform.modelsPage({ catalog: catalogOf([upPaused, downUnknown], { free_available: false }) });
+    assert.ok(mixed.includes('Free paused'), 'the answering offers are all paused: the row says Free paused');
+    assert.ok(!mixed.includes('Unavailable'));
+    // A down offer AI still marks free now never makes the row Free to try.
+    const downFree = platform.modelsPage({ catalog: catalogOf([offer({ free_now: true, status: 'down' })], { free_available: true }) });
+    assert.ok(!downFree.includes('Free to try'));
+    assert.ok(downFree.includes('Unavailable'));
+});
+
 section('success-required', async () => {
     // AI says free_now for any free-tier offer whose status is up, and up is what an unmeasured offer reads: no
     // successful answers is no claim, and neither is an offer without a rate card or with a nominal $0 one.
