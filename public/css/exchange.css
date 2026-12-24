@@ -1045,3 +1045,16 @@ html[data-ov-motion="off"] .rs-cite { transition: none; }
    (#2050, #2051). */
 .ovt-composer:focus-within { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; border-radius: 14px; }
 .ovs .ovs-input:focus-visible { outline: 2px solid var(--accent, #3b82f6) !important; outline-offset: 2px !important; border-radius: 6px; }
+
+/* The company's rules on a model page (views/exchange.js rulesPanel): a label and its line, one under the other on a phone. */
+.ex-rules { display: grid; gap: 10px; margin: 4px 14px 14px; }
+.ex-rules > div { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: 2px 16px; padding-bottom: 10px; border-bottom: 1px solid var(--ovk-line); }
+.ex-rules > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.ex-rules dt { color: var(--ovk-muted); font-weight: 600; }
+.ex-rules dd { margin: 0; line-height: 1.55; overflow-wrap: anywhere; min-width: 0; }
+.ex-rules-list { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
+.ex-rule-src { color: var(--ovk-muted); white-space: nowrap; }
+.ex-rule-src a { color: var(--ovk-accent); text-underline-offset: 2px; }
+@media (max-width: 640px) { .ex-rules > div { grid-template-columns: minmax(0, 1fr); } .ex-rule-src { white-space: normal; } }
+/* A finger-sized target on touch without moving the line: the padding is taken back by the margin. */
+@media (hover: none), (pointer: coarse) { .ex-rule-src a { display: inline-block; padding: 13px 0; margin: -13px 0; } }

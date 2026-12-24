@@ -510,6 +510,7 @@ ${lifecycleLines(offers).map((l) => `<p class="ex-prose ex-muted">${l}</p>`).joi
 ${measuredPanel(measured)}
 ${unavailableNotice(model, offers)}
 ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
+${rulesPanel(model)}
 <p class="ex-more"><a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug)}">Compare ${esc(model.name)} with another model ${GO}</a></p>
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
@@ -607,6 +608,55 @@ function policyText(p) {
     if (p.retention_days != null) bits.push(p.retention_days === 0 ? 'no retention' : `kept ${p.retention_days} d`);
     if (p.region) bits.push(esc(p.region));
     return bits.join(' · ');
+}
+
+/**
+ * The company's rules on a model: `rules` on each model of AI's catalog (OpenVibe.AI server/company-rules.js, the same
+ * `catalog.models()` /api/v1/exchange/models/{slug} answers with): who may use it, what it may not be used for, and
+ * with whose key it runs here. A line is shown only with its own https page and a real day it was read; anything else
+ * (no `rules` from an older AI, a line nobody read, a line without its page or day) says "Not checked yet", never a
+ * guess. What is kept or trained on is each offer's own data policy, beside it, not a line of the rules.
+ */
+const NOT_CHECKED = 'Not checked yet';
+const notChecked = () => `<span class="ex-muted">${NOT_CHECKED}</span>`;
+function ruleLine(line) {
+    if (!line || typeof line !== 'object' || typeof line.says !== 'string') return null;
+    const says = line.says.trim();
+    if (!says || says === NOT_CHECKED || says.length > 300) return null;
+    let page;
+    try { page = new URL(String(line.source || '')); } catch { return null; }
+    if (page.protocol !== 'https:') return null;
+    const day = typeof line.read_on === 'string' ? line.read_on : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return null;
+    return { says, href: page.href, host: page.host.replace(/^www\./, ''), day };
+}
+function ruleHtml(line) {
+    const l = ruleLine(line);
+    if (!l) return notChecked();
+    return `${esc(l.says)} <small class="ex-rule-src"><a href="${esc(l.href)}" rel="noopener nofollow">${esc(l.host)}</a>, read ${esc(l.day)}</small>`;
+}
+const KEY_ANSWERS = ['ours', 'yours', 'open'];
+function rulesPanel(model) {
+    const rules = model && model.rules && typeof model.rules === 'object' ? model.rules : {};
+    const company = typeof rules.company === 'string' && rules.company.trim() ? esc(rules.company.trim().slice(0, 80)) : notChecked();
+    const bans = (Array.isArray(rules.may_not) ? rules.may_not : []).filter((l) => ruleLine(l)).slice(0, 12);
+    const key = rules.key && KEY_ANSWERS.includes(rules.key.answer) && typeof rules.key.says === 'string' && rules.key.says.trim()
+        ? esc(rules.key.says.trim().slice(0, 300)) : notChecked();
+    const offers = (model && model.offers) || [];
+    const kept = offers.length
+        ? `<ul class="ex-rules-list">${offers.map((o) => `<li><b>${esc(providerLabel(o))}</b>: ${privacyCell(privacyOf(o))} <small class="ex-muted">${policyText(o.data_policy)}</small></li>`).join('')}</ul>`
+        : notChecked();
+    const row = (label, html) => `<div><dt>${esc(label)}</dt><dd>${html}</dd></div>`;
+    const body = `<dl class="ex-rules">${[
+        row('Company', company),
+        row('Age', ruleHtml(rules.age)),
+        row('Places', ruleHtml(rules.places)),
+        row('Business or private', ruleHtml(rules.business)),
+        row('May not be used for', bans.length ? `<ul class="ex-rules-list">${bans.map((l) => `<li>${ruleHtml(l)}</li>`).join('')}</ul>` : notChecked()),
+        row('Whose key', key),
+        row('What is kept or trained on', kept),
+    ].join('')}</dl>`;
+    return panel({ title: 'The company\u2019s rules', note: 'Set by the company that makes the model, in its own words, shortened. Each line links its page and the day it was read.', id: 'rules', body });
 }
 
 function resultCard(result) {
