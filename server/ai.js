@@ -11,6 +11,9 @@
  *                GET /api/v1/receipts/:id         cached input share for the answer's receipt (best effort)
  *   decisionModels()  GET /api/v1/decisions/models  the models that answer Decisions, their price and whether
  *                                                 they can answer now (public)
+ *                GET /api/v1/ai-companies         each AI company work goes to, with its `says` sentence: what it
+ *                                                 does with what you send (public). catalog()'s offers carry it
+ *                                                 as `company_says` (withSays below).
  *
  * The catalog and usage reads are cached in this process, so a page view does not cost AI a request. When
  * AI cannot be reached the reads answer an empty catalog carrying `unavailable: true`: the pages say the
@@ -22,6 +25,10 @@ const { createCredentialsClient } = require('openvibe-sdk/credentials');
 const CATALOG_MS = 30_000;
 const USAGE_MS = 60_000;
 const COMMUNITY_MS = 30_000;
+// The company list changes when a provider or its terms do: read once an hour, and a list older than a day is not
+// used at all (a company's sentence is a privacy fact; a week-old one must not stand as today's).
+const COMPANIES_MS = 3_600_000;
+const COMPANIES_MAX_AGE_MS = 24 * 3_600_000;
 
 async function jsonOf(res) {
     const text = await res.text();
@@ -49,6 +56,8 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     let searchDepthsHit = { at: 0, value: null };
     let creationsHit = { at: 0, value: null };
     let decisionsHit = { at: 0, value: null };
+    let companiesHit = { at: 0, value: null };
+    let companiesTriedAt = -Infinity;
     let warnedAt = 0;
 
     // Warm from disk (2026-11-15, the owner: "openvibe.exchange is failing to load": after a deploy restarted Exchange
@@ -61,7 +70,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         if (cacheFile && fs.existsSync(cacheFile)) {
             const kept = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
             const back = (h) => (h && h.value && Number.isFinite(Number(h.at)) ? { at: Number(h.at), value: h.value } : { at: 0, value: null });
-            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations); decisionsHit = back(kept.decisions);
+            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations); decisionsHit = back(kept.decisions); companiesHit = back(kept.companies);
             for (const [k, h] of Object.entries(kept.usage || {})) { const b = back(h); if (b.value) usageHit.set(k, b); }
         }
     } catch (err) { log.warn(`[exchange] the kept AI answers could not be read: ${String((err && err.message) || err).slice(0, 120)}`); }
@@ -73,7 +82,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             saveTimer = null;
             try {
                 fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-                const body = JSON.stringify({ catalog: catalogHit, directory: directoryHit, community: communityHit, engines: enginesHit, creations: creationsHit, decisions: decisionsHit, usage: Object.fromEntries(usageHit) });
+                const body = JSON.stringify({ catalog: catalogHit, directory: directoryHit, community: communityHit, engines: enginesHit, creations: creationsHit, decisions: decisionsHit, companies: companiesHit, usage: Object.fromEntries(usageHit) });
                 fs.writeFileSync(`${cacheFile}.tmp`, body);
                 fs.renameSync(`${cacheFile}.tmp`, cacheFile);
             } catch (err) {
@@ -154,8 +163,34 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         }
     }
     async function catalog(window = '7d') {
-        if (!window || window === '7d') return served(catalogHit, CATALOG_MS, 'catalog', loadCatalog);
-        return served(windowHits.get(window), CATALOG_MS, `catalog:${window}`, () => loadWindow(window));
+        const week = !window || window === '7d';
+        const hit = week ? catalogHit : windowHits.get(window);
+        // The company list never makes a page wait: it is read beside the catalog's own first read, and otherwise
+        // refreshed behind it.
+        const list = companyList({ wait: !(hit && hit.value) });
+        const body = week ? served(catalogHit, CATALOG_MS, 'catalog', loadCatalog) : served(hit, CATALOG_MS, `catalog:${window}`, () => loadWindow(window));
+        const [c, l] = await Promise.all([body, list]);
+        return withSays(c, l);
+    }
+
+    /** The last good company list (null when none was read, or the one read is over a day old). */
+    async function companyList({ wait = false } = {}) {
+        const usable = () => (companiesHit.value && now() - companiesHit.at <= COMPANIES_MAX_AGE_MS ? companiesHit.value.companies : null);
+        // A failed read is tried again after a minute, not on every page (an AI without the list answers 404).
+        if ((!companiesHit.value || now() - companiesHit.at >= COMPANIES_MS) && now() - companiesTriedAt >= 60_000) {
+            companiesTriedAt = now();
+            refresh('companies', loadCompanies).catch(() => null);
+        }
+        if (wait && !companiesHit.value && inflight.has('companies')) await inflight.get('companies').catch(() => null);
+        return usable();
+    }
+    async function loadCompanies() {
+        try {
+            const body = await get('/api/v1/ai-companies', 'company list');
+            if (!Array.isArray(body.companies)) throw new Error('invalid company list');
+            companiesHit = { at: now(), value: { companies: body.companies } };
+            keep();
+        } catch (err) { warned('company list', err); }
     }
 
     async function directory() { return served(directoryHit, CATALOG_MS, 'directory', loadDirectory); }
@@ -644,6 +679,41 @@ function withDisplayNames(body) {
     return { ...body, models: body.models.map((m) => (m && typeof m.name === 'string' ? { ...m, name: displayName(m.name) } : m)) };
 }
 
+/**
+ * The catalog with each offer's company sentence (AI's GET /api/v1/ai-companies `says`, e.g. "Keeps what you send for
+ * 30 days, and does not train on it.") as `company_says`. An offer is matched to its company by the name the catalog
+ * shows (`provider_name`, the same upstream name AI's list is made from), or by the list's id for that name. A
+ * community machine is never matched (its line is the community one). No list, or no company of that name, leaves the
+ * offer without one: the page then says it was not read, never a sentence of another company.
+ */
+const companySlug = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const joined = new WeakMap();
+function withSays(body, list) {
+    if (!body || !Array.isArray(body.models) || !Array.isArray(list) || !list.length) return body;
+    const memo = joined.get(body);
+    if (memo && memo.list === list) return memo.out;
+    const byName = new Map();
+    const byId = new Map();
+    for (const c of list) {
+        if (!c || typeof c.company !== 'string' || typeof c.says !== 'string' || !c.says.trim() || c.says.length > 400) continue;
+        if (c.id === 'own' || c.id === 'community' || c.id === 'unnamed') continue;
+        byName.set(c.company.trim().toLowerCase(), c.says.trim());
+        if (typeof c.id === 'string' && c.id) byId.set(c.id, c.says.trim());
+    }
+    const saysOf = (o) => {
+        if (!o || o.trust === 'community' || typeof o.provider_name !== 'string' || !o.provider_name.trim()) return null;
+        return byName.get(o.provider_name.trim().toLowerCase()) || byId.get(companySlug(o.provider_name)) || null;
+    };
+    const out = {
+        ...body,
+        models: body.models.map((m) => (m && Array.isArray(m.offers)
+            ? { ...m, offers: m.offers.map((o) => { const says = saysOf(o); return says ? { ...o, company_says: says } : o; }) }
+            : m)),
+    };
+    joined.set(body, { list, out });
+    return out;
+}
+
 /** The person's address for AI's trust tier, only when it is a well-formed IPv4 or IPv6 address (never a forwarded list). */
 function clientIpHeader(ip) {
     const v = String(ip || '').trim().replace(/^::ffff:/, '');
@@ -651,4 +721,4 @@ function clientIpHeader(ip) {
     return { 'X-OV-Client-IP': v };
 }
 
-module.exports = { clientIpHeader, createAi, displayName };
+module.exports = { clientIpHeader, createAi, displayName, withSays };
