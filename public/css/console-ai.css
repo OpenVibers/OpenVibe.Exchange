@@ -292,3 +292,14 @@
 .exc-lm-use{display:inline-flex;align-items:center;gap:8px;min-width:0}
 .exc-lm-use .ovk-meter{width:4rem;min-width:0;flex:none}
 .exc-lm .ovk-table td,.exc-lm .ovk-table th{font-variant-numeric:tabular-nums}
+
+/* Billing readings and the free allowance (views/console-billing.js, plan 260): where each reading is, in words. */
+.exc-readings{margin-top:8px}
+.exc-readings>h3 .exc-tag{font-size:.74rem}
+.exc-reading-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.exc-reading{display:grid;gap:4px;padding:12px 14px;border:1px solid var(--ovk-line);border-radius:12px;background:var(--ovk-panel)}
+.exc-reading p{margin:0;overflow-wrap:anywhere}
+.exc-reading>p:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.exc-reading-err{color:color-mix(in srgb,var(--ovk-bad) 60%,var(--ovk-text));font-size:.85rem;overflow-wrap:anywhere}
+.exc-readings .ovk-table a{display:inline-flex;align-items:center;min-height:44px}
+.exc-readings .ovk-table td.exc-reading-err{min-width:14rem;white-space:normal}

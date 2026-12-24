@@ -17,9 +17,10 @@ const { createConsoleRoutes } = require('../server/http/console');
 const INLINE = require('../server/views/console-ai').CSS;
 const minified = require('../server/render/minified-assets');
 
-// Bytes sent per file. Raise one on purpose, not by accident. console-ai.css: 21100 → 21700 (12-24) for the Local model
-// page's rules (#574, 21497 bytes on its own) and the Models page's gap and 44 px phone rules (#560, 21677 together).
-const BUDGET = { 'css/console-ai.css': 21700, 'css/console-images.css': 5200, 'css/task-defaults.css': 4800 };
+// Bytes sent per file. Raise one on purpose, not by accident. console-ai.css: 21100 → 22400 (12-24) for the Local model
+// page's rules (#574, 21497 bytes on its own), the Models page's gap and 44 px phone rules (#560, 21677 together) and the
+// Billing readings on Runs and Usage (#562, 22363 all together).
+const BUDGET = { 'css/console-ai.css': 22400, 'css/console-images.css': 5200, 'css/task-defaults.css': 4800 };
 const INLINE_BUDGET = 400;
 
 const source = (rel) => fs.readFileSync(path.join(__dirname, '..', 'public', rel), 'utf8');
