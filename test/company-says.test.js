@@ -10,8 +10,10 @@ const { modelPage, modelsPage } = require('../server/views/exchange');
 
 const ANTHROPIC = 'Keeps what you send for 30 days, and does not train on it.';
 const DEEPSEEK = 'Keeps what you send, and trains on it. It keeps it in China.';
+// Each company offer is one OpenVibe may sell (`access` as AI sends it; server/offer-rights.js), so the row's cheapest
+// is Anthropic's, not the community pool's.
 const offer = (provider, provider_name, extra = {}) => ({
-    provider, provider_name, model: 'x', kind: 'chat', trust: 'first-party', status: 'up', price: { in: 1, out: 2, cached: null },
+    provider, provider_name, model: 'x', kind: 'chat', trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', status: 'up', price: { in: 1, out: 2, cached: null },
     speed: { p50_ms: 400, p95_ms: 900, ttft_ms: null }, uptime: 0.99, error_rate: 0.01, privacy: { label: 'anonymized' }, data_policy: { trains: null }, ...extra,
 });
 const catalogBody = () => ({ count: 1, families: [], models: [{
@@ -32,6 +34,9 @@ const list = { companies: [
 const answer = (body, status = 200) => ({ ok: status < 400, status, text: async () => JSON.stringify(body), json: async () => body, headers: { get: () => 'application/json' } });
 const config = { ai: { url: 'http://ai.test', timeoutMs: 30_000, audience: 'ai', scope: '' }, oauth: {}, networkInternalUrl: 'http://network.test' };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// The model page's offers table, and its company's rules block (which repeats each offer's policy beside the rules).
+const offersOf = (h) => h.slice(h.indexOf('id="offers"'), h.indexOf('id="rules"'));
+const rulesOf = (h) => h.slice(h.indexOf('id="rules"'), h.indexOf('</section>', h.indexOf('id="rules"')));
 
 (async () => {
     let clock = 1_000_000;
@@ -61,10 +66,17 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.ok(html.includes(`<span>${ANTHROPIC}</span>`), 'Anthropic\'s offer says what Anthropic does');
     assert.ok(html.includes('<span>Keeps what you send, and trains on it. It keeps it in China.</span>'), 'DeepSeek\'s says what DeepSeek does');
     assert.ok(html.includes('What it does with what you send: not read yet'), 'an unknown company says it was not read');
-    assert.strictEqual((html.match(new RegExp(ANTHROPIC.replace(/\./g, '\\.'), 'g')) || []).length, 1, 'no other offer borrows Anthropic\'s sentence');
+    // The offers table and the company's rules beside it (each offer's own policy) each say it once.
+    const anthropicIn = (h) => (h.match(new RegExp(ANTHROPIC.replace(/\./g, '\\.'), 'g')) || []).length;
+    assert.deepStrictEqual([anthropicIn(offersOf(html)), anthropicIn(rulesOf(html))], [1, 1], 'no other offer borrows Anthropic\'s sentence');
     assert.match(html, /ovk-badge[^"]*"[^>]*>Private</, 'Private stays a label');
     const rows = modelsPage({ catalog: c });
     assert.ok(!/Anonymized/.test(rows) && rows.includes(ANTHROPIC), 'the model row says the cheapest offer\'s company sentence');
+    // An offer OpenVibe may not sell (AI marks Anthropic's RESTRICTED) is never the row's cheapest: the row says the
+    // cheapest sold offer's company sentence, DeepSeek's, and not Anthropic's.
+    const restricted = { ...c, models: [{ ...c.models[0], offers: c.models[0].offers.map((o, i) => (i === 0 ? { ...o, access: 'RESTRICTED' } : o)) }] };
+    const unsold = modelsPage({ catalog: restricted }).match(/<li class="ex-mrow">[\s\S]*?<\/li>/)[0];
+    assert.ok(unsold.includes(DEEPSEEK) && !unsold.includes(ANTHROPIC), 'the row says the cheapest sold offer\'s company sentence');
 
     // Fresh within the hour: the list is not asked again.
     const asked = () => calls.filter((u) => u === '/api/v1/ai-companies').length;
@@ -94,7 +106,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.strictEqual(c.models[0].offers[0].company_says, undefined, 'a list over a day old is not used');
     const old = modelPage({ model: c.models[0], viewer: null });
     assert.ok(!/Anonymized/.test(old) && !old.includes(ANTHROPIC), 'no sentence and no "Anonymized"');
-    assert.strictEqual((old.match(/not read yet/g) || []).length, 3, 'every company offer says it was not read');
+    assert.strictEqual((offersOf(old).match(/not read yet/g) || []).length, 3, 'every company offer says it was not read');
 
     // An AI without the list (404, an older release) and a list that is not a list: no sentences, the catalog intact.
     for (const bad of [() => answer({ title: 'Not found' }, 404), () => answer({ companies: 'everyone' })]) {
