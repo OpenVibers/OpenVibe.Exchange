@@ -98,12 +98,6 @@ function listSaid(xs) {
     return xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }
 
-/**
- * The privacy label the design asks for, from facts only. AI's offer carries the label it read from the provider's
- * own terms (`offer.privacy`, the same function the router filters on): Private when it keeps nothing and trains on
- * nothing, Anonymized when it declares a policy that is weaker, Community for a person's machine. An offer that
- * declares nothing is Standard. "No training" is said as that when the provider promises only that.
- */
 /** The tier, the latency class and the free allowance of one offer, in words (AI reads them from the provider). */
 function tierOf(offer) { return offer && offer.service_tier === 'flex' ? 'Flex' : null; }
 function latencyOf(offer) {
@@ -116,16 +110,41 @@ function freeAllowanceOf(offer) {
     return `${count(a.left)} free tokens left${a.ends_at ? ' until ' + String(a.ends_at).slice(0, 10) : ''}`;
 }
 
+/**
+ * The privacy label the design asks for, from facts only. AI's offer carries the label it read from the provider's
+ * own terms (`offer.privacy`, the same function the router filters on): Private when it keeps nothing and trains on
+ * nothing, Community for a person's machine. An offer that declares nothing is Standard. "No training" is said as
+ * that when the provider promises only that.
+ *
+ * Where the label would be "Anonymized" (a policy weaker than Private), the word said nothing about what the company
+ * does (the owner, 12-23). The offer says its company's own sentence instead (`company_says`, from AI's list of AI
+ * companies, joined in server/ai.js): "Keeps what you send for 30 days, and does not train on it." With no sentence
+ * (the list not read, or no line for that company) it says it was not read: `says` null, no word in its place.
+ */
+function saidByCompany(offer) {
+    const says = typeof offer.company_says === 'string' ? offer.company_says.trim() : '';
+    return says
+        ? { label: says, kind: 'accent', short: says, says }
+        : { label: 'Not read yet', kind: '', short: null, says: null, unread: true };
+}
 function privacyOf(offer) {
     if (!offer) return null;
     if (offer.trust === 'community') return { label: 'Community', kind: 'accent', short: 'Community' };
     const label = offer.privacy && offer.privacy.label;
     if (label === 'private') return { label: 'Private', kind: 'ok', short: 'Private' };
     const p = offer.data_policy;
-    if (p && p.anonymized === true) return { label: 'Anonymized', kind: 'accent', short: 'Anonymized' };
+    if (p && p.anonymized === true) return saidByCompany(offer);
     if (p && p.trains === false) return { label: 'No training', kind: 'ok', short: 'No training' };
-    if (label === 'anonymized') return { label: 'Anonymized', kind: 'accent', short: 'Anonymized' };
+    if (label === 'anonymized') return saidByCompany(offer);
     return { label: 'Standard', kind: '', short: 'Standard' };
+}
+
+/** An offer's privacy in a table cell: a badge for a label, the company's sentence as plain words. */
+function privacyCell(p) {
+    if (!p) return '';
+    if (p.says) return `<span>${esc(p.says)}</span>`;
+    if (p.unread) return '<small class="ex-muted">What it does with what you send: not read yet</small>';
+    return kit.badge(p.label, p.kind);
 }
 
 /** The label of an answer, from the run's own explain (`privacy` in AI). */
@@ -204,7 +223,7 @@ function modelRow(m, { withTry = true } = {}) {
     const refuses = refusalText(best);
     if (refuses) bits.push(refuses);
     const pv = privacyOf(best || m.offers[0]);
-    if (pv) bits.push(pv.short);
+    if (pv && pv.short) bits.push(pv.short);
     if (best && tierOf(best)) bits.push(tierOf(best));
     if (best && latencyOf(best)) bits.push(latencyOf(best) + ' only');
     if (best && freeAllowanceOf(best)) bits.push(freeAllowanceOf(best));
@@ -454,7 +473,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
             first: o.speed && o.speed.ttft_ms != null ? ms(o.speed.ttft_ms) : '–',
             uptime: o.uptime == null ? '–' : pct(o.uptime),
             errors: o.error_rate == null ? '–' : pct(o.error_rate),
-            privacy: `${p ? kit.badge(p.label, p.kind) : ''}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
+            privacy: `${privacyCell(p)}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
             policy: policyText(o.data_policy),
             // A down offer cannot answer: no Try it that would fail (UI note #213).
             try: String(o.status || 'up') === 'down' ? '\u2013' : `<a class="ex-mini" href="${chatModel(model)}">Try it</a>`,

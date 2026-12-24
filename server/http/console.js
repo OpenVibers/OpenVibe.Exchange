@@ -49,7 +49,7 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
     });
     // The owner's AI defaults: one row per task, the model inline, and the fallback order. Posting one task's form
     // saves only that task, and AI resolves it within a minute.
-    const DEFAULTS_HEAD = raw('<link rel="stylesheet" href="/css/task-defaults.css"><script src="/js/task-defaults.js" defer></script>');
+    const DEFAULTS_HEAD = raw(`<link rel="stylesheet" href="${asset('css/task-defaults.css')}"><script src="/js/task-defaults.js" defer></script>`);
     // Owner defaults are OpenVibe supply only, so each picker lists the network's offers for the task's kind: the
     // chat (or code, vision) models, and for an image task its image models too. A failed read leaves that task's
     // pickers empty rather than the page; the saved values still render from the defaults.
