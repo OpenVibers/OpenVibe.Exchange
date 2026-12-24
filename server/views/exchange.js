@@ -523,11 +523,12 @@ ${lifecycleLines(offers).map((l) => `<p class="ex-prose ex-muted">${l}</p>`).joi
 ${measuredPanel(measured)}
 ${unavailableNotice(model, offers)}
 ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
+${rulesPanel(model)}
 <p class="ex-more"><a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug)}">Compare ${esc(model.name)} with another model ${GO}</a></p>
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
-${panel({ title: 'Try it', id: 'try', body: `<p class="ex-actions">${up.length ? `${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ` : ''}${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
+${panel({ title: 'Try it', id: 'try', body: `${tryIt(model)}<p class="ex-actions">${up.length ? `${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ` : ''}${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
 ${kit.snippet({ code: sdk, id: 'model-sdk' })}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
@@ -594,23 +595,15 @@ ${kit.head({ title: chat ? 'A sealed chat' : 'A new sealed chat', sub: 'Your his
 </div>`;
 }
 
-function tryBox(model, viewer, { result, problem, text, adult }) {
-    const canTry = viewer && viewer.kind === 'user' && viewer.subject;
-    const blocked = model.uncensored && !adult;
-    if (blocked) {
-        return kit.card({ tone: 'wait', icon: 'shield', title: 'This is an uncensored model', text: 'Adults only, with the floor. Confirm you are 18 or over to use it.', html: '<p><a class="ovk-btn ovk-btn--primary" href="/uncensored">Read the floor and confirm</a></p>' });
-    }
-    if (!canTry) {
-        return `<div class="ex-signin">${kit.button({ href: `/auth/login?next=${encodeURIComponent(hrefOf(model))}`, label: 'Sign in to try it' })}<span class="ex-muted">Free daily allowance, no card.</span></div>`;
-    }
-    const paused = (model.offers || []).some(freePaused) && !(model.offers || []).some(freeTier);
-    return `<form class="ovk-form ex-try" method="post" action="${hrefOf(model)}/try">
-${problem ? kit.notice({ kind: 'error', text: problem }) : ''}${paused ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : ''}
-<label class="ex-label" for="try-text">Try ${esc(model.name)}</label>
-<textarea id="try-text" name="text" rows="4" maxlength="4000" required placeholder="Ask it anything. The answer is one run on your own allowance.${model.uncensored ? ' The floor applies.' : ''}">${esc(text)}</textarea>
-<div class="ex-try-row">${kit.button({ label: 'Send', type: 'submit' })}<span class="ex-muted">Free daily allowance; the run’s cost is shown with the answer.</span></div>
-</form>
-${result ? resultCard(result) : ''}`;
+/**
+ * Try it on a model page: a link to OpenVibe.Chat carrying only the model (?models=), where the person writes and
+ * sends. No box here hands their words over: Chat takes another site's words only in the address (?ask=), which its
+ * access log keeps whether or not they send, and only its script reads ?models=, so a send before it loads goes to
+ * the default model. A box can come back when Chat takes the words outside the address and the model on its server.
+ */
+function tryIt(model) {
+    const offers = model.offers || [];
+    return offers.some(freePaused) && !offers.some(freeTier) ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : '';
 }
 
 function policyText(p) {
@@ -622,22 +615,55 @@ function policyText(p) {
     return bits.join(' · ');
 }
 
-function resultCard(result) {
-    const privacy = answerPrivacy(result);
-    const facts = [
-        ['Offer', result.provider ? (INTERNAL.test(String(result.provider)) ? 'OpenVibe' : result.provider) : '–'],
-        ['Privacy', privacy ? `${privacy.label}${privacy.facts ? ` · ${privacy.facts}` : ''}` : '–'],
-        ['Cost', result.cost_usd == null ? '–' : `$${Number(result.cost_usd).toFixed(6)}`],
-        ['Latency', result.latency_ms == null ? '–' : ms(result.latency_ms)],
-        ['Tokens', `${count(result.tokens_in)} in · ${count(result.tokens_out)} out`],
-        ...(result.cached_input_percent == null ? [] : [['Cached input', `${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)`]]),
-        ['Run', result.run_id || '–'],
-    ];
-    return kit.receipt({
-        title: result.model ? `${result.model} answered` : 'The answer',
-        body: `<div class="ex-answer">${esc(result.content || '(no text)')}</div>`,
-        facts,
-    });
+/**
+ * The company's rules on a model: `rules` on each model of AI's catalog (OpenVibe.AI server/company-rules.js, the same
+ * `catalog.models()` /api/v1/exchange/models/{slug} answers with): who may use it, what it may not be used for, and
+ * with whose key it runs here. A line is shown only with its own https page and a real day it was read; anything else
+ * (no `rules` from an older AI, a line nobody read, a line without its page or day) says "Not checked yet", never a
+ * guess. What is kept or trained on is each offer's own data policy, beside it, not a line of the rules.
+ */
+const NOT_CHECKED = 'Not checked yet';
+const notChecked = () => `<span class="ex-muted">${NOT_CHECKED}</span>`;
+function ruleLine(line) {
+    if (!line || typeof line !== 'object' || typeof line.says !== 'string') return null;
+    const says = line.says.trim();
+    if (!says || says === NOT_CHECKED || says.length > 300) return null;
+    let page;
+    try { page = new URL(String(line.source || '')); } catch { return null; }
+    if (page.protocol !== 'https:') return null;
+    const day = typeof line.read_on === 'string' ? line.read_on : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return null;
+    // A day still to come (after today, UTC) is not a day it was read: AI refuses one too (company-rules.js checkRule).
+    if (day > new Date().toISOString().slice(0, 10)) return null;
+    return { says, href: page.href, host: page.host.replace(/^www\./, ''), day };
+}
+function ruleHtml(line) {
+    const l = ruleLine(line);
+    if (!l) return notChecked();
+    return `${esc(l.says)} <small class="ex-rule-src"><a href="${esc(l.href)}" rel="noopener nofollow">${esc(l.host)}</a>, read ${esc(l.day)}</small>`;
+}
+const KEY_ANSWERS = ['ours', 'yours', 'open'];
+function rulesPanel(model) {
+    const rules = model && model.rules && typeof model.rules === 'object' ? model.rules : {};
+    const company = typeof rules.company === 'string' && rules.company.trim() ? esc(rules.company.trim().slice(0, 80)) : notChecked();
+    const bans = (Array.isArray(rules.may_not) ? rules.may_not : []).filter((l) => ruleLine(l)).slice(0, 12);
+    const key = rules.key && KEY_ANSWERS.includes(rules.key.answer) && typeof rules.key.says === 'string' && rules.key.says.trim()
+        ? esc(rules.key.says.trim().slice(0, 300)) : notChecked();
+    const offers = (model && model.offers) || [];
+    const kept = offers.length
+        ? `<ul class="ex-rules-list">${offers.map((o) => `<li><b>${esc(providerLabel(o))}</b>: ${privacyCell(privacyOf(o))} <small class="ex-muted">${policyText(o.data_policy)}</small></li>`).join('')}</ul>`
+        : notChecked();
+    const row = (label, html) => `<div><dt>${esc(label)}</dt><dd>${html}</dd></div>`;
+    const body = `<dl class="ex-rules">${[
+        row('Company', company),
+        row('Age', ruleHtml(rules.age)),
+        row('Places', ruleHtml(rules.places)),
+        row('Business or private', ruleHtml(rules.business)),
+        row('May not be used for', bans.length ? `<ul class="ex-rules-list">${bans.map((l) => `<li>${ruleHtml(l)}</li>`).join('')}</ul>` : notChecked()),
+        row('Whose key', key),
+        row('What is kept or trained on', kept),
+    ].join('')}</dl>`;
+    return panel({ title: 'The company\u2019s rules', note: 'Set by the company that makes the model, in its own words, shortened. Each line links its page and the day it was read.', id: 'rules', body });
 }
 
 // ── API ────────────────────────────────────────────────────
