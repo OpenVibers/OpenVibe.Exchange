@@ -118,6 +118,11 @@ function createFakeAi({ chat = null, community = [] } = {}) {
         async deepDiveCancel(id) { const row = deepDives.get(id); if (row) { row.status = 'cancelled'; } deepDiveCalls.push({ id, cancel: true }); return { deep_dive: row }; },
         async deepDiveShot() { return { buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'), contentType: 'image/png' }; },
         deepDives, deepDiveCalls,
+        // GET /api/v1/decisions/models: a price unlike the one /decisions once wrote in its code, so a page that still
+        // writes its own shows the wrong one.
+        async decisionModels() { return { generated_at: '2026-11-06T09:00:00.000Z', models: [
+            { id: 'gemini/gemini-decision-1', provider: 'gemini', name: "Google's Decisions API", price_in_per_mtok: 0.12, price_out_per_mtok: 0, speed_p50_ms: null, calibrated: true, max_questions: 1000, inputs: ['text', 'image', 'audio', 'video', 'document'], available: true },
+        ] }; },
         // 2026-11-16: another window (?window=; AI #627) answers with that window's figures: here, every offer at half
         // uptime and four times the week's requests, and no _7d fields (as AI leaves them out).
         async catalog(window) {
@@ -158,6 +163,7 @@ const downAi = {
     async catalog() { return { generated_at: '2026-11-06T09:00:00.000Z', unavailable: true, count: 0, models: [], families: [], what: 'catalog' }; },
     async usage() { return { generated_at: '2026-11-06T09:00:00.000Z', unavailable: true, days: 30, by_day: [], by_model: [], by_product: [], today: null, totals: null, what: 'usage' }; },
     async communityOffers() { return { generated_at: '2026-11-06T09:00:00.000Z', unavailable: true, offers: [] }; },
+    async decisionModels() { return { generated_at: '2026-11-06T09:00:00.000Z', unavailable: true, models: [] }; },
     async chat() { const e = new Error('AI is not configured for this service'); e.code = 'ai.not_configured'; e.status = 503; throw e; },
 };
 
