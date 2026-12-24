@@ -87,6 +87,12 @@ const contracts = require('openvibe-contracts');
         const html = modelsPage({ catalog, query: {} });
         assert.ok(html.includes(`${listedCount - 1} to call now · live prices, measured speed`), 'a model whose every offer is down is not counted as callable');
         assert.ok(html.includes('<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">'), 'the model filters stay a shared scroll strip');
+        // The merge with main e630afc (#558) edited the same line again: main's "From price to your first call"
+        // section follows the table, and the up-only count stays in the head.
+        const tableAt = html.indexOf('<ul class="xm-list">');
+        const pathAt = html.indexOf('<section class="xpr xpr-path" aria-labelledby="xpr-path-h"><h2 id="xpr-path-h">From price to your first call</h2>');
+        assert.ok(tableAt > 0 && pathAt > tableAt, 'the call path follows the table on /models');
+        assert.ok(pathAt < html.indexOf('Compare models side by side on OpenVibe.Compare'), 'and comes before the Compare link');
     });
 
     await check('the feeds agents read count only offers that answer now', async () => {
