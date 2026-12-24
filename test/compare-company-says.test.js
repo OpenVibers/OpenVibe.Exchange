@@ -30,7 +30,7 @@ const model = (slug, name, offers) => ({
 (async () => {
     const ai = createFakeAi();
     // The catalog exactly as ai.catalog() hands it over: AI's body joined with AI's list of AI companies.
-    const joined = withSays({ count: 5, families: [], generated_at: '2026-12-20T00:00:00.000Z', models: [
+    const joined = withSays({ count: 6, families: [], generated_at: '2026-12-20T00:00:00.000Z', models: [
         model('acme/mixed', 'Acme Mixed', [
             offer('anthropic', 'Anthropic'),
             offer('deepseek', 'DeepSeek', { price: { in: 3, out: 4, cached: null } }),
@@ -46,6 +46,13 @@ const model = (slug, name, offers) => ({
     ]);
     // A community machine under a company name, carrying a sentence it must never show as that company's.
     joined.models.find((m) => m.slug === 'acme/unread').offers.push(offer('pool', 'Anthropic', { trust: 'community', company_says: COMMUNITY, price: { in: 9, out: 9, cached: null } }));
+    // Community machines as AI's catalog carries them when the record's data policy names no trust (OpenVibe.AI
+    // server/exchange/privacy.js labelFor): "anonymized" with no policy, "private" with retention none and no training.
+    // A person's machine sees what you send whatever that label says (AI's own company list calls it community).
+    joined.models.push(model('acme/pool', 'Acme Pool', [
+        offer('pool-a', 'Pool A', { trust: 'community' }),
+        offer('pool-b', 'Pool B', { trust: 'community', privacy: { label: 'private', retention: 'none', training: false, known: true }, data_policy: { trains: false, retention_days: 0 } }),
+    ]));
     ai.catalogData.models = joined.models;
     ai.catalogData.count = joined.models.length;
     const t = await boot({ ai, bench: createFakeBench({ boards: {} }) });
@@ -85,6 +92,20 @@ const model = (slug, name, offers) => ({
             assert.deepStrictEqual([by['acme/unread'].says, by['acme/unread'].says_differs], [null, false]);
             const unread = (await t.get('/api/v1/compare/ai/models/acme/unread')).json();
             assert.deepStrictEqual(unread.offers.map((o) => o.company_says), [null, null], 'the community offer carries none');
+        });
+        await check('a community machine says community, never "not read yet" or "private"', async () => {
+            const page = await t.get('/models/acme/pool', { headers: HOST });
+            assert.strictEqual(page.status, 200, page.text);
+            assert.ok(!page.text.includes('not read yet'), 'no company sentence is pending for a person\'s machine');
+            assert.ok(!/>private</.test(page.text), 'a person\'s machine is never called private');
+            assert.strictEqual((page.text.match(/>community</g) || []).length >= 2, true, 'each machine says community');
+            const one = (await t.get('/api/v1/compare/ai/models/acme/pool')).json();
+            assert.deepStrictEqual(one.offers.map((o) => o.privacy.label), ['community', 'community']);
+            assert.deepStrictEqual([one.model.privacy.label, one.model.privacy.says, one.model.privacy.says_differs], ['community', null, false]);
+            const home = await t.get('/?family=Acme&q=Pool', { headers: HOST });
+            assert.ok(home.text.includes('Acme Pool') && !home.text.includes('not read yet'), 'the home row says community too');
+            const mixed = (await t.get('/api/v1/compare/ai/models/acme/unread')).json();
+            assert.deepStrictEqual(mixed.offers.map((o) => o.privacy.label), ['anonymized', 'community'], 'a company offer keeps AI\'s label');
         });
     } finally {
         await t.close();

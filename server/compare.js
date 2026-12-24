@@ -97,8 +97,12 @@ function offerOf(o, catalog) {
         }
         : null;
     const blended = price ? round((price.in + price.out) / 2, 6) : null;
+    // A person's machine sees what you send whatever its label says: AI labels a community record whose data policy
+    // names no trust "anonymized" (or "private" with no retention and no training), and AI's own list of AI companies
+    // calls it community. So does this, as Exchange's pages do; it has no company sentence to read.
+    const community = Boolean(o && o.trust === 'community');
     const privacy = o && o.privacy && typeof o.privacy === 'object' ? {
-        label: o.privacy.label || null, retention: o.privacy.retention == null ? null : o.privacy.retention,
+        label: community ? 'community' : (o.privacy.label || null), retention: o.privacy.retention == null ? null : o.privacy.retention,
         training: o.privacy.training == null ? null : o.privacy.training, region: o.privacy.region || null,
         known: Boolean(o.privacy.known),
     } : null;
@@ -134,7 +138,7 @@ function offerOf(o, catalog) {
         privacy,
         // The company's own sentence (AI's list of AI companies, joined onto the catalog in server/ai.js): what it does
         // with what you send. A community machine never has one; neither does a company with no line on the list.
-        company_says: o.trust !== 'community' && typeof o.company_says === 'string' && o.company_says.trim() ? o.company_says.trim() : null,
+        company_says: !community && typeof o.company_says === 'string' && o.company_says.trim() ? o.company_says.trim() : null,
         data_policy: o.data_policy || null,
         refusal_rate: finite(o.refusal_rate),
         refusal_measured_on: o.refusal_measured_on || null,
