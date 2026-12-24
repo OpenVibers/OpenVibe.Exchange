@@ -528,7 +528,7 @@ ${rulesPanel(model)}
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
-${panel({ title: 'Try it', id: 'try', body: `<p class="ex-actions">${offers.some(sellable) ? kit.button({ href: chatModel(model), label: `Chat with ${model.name}` }) : ''} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
+${panel({ title: 'Try it', id: 'try', body: `${tryIt(model)}<p class="ex-actions">${offers.some(sellable) ? kit.button({ href: chatModel(model), label: `Chat with ${model.name}` }) : ''} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
 ${kit.snippet({ code: sdk, id: 'model-sdk' })}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
@@ -595,23 +595,15 @@ ${kit.head({ title: chat ? 'A sealed chat' : 'A new sealed chat', sub: 'Your his
 </div>`;
 }
 
-function tryBox(model, viewer, { result, problem, text, adult }) {
-    const canTry = viewer && viewer.kind === 'user' && viewer.subject;
-    const blocked = model.uncensored && !adult;
-    if (blocked) {
-        return kit.card({ tone: 'wait', icon: 'shield', title: 'This is an uncensored model', text: 'Adults only, with the floor. Confirm you are 18 or over to use it.', html: '<p><a class="ovk-btn ovk-btn--primary" href="/uncensored">Read the floor and confirm</a></p>' });
-    }
-    if (!canTry) {
-        return `<div class="ex-signin">${kit.button({ href: `/auth/login?next=${encodeURIComponent(hrefOf(model))}`, label: 'Sign in to try it' })}<span class="ex-muted">Free daily allowance, no card.</span></div>`;
-    }
-    const paused = (model.offers || []).some(freePaused) && !(model.offers || []).some(freeTier);
-    return `<form class="ovk-form ex-try" method="post" action="${hrefOf(model)}/try">
-${problem ? kit.notice({ kind: 'error', text: problem }) : ''}${paused ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : ''}
-<label class="ex-label" for="try-text">Try ${esc(model.name)}</label>
-<textarea id="try-text" name="text" rows="4" maxlength="4000" required placeholder="Ask it anything. The answer is one run on your own allowance.${model.uncensored ? ' The floor applies.' : ''}">${esc(text)}</textarea>
-<div class="ex-try-row">${kit.button({ label: 'Send', type: 'submit' })}<span class="ex-muted">Free daily allowance; the run’s cost is shown with the answer.</span></div>
-</form>
-${result ? resultCard(result) : ''}`;
+/**
+ * Try it on a model page: a link to OpenVibe.Chat carrying only the model (?models=), where the person writes and
+ * sends. No box here hands their words over: Chat takes another site's words only in the address (?ask=), which its
+ * access log keeps whether or not they send, and only its script reads ?models=, so a send before it loads goes to
+ * the default model. A box can come back when Chat takes the words outside the address and the model on its server.
+ */
+function tryIt(model) {
+    const offers = model.offers || [];
+    return offers.some(freePaused) && !offers.some(freeTier) ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : '';
 }
 
 function policyText(p) {
@@ -672,24 +664,6 @@ function rulesPanel(model) {
         row('What is kept or trained on', kept),
     ].join('')}</dl>`;
     return panel({ title: 'The company\u2019s rules', note: 'Set by the company that makes the model, in its own words, shortened. Each line links its page and the day it was read.', id: 'rules', body });
-}
-
-function resultCard(result) {
-    const privacy = answerPrivacy(result);
-    const facts = [
-        ['Offer', result.provider ? (INTERNAL.test(String(result.provider)) ? 'OpenVibe' : result.provider) : '–'],
-        ['Privacy', privacy ? `${privacy.label}${privacy.facts ? ` · ${privacy.facts}` : ''}` : '–'],
-        ['Cost', result.cost_usd == null ? '–' : `$${Number(result.cost_usd).toFixed(6)}`],
-        ['Latency', result.latency_ms == null ? '–' : ms(result.latency_ms)],
-        ['Tokens', `${count(result.tokens_in)} in · ${count(result.tokens_out)} out`],
-        ...(result.cached_input_percent == null ? [] : [['Cached input', `${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)`]]),
-        ['Run', result.run_id || '–'],
-    ];
-    return kit.receipt({
-        title: result.model ? `${result.model} answered` : 'The answer',
-        body: `<div class="ex-answer">${esc(result.content || '(no text)')}</div>`,
-        facts,
-    });
 }
 
 // ── API ────────────────────────────────────────────────────

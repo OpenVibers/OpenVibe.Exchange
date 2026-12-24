@@ -223,8 +223,7 @@ html, body { overflow-x: clip; }
 .ex-preset code { font-size: .78rem; color: var(--ovk-muted); }
 .ex-preset p { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--ovk-muted); }
 
-.ex-try { max-width: 780px; margin: 0; }
-.ex-try textarea, .ovt-settings-body textarea, .ovt-settings-body input[type="number"] {
+.ovt-settings-body textarea, .ovt-settings-body input[type="number"] {
     width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
     border: 1px solid var(--ovk-line); background: var(--ovk-input, var(--ovk-panel));
     color: var(--ovk-text); font: inherit; line-height: 1.5;
