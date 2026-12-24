@@ -725,6 +725,14 @@ body.ex-companion-shell > main.ex { flex: 1; min-height: 0; display: flex; }
 .ex-credential-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
 .ex-credential-form label { display: grid; gap: 6px; min-width: 0; }
 .ex-credential-form input, .ex-credential-form select { width: 100%; min-width: 0; min-height: 44px; }
+.ex-key-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 8px; padding: 10px 0; border-top: 1px solid var(--ovk-line); min-width: 0; }
+.ex-credential-card form.ex-key-limit { display: flex; margin: 4px 0 8px; }
+.ex-key-limit-amount { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.ex-key-limit-amount label { font-weight: 600; }
+.ex-key-limit input[type="number"] { width: 6.5em; min-width: 0; min-height: 44px; }
+.ex-key-limit .ovk-btn { min-height: 44px; }
+.ex-key-limit-note { flex-basis: 100%; margin: 0; color: var(--ovk-muted); font-size: .85rem; }
+.ex-key-limit-alert { flex-basis: 100%; margin: 0; color: var(--ovk-warn); font-weight: 600; font-size: .88rem; }
 .ex-credential-balance pre { max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Tap targets (11-09 audit, WCAG 2.5.8): "Try it" was 34 px tall and a model row 38 px; both reach 44 px. */

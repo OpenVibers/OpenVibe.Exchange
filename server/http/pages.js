@@ -25,7 +25,7 @@ const { createDiscoveryRoutes, homeJsonLd, breadcrumbs, modelClaims } = require(
 const { sameOrigin } = require('./principal');
 const { esc, raw } = require('../render/html');
 const marks = require('../views/marks');
-const { send } = require('../render/layout');
+const { send, asset } = require('../render/layout');
 const views = require('../views/exchange');
 const metricsView = require('../views/metrics');
 const platform = require('../views/platform');
@@ -55,7 +55,7 @@ function createPageRoutes(ctx) {
                 : await ai.meRequest(req.viewer.token, '/api/v1/me/credentials');
             credentials = Array.isArray(out.credentials) ? out.credentials : [];
         } catch (err) { error = error || 'OpenVibe.AI could not read your credential list.'; status = err.status === 401 ? 401 : 502; }
-        return page(req, res, { title: 'Your keys and accounts', index: false, body: raw(credentialViews.credentialsPage({ credentials, error, balance })) }, status);
+        return page(req, res, { title: 'Your keys and accounts', index: false, head: raw(`<script src="${asset('js/key-limit.js')}" defer></script>`), body: raw(credentialViews.credentialsPage({ credentials, error, balance })) }, status);
     };
     const credentialFailure = (err, secrets = []) => {
         let message = err && err.status === 422 ? (err.message || 'The credential was not accepted.') : 'OpenVibe.AI could not complete that credential request.';
@@ -574,6 +574,25 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
             else await ai.meRequest(req.viewer.token, `/api/v1/me/credentials/${encodeURIComponent(req.params.id)}`, { method: 'DELETE' });
             return res.redirect(303, '/privacy/keys');
         } catch (err) { return credentialPage(req, res, { error: credentialFailure(err) }, 200); }
+    });
+    // "Stop at $X a day" on one own key: AI checks the amount and the zone and saves both; empty is no limit. An empty
+    // time_zone (no JavaScript) is not sent, so AI keeps the zone it has. Every outcome redraws from a fresh list read.
+    r.post('/privacy/credentials/:provider/limit', async (req, res) => {
+        if (!signedIn(req)) return res.sendStatus(404);
+        if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
+        const body = req.body || {};
+        const amount = String(body.usd_per_day == null ? '' : body.usd_per_day).trim();
+        const zone = String(body.time_zone == null ? '' : body.time_zone).trim().slice(0, 64);
+        const payload = { usd_per_day: amount === '' ? null : amount, ...(zone ? { time_zone: zone } : {}) };
+        try {
+            await ai.meRequest(req.viewer.token, `/api/v1/me/credentials/${encodeURIComponent(req.params.provider)}/limit`, { method: 'PUT', body: payload });
+            return res.redirect(303, `/privacy/keys#key-${encodeURIComponent(req.params.provider)}`);
+        } catch (err) {
+            const error = err && err.status === 404 ? 'That key is no longer saved. Nothing was changed.'
+                : err && err.status === 422 ? credentialFailure(err)
+                    : 'OpenVibe.AI could not save that limit. The amount shown is the one it has now.';
+            return credentialPage(req, res, { error }, 200);
+        }
     });
     r.post('/privacy/credentials/:id/balance', async (req, res) => {
         if (!signedIn(req)) return res.sendStatus(404);
