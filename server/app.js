@@ -242,6 +242,8 @@ async function createApp(opts = {}) {
 
     // ── Static assets (content-hashed ?v= → immutable) ──────
     app.use('/shared', require('openvibe-shared/serve').handler());
+    // The operator console's stylesheets go out minified (server/render/minified-assets.js); the rest as on disk.
+    app.use(require('./render/minified-assets').handler());
     app.use(express.static(PUBLIC_DIR, {
         index: false, redirect: false,
         setHeaders(res, filePath) {
