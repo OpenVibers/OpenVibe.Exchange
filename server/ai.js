@@ -440,6 +440,9 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             why: why == null ? null : (Array.isArray(why) ? why : [String(why)]),
             privacy: privacy ? privacy.label || null : null,
             privacy_detail: privacy,
+            // What the answering company does with what was sent, in its own words, where the label is Anonymized:
+            // read now, beside the answer, so a receipt keeps the sentence of the day it answered (answerSays).
+            company_says: answerSays(catalogHit.value, companyList(), { provider: run.provenance && run.provenance.provider, model: run.provenance && run.provenance.model, detail: privacy }),
             preset: explain && explain.preset && explain.preset.name ? String(explain.preset.name) : null,
             // The router's whole explanation, as AI recorded it on the run (objective, selected, reasons, every
             // candidate with its cost, latency and excluded reason). /why draws it; nothing else re-derives it.
@@ -727,11 +730,8 @@ function promisesMore(line, policy) {
     if (typeof line.region === 'string' && line.region && typeof policy.region === 'string' && policy.region && line.region !== policy.region) return true;
     return false;
 }
-const joined = new WeakMap();
-function withSays(body, list) {
-    if (!body || !Array.isArray(body.models) || !Array.isArray(list) || !list.length) return body;
-    const memo = joined.get(body);
-    if (memo && memo.list === list) return memo.out;
+/** A lookup from AI's list: the company line of one catalog offer (null for a community machine, or a company not on it). */
+function linesOf(list) {
     const byName = new Map();
     const byId = new Map();
     for (const c of list) {
@@ -741,10 +741,55 @@ function withSays(body, list) {
         byName.set(c.company.trim().toLowerCase(), line);
         if (typeof c.id === 'string' && c.id) byId.set(c.id, line);
     }
-    const saysOf = (o) => {
+    return (o) => {
         if (!o || o.trust === 'community' || typeof o.provider_name !== 'string' || !o.provider_name.trim()) return null;
         const name = companyNameOf(o);
-        const line = byName.get(name.toLowerCase()) || byId.get(companyIdOf(name)) || null;
+        return byName.get(name.toLowerCase()) || byId.get(companyIdOf(name)) || null;
+    };
+}
+/**
+ * Does a company line promise more than the run that answered declared? The run's own label (its explain's `privacy`,
+ * AI's server/exchange/privacy.js: retention none|limited|standard, training true|false, region) is the fact of that
+ * answer; the line may say "keeps nothing" or "does not train" only when the run itself said so, and never names
+ * another place than the run's.
+ */
+function promisesMoreThanRun(line, d) {
+    if (!d || typeof d !== 'object') return true;
+    if (line.trains && line.trains.answer === 'no' && d.training !== false) return true;
+    if (line.keeps && line.keeps.answer === 'no' && d.retention !== 'none') return true;
+    if (typeof line.region === 'string' && line.region && typeof d.region === 'string' && d.region && line.region !== d.region) return true;
+    return false;
+}
+/**
+ * The company sentence for one answer's receipt (12-24, the owner: the receipt said "Anonymized"): the line of the
+ * company whose offer answered, matched as the offers are (withSays), from the catalog and list this process holds.
+ * The run names the provider key and model that answered (provenance); the offer of that key and model in the catalog
+ * gives the company. No catalog, no list, no offer of that key (a person's own key `byo:`, a community machine, the
+ * pooled `shared` key the catalog shows under its upstream), or two offers of it that disagree: null, and the receipt
+ * says it was not read. A line that promises more than the offer's policy or the run's own label is not used.
+ */
+function answerSays(body, list, { provider, model, detail } = {}) {
+    if (!body || !Array.isArray(body.models) || !Array.isArray(list) || !list.length) return null;
+    if (typeof provider !== 'string' || !provider || !detail || detail.label !== 'anonymized') return null;
+    const offers = body.models.flatMap((m) => (m && Array.isArray(m.offers) ? m.offers : [])).filter((o) => o && o.provider === provider);
+    const exact = offers.filter((o) => typeof model === 'string' && o.model === model);
+    const lineOf = linesOf(list);
+    const said = new Set();
+    for (const o of exact.length ? exact : offers) {
+        const line = lineOf(o);
+        if (!line || promisesMore(line, o.data_policy) || promisesMoreThanRun(line, detail)) return null;
+        said.add(line.says);
+    }
+    return said.size === 1 ? [...said][0] : null;
+}
+const joined = new WeakMap();
+function withSays(body, list) {
+    if (!body || !Array.isArray(body.models) || !Array.isArray(list) || !list.length) return body;
+    const memo = joined.get(body);
+    if (memo && memo.list === list) return memo.out;
+    const lineOf = linesOf(list);
+    const saysOf = (o) => {
+        const line = lineOf(o);
         return line && !promisesMore(line, o.data_policy) ? line.says : null;
     };
     const out = {
@@ -764,4 +809,4 @@ function clientIpHeader(ip) {
     return { 'X-OV-Client-IP': v };
 }
 
-module.exports = { clientIpHeader, createAi, displayName, withSays };
+module.exports = { answerSays, clientIpHeader, createAi, displayName, withSays };
