@@ -10,6 +10,104 @@ const { createFakeAi, downAi } = require('./helpers/ai');
 const contracts = require('openvibe-contracts');
 
 (async () => {
+    await check('live model rows and /why never treat a down quote as free or callable', async () => {
+        const { table } = require('../server/views/platform');
+        const { whyPage } = require('../server/views/exchange');
+        const m = createFakeAi().catalogData.models[0];
+        const down = { ...m.offers[0], provider: 'offline', provider_name: 'Alpine Cloud', status: 'down' };
+        const row = (offers, meta) => table([{ ...m, offers }], meta);
+        const unavailable = row([down]);
+        assert.match(unavailable, /Unavailable/);
+        assert.doesNotMatch(unavailable, /Free to try|free capacity|Try in Chat|0\.28/);
+        const up = { ...down, provider: 'other', provider_name: 'Acme Cloud', status: 'up', free_tier: false, price: { in: 4, out: 8 } };
+        const meta = new Map([[m.slug, { provider: 'offline', price: down.price }]]);
+        assert.doesNotMatch(row([down, up], meta), /0\.28|Free to try|Unavailable/);
+        assert.match(row([down, up], meta), /Try in Chat/);
+        assert.match(row([{ ...up, price: null, free: true }]), /free capacity/);
+        assert.match(row([{ ...up, price: null, free: false }]), /Price unknown/);
+        const why = whyPage({ catalog: { models: [{ ...m, offers: [down, up] }] } });
+        assert.doesNotMatch(why, /Alpine Cloud/);
+        assert.match(why, /Acme Cloud/);
+    });
+
+    await check('a down offer is never matched, quoted, counted or offered for Chat on /models, model pages or agent lists', async () => {
+        const platform = require('../server/views/platform');
+        const views = require('../server/views/exchange');
+        const { rankingsPage } = require('../server/views/arena');
+        const { parseSearch, searchCatalog } = require('../server/model-search');
+        const catalog = JSON.parse(JSON.stringify(createFakeAi().catalogData));
+        const deepseek = catalog.models.find((x) => x.slug === 'deepseek/deepseek-chat');
+        const cheapDown = deepseek.offers.find((o) => o.provider === 'deepinfra');
+        Object.assign(cheapDown, { status: 'down', on_our_gpus: true });
+        // /models?provider=DeepInfra: the down offer is the only match, so nothing is listed and nothing else is quoted.
+        const query = { provider: 'DeepInfra' };
+        const byProvider = platform.modelsPage({ catalog, query, searchResults: searchCatalog(catalog, [], parseSearch(query)) });
+        assert.match(byProvider, /Nothing you can call now matches/);
+        assert.doesNotMatch(byProvider, /\$0\.42|\$0\.28/, 'no other provider stands in for the filter');
+        // A row whose search match is no longer up quotes nothing rather than an offer outside the filter.
+        const stale = platform.table([deepseek], new Map([[deepseek.slug, { provider: 'DeepInfra', price: cheapDown.price, speed: cheapDown.speed }]]));
+        assert.doesNotMatch(stale, /\$0\.42|\$0\.3\b|DeepInfra/);
+        // The GPU chip counts only capacity that answers.
+        const gpuChip = platform.modelsPage({ catalog, query: {} }).match(/On our GPUs <span>(\d+)<\/span>/);
+        assert.equal(gpuChip && gpuChip[1], '0', 'down GPU capacity leaves the chip at 0');
+        // The agent twin of /models: a down provider is not a hit, and only offers that answer are counted.
+        const legacyList = views.modelsPage({ catalog, q: 'deepinfra' });
+        assert.match(legacyList, /No model matches that search/);
+        assert.match(views.modelsPage({ catalog }), /3 models · 3 offers, live/);
+        // Rankings quote the offer that answers, not the cheaper down one.
+        const ranks = rankingsPage({ catalog, usage: {}, board: { rows: [{ subject: deepseek.slug, elo: 1100, games: 10, win_rate: 0.5 }] }, category: 'all', sort: '', categories: ['all'] });
+        assert.doesNotMatch(ranks, /\$0\.30|\$0\.20/);
+        assert.match(ranks, /\$0\.42/);
+        const deadRanks = rankingsPage({ catalog: { models: [{ ...deepseek, offers: deepseek.offers.map((o) => ({ ...o, status: 'down' })) }] }, usage: {}, board: { rows: [{ subject: deepseek.slug, elo: 1100, games: 10, win_rate: 0.5 }] }, category: 'all', sort: '', categories: ['all'] });
+        assert.match(deadRanks, /Unavailable/);
+        assert.doesNotMatch(deadRanks, /free capacity|\$0\.42|\$0\.30/);
+        // A model page (/m/…, /models/… and /models/<id> render the same view): a down offer's price is its last price,
+        // said apart; the curl names an offer that answers.
+        const page = views.modelPage({ model: deepseek, viewer: { kind: 'anonymous' } });
+        assert.match(page, /Last price \$0\.20 \/ \$0\.30/);
+        assert.doesNotMatch(page, /<b>\$0\.20<\/b>/, 'a down price is not shown as a live one');
+        assert.match(page, /2 offers · 1 up now/);
+        assert.match(page, /Chat with DeepSeek Chat/);
+        // Every offer down: no Chat action that would fail, and the page says it is unavailable.
+        const allDown = { ...deepseek, offers: deepseek.offers.map((o) => ({ ...o, status: 'down' })) };
+        const deadPage = views.modelPage({ model: allDown, viewer: { kind: 'anonymous' } });
+        assert.doesNotMatch(deadPage, /Chat with DeepSeek Chat|Free to try/);
+        assert.match(deadPage, /is unavailable right now/);
+        assert.match(deadPage, /2 offers · 0 up now/);
+    });
+
+    await check('/models keeps both the up-only "to call now" count and the shared scroll strip on its filters', async () => {
+        // Both sides of the merge with main 03879b25 edited the same line: this branch's count of models that answer
+        // now and main's data-ov-scroll strip on the filter row. One render must carry both.
+        const { modelsPage } = require('../server/views/platform');
+        const catalog = JSON.parse(JSON.stringify(createFakeAi().catalogData));
+        const listedCount = require('../server/views/exchange').chatModels(catalog).length;
+        const qwen = catalog.models.find((x) => x.slug === 'qwen/qwen3-32b');
+        for (const o of qwen.offers) o.status = 'down';
+        const html = modelsPage({ catalog, query: {} });
+        assert.ok(html.includes(`${listedCount - 1} to call now · live prices, measured speed`), 'a model whose every offer is down is not counted as callable');
+        assert.ok(html.includes('<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">'), 'the model filters stay a shared scroll strip');
+        // The merge with main e630afc (#558) edited the same line again: main's "From price to your first call"
+        // section follows the table, and the up-only count stays in the head.
+        const tableAt = html.indexOf('<ul class="xm-list">');
+        const pathAt = html.indexOf('<section class="xpr xpr-path" aria-labelledby="xpr-path-h"><h2 id="xpr-path-h">From price to your first call</h2>');
+        assert.ok(tableAt > 0 && pathAt > tableAt, 'the call path follows the table on /models');
+        assert.ok(pathAt < html.indexOf('Compare models side by side on OpenVibe.Compare'), 'and comes before the Compare link');
+    });
+
+    await check('the feeds agents read count only offers that answer now', async () => {
+        const fake = createFakeAi();
+        const deepseek = fake.catalogData.models.find((x) => x.slug === 'deepseek/deepseek-chat');
+        deepseek.offers[1].status = 'down';
+        fake.catalogData.models.find((x) => x.slug === 'qwen/qwen3-32b').offers[0].status = 'down';
+        const feedApp = await boot({ ai: fake });
+        try {
+            const rss = await feedApp.get('/feed.xml');
+            assert.ok(rss.text.includes('<description>DeepSeek · 1 offer</description>'), 'one of two offers answers');
+            assert.ok(rss.text.includes('<description>Qwen · unavailable now</description>'), 'every offer down is said');
+        } finally { await feedApp.close(); }
+    });
+
     const ai = createFakeAi();
     const t = await boot({ ai });
     try {

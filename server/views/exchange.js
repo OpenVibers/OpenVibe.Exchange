@@ -52,11 +52,20 @@ const lifecycleLines = (offers) => {
     return lines;
 };
 const blended = (price) => (price ? (Number(price.in) + Number(price.out)) / 2 : Number.POSITIVE_INFINITY);
+const availableOffer = (o) => Boolean(o && o.status !== 'down');
+// An offer to call here answers now and OpenVibe may sell it (server/offer-rights.js, plan 398).
+const soldNow = (o) => availableOffer(o) && sellable(o);
+const unpricedLabel = (o) => !availableOffer(o) ? 'Unavailable' : o.free === true ? 'free capacity' : 'Price unknown';
+const fallbackOffer = (m) => (m.offers || []).find(availableOffer);
+// With no priced offer to sell: an offer up now that OpenVibe may sell first; one up but not sold here says so, never "free".
+const unpricedOffer = (m) => (m.offers || []).find(soldNow) || fallbackOffer(m);
+const unpricedSaid = (o) => (o && !sellable(o) ? rightsOf(o).label.toLowerCase() : unpricedLabel(o));
 // Only an offer OpenVibe may sell is "the cheapest" (server/offer-rights.js): a price with no resale agreement is the provider's.
-const cheapest = (m) => (m.offers || []).filter((o) => o.price && sellable(o) && String((o && o.status) || 'up') !== 'down').sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
+const cheapest = (m) => (m.offers || []).filter((o) => soldNow(o) && o.price).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
 const hrefOf = (m) => `/m/${String(m.slug).split('/').map(encodeURIComponent).join('/')}`;
-const providerCount = (models) => new Set(models.flatMap((m) => (m.offers || []).map((o) => o.provider))).size;
-const offerCount = (models) => models.reduce((n, m) => n + (m.offers || []).length, 0);
+// Counts are of capacity that answers now: a down offer is neither a provider nor an offer to call.
+const providerCount = (models) => new Set(models.flatMap((m) => (m.offers || []).filter(availableOffer).map((o) => o.provider))).size;
+const offerCount = (models) => models.reduce((n, m) => n + (m.offers || []).filter(availableOffer).length, 0);
 
 /**
  * Only chat and vision models are sold here, and the read API's kind (when it sends one) is the truth; the
@@ -183,7 +192,7 @@ function answerPrivacyHtml(result) {
 }
 
 // Free to try now: AI's free_now (a free-tier offer whose provider can answer); free_tier alone on an older AI.
-const freeTier = (o) => Boolean(o && (o.free_now !== undefined ? o.free_now === true : o.free_tier === true));
+const freeTier = (o) => Boolean(availableOffer(o) && (o.free_now !== undefined ? o.free_now === true : o.free_tier === true));
 // A free-tier offer whose provider cannot answer right now (out of credit, or down): said, never promised.
 const freePaused = (o) => Boolean(o && o.free_tier === true && o.free_now === false);
 /** An offer's measured status: up, degraded (over 5% of the last hour's requests) or down (its circuit is open), with the plain reason and since when.
@@ -220,7 +229,7 @@ function badgesOf(m, best) {
         m.community ? kit.badge('Community', 'accent') : '',
         (m.offers || []).some(freeTier) ? kit.badge('Free to try') : ((m.offers || []).some(freePaused) ? kit.badge('Free paused') : ''),
         m.capabilities && m.capabilities.tools ? kit.badge('Tools') : '',
-        (m.offers || []).some((o) => isNew(o)) ? kit.badge('New', 'ok') : '',
+        (m.offers || []).some((o) => availableOffer(o) && isNew(o)) ? kit.badge('New', 'ok') : '',
     ];
     const p = privacyOf(best);
     if (p && p.label === 'Private') out.push(kit.badge('Private', 'ok'));
@@ -244,18 +253,21 @@ function modelRow(m, { withTry = true } = {}) {
     const bits = [];
     // A stat not measured yet is left out, never printed as a dash ("– · –" read as noise in a row).
     if (best) bits.push(providerLabel(best), inOut(best.price), ...(best.speed && best.speed.p50_ms != null ? [ms(best.speed.p50_ms)] : []), ...(best.uptime != null ? [`${pct(best.uptime)} up`] : []));
-    else if (m.offers.some(sellable)) bits.push(providerLabel(m.offers.find(sellable)), 'free capacity');
-    else if (m.offers[0]) bits.push(providerLabel(m.offers[0]), rightsOf(m.offers[0]).label.toLowerCase());
+    else {
+        const offer = unpricedOffer(m);
+        if (offer) bits.push(providerLabel(offer));
+        bits.push(unpricedSaid(offer));
+    }
     const refuses = refusalText(best);
     if (refuses) bits.push(refuses);
-    const pv = privacyOf(best || m.offers[0]);
+    const pv = privacyOf(best || fallbackOffer(m));
     if (pv && pv.short) bits.push(pv.short);
     if (best && tierOf(best)) bits.push(tierOf(best));
     if (best && latencyOf(best)) bits.push(latencyOf(best) + ' only');
     if (best && freeAllowanceOf(best)) bits.push(freeAllowanceOf(best));
     return `<li class="ex-mrow">
 <a class="ex-mrow-main" href="${hrefOf(m)}">${mark(familyLabel(m))}<span class="ex-mrow-text"><span class="ex-mrow-title"><b>${esc(m.name)}</b>${badgesOf(m, best)}</span><small>${bits.map((b) => esc(b)).join(' · ')}</small></span></a>
-${withTry && m.offers.some(sellable) ? `<a class="ex-try-link" href="${chatModel(m)}">Try it</a>` : ''}
+${withTry && (m.offers || []).some(soldNow) ? `<a class="ex-try-link" href="${chatModel(m)}">Try it</a>` : ''}
 </li>`;
 }
 
@@ -337,7 +349,7 @@ function previewCard(preview) {
     const cells = preview.map(({ m, o }) => `<article class="ex-preview-cell">
 <header>${mark(familyLabel(m), { size: 22, label: false })}<b>${esc(m.name)}</b></header>
 <p>${esc(answerFor(m))}</p>
-<footer>${o ? `${money(o.price.in)} in · ${money(o.price.out)} out · ${ms(o.speed.p50_ms)}` : 'free capacity'}</footer>
+<footer>${o ? `${money(o.price.in)} in · ${money(o.price.out)} out · ${ms(o.speed.p50_ms)}` : unpricedSaid(unpricedOffer(m))}</footer>
 </article>`).join('');
     return `<aside class="ex-preview" aria-label="A preview of the side-by-side chat">
 <p class="ex-preview-tag">A side-by-side answer <span>example words · live prices</span></p>
@@ -382,7 +394,8 @@ function modelsPage({ catalog, q = '', family = '', sort = '', community = null 
     if (family) models = models.filter((m) => familyLabel(m) === family);
     if (q) {
         const needle = String(q).toLowerCase();
-        models = models.filter((m) => `${m.name} ${familyLabel(m)} ${m.slug} ${m.offers.map(providerLabel).join(' ')}`.toLowerCase().includes(needle));
+        // A provider whose offer is down does not match: the row would show another provider's offer instead.
+        models = models.filter((m) => `${m.name} ${familyLabel(m)} ${m.slug} ${(m.offers || []).filter(availableOffer).map(providerLabel).join(' ')}`.toLowerCase().includes(needle));
     }
     if (sort === 'cheap') models = [...models].sort((a, b) => blended((cheapest(a) || { price: null }).price) - blended((cheapest(b) || { price: null }).price));
     else if (sort === 'fast') models = [...models].sort((a, b) => (cheapest(a) ? cheapest(a).speed.p50_ms || 1e9 : 1e9) - (cheapest(b) ? cheapest(b).speed.p50_ms || 1e9 : 1e9));
@@ -459,6 +472,7 @@ const requestsOf = (o) => (o.requests != null ? o.requests : o.requests_7d);
 
 function modelPage({ model, viewer, result = null, problem = null, text = '', adult = false, community = null, analysis = null, measured = null, window = '7d', path = '' }) {
     const offers = model.offers || [];
+    const up = offers.filter(availableOffer);
     const best = cheapest(model);
     const badges = [model.uncensored ? kit.badge('18+', 'bad') : '', model.community ? kit.badge('Community', 'accent') : '', offers.some(freeTier) ? kit.badge('Free to try') : (offers.some(freePaused) ? kit.badge('Free paused') : '')].join('');
     const stats = [
@@ -494,9 +508,12 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
         return {
             provider: `<a class="ex-offer-name" href="#try">${esc(providerLabel(o))}</a> ${communityBadge}${notSold}${freeTier(o) ? ` ${kit.badge('Free to try')}` : (freePaused(o) ? ` ${kit.badge('Free paused')}` : '')}`,
             status: statusCell(o),
-            price: (o.price ? `<b>${money(o.price.in)}</b> / ${money(o.price.out)}${o.fixed_price ? ` ${kit.badge('Fixed price')}` : ''}` : '<span class="ex-muted">free capacity</span>')
-                + (tierOf(o) ? `<br>${kit.badge(tierOf(o), 'accent')}` : '')
-                + (freeAllowanceOf(o) ? `<br><small>${esc(freeAllowanceOf(o))}</small>` : ''),
+            // A down offer's price is what it last charged, not a price on offer now: said apart, never in bold.
+            price: (!availableOffer(o)
+                ? `<span class="ex-muted">${unpricedLabel(o)}</span>${o.price ? `<br><small class="ex-muted">Last price ${money(o.price.in)} / ${money(o.price.out)}</small>` : ''}`
+                : (o.price ? `<b>${money(o.price.in)}</b> / ${money(o.price.out)}${o.fixed_price ? ` ${kit.badge('Fixed price')}` : ''}` : `<span class="ex-muted">${unpricedLabel(o)}</span>`)
+                    + (tierOf(o) ? `<br>${kit.badge(tierOf(o), 'accent')}` : '')
+                    + (freeAllowanceOf(o) ? `<br><small>${esc(freeAllowanceOf(o))}</small>` : '')),
             speed: `${ms(o.speed.p50_ms)} <small>p50</small> · ${ms(o.speed.p95_ms)} <small>p95</small>`,
             first: o.speed && o.speed.ttft_ms != null ? ms(o.speed.ttft_ms) : '–',
             uptime: o.uptime == null ? '–' : pct(o.uptime),
@@ -509,13 +526,14 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
         };
     });
 
-    const bestOffer = pinOf(offers);
+    // The curl names an offer that answers now and OpenVibe may sell; else pinOf's order (a sold one, then any).
+    const bestOffer = up.find((o) => o.id && sellable(o)) || pinOf(offers);
     const modelId = (bestOffer && bestOffer.id) || model.canonical;
     const code = `curl ${ENDPOINT} \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${modelId}","messages":[{"role":"user","content":"Hello"}]}'`;
     const sdk = `import OpenAI from 'openai';\nconst ai = new OpenAI({ baseURL: 'https://api.openvibe.exchange/v1', apiKey: process.env.OPENVIBE_KEY });\nconst r = await ai.chat.completions.create({ model: '${modelId}', messages: [{ role: 'user', content: 'Hello' }] });`;
 
     return `<div class="ex-wrap ex-page">
-${kit.head({ title: model.name, sub: `${familyLabel(model)}${model.variant ? ` · ${model.variant}` : ''} · ${offers.length} offer${offers.length === 1 ? '' : 's'}`, back: { href: '/models', label: 'Models' }, actions: badges ? [badges] : [] })}
+${kit.head({ title: model.name, sub: `${familyLabel(model)}${model.variant ? ` · ${model.variant}` : ''} · ${offers.length} offer${offers.length === 1 ? '' : 's'}${up.length < offers.length ? ` · ${up.length} up now` : ''}`, back: { href: '/models', label: 'Models' }, actions: badges ? [badges] : [] })}
 ${stats.length ? kit.stats(stats) : ''}
 ${model.description ? `<p class="ex-prose">${esc(model.description)}</p>` : ''}
 ${lifecycleLines(offers).map((l) => `<p class="ex-prose ex-muted">${l}</p>`).join('\n')}
@@ -528,7 +546,7 @@ ${rulesPanel(model)}
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
-${panel({ title: 'Try it', id: 'try', body: `${tryIt(model)}<p class="ex-actions">${offers.some(sellable) ? kit.button({ href: chatModel(model), label: `Chat with ${model.name}` }) : ''} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
+${panel({ title: 'Try it', id: 'try', body: `${tryIt(model)}<p class="ex-actions">${up.some(sellable) ? `${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ` : ''}${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
 ${kit.snippet({ code: sdk, id: 'model-sdk' })}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
@@ -1410,7 +1428,7 @@ ${rows.length ? `<h3 class="ex-h3">Every candidate</h3>${kit.table({ columns: [{
 function whyPage({ catalog = null, viewer = null, result = null, problem = null, text = '' }) {
     const signedIn = viewer && viewer.kind === 'user' && viewer.subject;
     const offers = (catalog && catalog.models ? chatModels(catalog) : []).flatMap((m) => (m.offers || []).map((o) => ({ m, o })));
-    const sample = offers.filter((x) => x.o.price && sellable(x.o)).sort((a, b) => blended(a.o.price) - blended(b.o.price)).slice(0, 6);
+    const sample = offers.filter((x) => soldNow(x.o) && x.o.price).sort((a, b) => blended(a.o.price) - blended(b.o.price)).slice(0, 6);
     const sampleRows = sample.map(({ m, o }) => ({
         model: `<a href="${hrefOf(m)}">${esc(m.name)}</a>`,
         offer: esc(providerLabel(o)),
@@ -1464,4 +1482,4 @@ ${panel({ title: 'Still building', id: 'next', body: `<p>${kit.button({ href: '/
 </div>`;
 }
 
-module.exports = { windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, answerPrivacyHtml, providerLabel, familyLabel, chatModels, ENDPOINT };
+module.exports = { availableOffer, unpricedLabel, windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, answerPrivacyHtml, providerLabel, familyLabel, chatModels, ENDPOINT };

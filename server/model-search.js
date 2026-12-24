@@ -44,10 +44,14 @@ function searchCatalog(catalog, rows, params) {
         const hasCap = (key) => key === 'coder' ? (model.type === 'chat' && (explicitCoder || caps.tools || caps.json)) : Boolean(caps[key]);
         if (capability && !hasCap(capability)) continue;
         if (intent.capabilities.some((key) => !hasCap(key))) continue;
-        const hay = clean([model.name, model.slug, model.family, model.description, ...(model.offers || []).flatMap((o) => [o.provider, o.provider_name])].join(' '));
+        // Neither a down offer nor one OpenVibe may not sell is a hit: the row would show another offer instead.
+        const hay = clean([model.name, model.slug, model.family, model.description, ...(model.offers || []).filter((o) => o && o.status !== 'down' && sellable(o)).flatMap((o) => [o.provider, o.provider_name])].join(' '));
         if (terms.some((term) => !hay.includes(term))) continue;
-        // A search finds what can be called: an offer OpenVibe may not sell is no result (server/offer-rights.js).
+        // A down offer cannot answer: it is dropped before any filter or ranking, so a search never matches on it and
+        // then shows (or quotes) another offer outside the filters asked for. A search finds what can be called, so an
+        // offer OpenVibe may not sell is dropped the same way (server/offer-rights.js).
         const offers = (model.offers || []).filter((o) => {
+            if (!o || o.status === 'down') return false;
             if (!sellable(o)) return false;
             if (provider && !clean(`${o.provider} ${o.provider_name}`).includes(clean(provider))) return false;
             const p = o.price && number(o.price.out);

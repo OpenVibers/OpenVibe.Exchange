@@ -97,6 +97,32 @@ assert.deepStrictEqual(found.map((r) => [r.model, r.provider, r.offers]), [['qwe
 const why = whyPage({ catalog: { models: [mixed] } });
 assert.ok(why.includes('deepinfra') && !why.includes('dashscope') && !why.includes('oldai'), '/why shows only sold offers as what the router chooses between');
 
+// 3c. Both rules at once (main's #502 drops an offer that is down; this rule drops one OpenVibe may not sell): an offer
+// to call answers now AND may be sold. A sold offer that is down and an unsold one that is up leave nothing to call.
+const downSold = offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5, { status: 'down' });
+const upUnsold = offer('dashscope', 'UNVERIFIED', 0.1);
+const neither = model([downSold, upUnsold], 'qwen/qwen3-neither', 'Qwen3 Neither');
+const neitherPage = modelPage({ model: neither, viewer: null });
+assert.ok(!/Chat with Qwen3 Neither/.test(neitherPage), 'model page: no Chat button when the sold offer is down and the up one is not sold');
+const pinned = modelPage({ model: model([downSold, upUnsold, offer('together', 'OWN_DEPLOYMENT', 0.7)]), viewer: null });
+assert.match(pinned, /&quot;model&quot;:&quot;together\/qwen3-max@v1&quot;/, 'the curl pins the offer that is up and sold, not the down sold one or the up unsold one');
+const neitherRow = modelsPage({ catalog: { models: [neither] } }).split('<li class="ex-mrow">')[1] || '';
+assert.match(neitherRow, /dashscope · not sold here/, 'agent /models row: the up offer is said to be not sold here');
+assert.ok(!/Try it/.test(neitherRow), 'agent /models row: no Try it when nothing up may be sold');
+const liveNeither = liveRows(platform.modelsPage({ catalog: { models: [neither, model([upUnsold], 'qwen/qwen3-lone', 'Qwen3 Lone')] } }));
+assert.ok(liveNeither['Qwen3 Neither'], '/models lists the model');
+assert.match(liveNeither['Qwen3 Neither'], /Not sold here/, '/models: up but not sold says Not sold here');
+assert.ok(!/Try in Chat/.test(liveNeither['Qwen3 Neither']), '/models: no Try in Chat when the only sold offer is down');
+assert.ok(!/Price unknown/.test(liveNeither['Qwen3 Lone'] || '') && /Not sold here/.test(liveNeither['Qwen3 Lone'] || ''), '/models: an unsold offer is "Not sold here", never "Price unknown"');
+assert.deepStrictEqual(searchCatalog({ models: [model([upUnsold, offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5)])] }, [], parseSearch({ q: 'dashscope' })), [],
+    'search: an unsold provider is no hit, as a down one is not (the row would show another offer)');
+const bothBoard = { rows: [{ subject: 'qwen/qwen3-neither', elo: 1100, games: 5, win_rate: 0.5 }, { subject: 'qwen/qwen3-gone', elo: 1050, games: 5, win_rate: 0.5 }] };
+const bothRanks = rankingsPage({ catalog: { models: [neither, model([downSold], 'qwen/qwen3-gone', 'Qwen3 Gone')] }, usage: {}, board: bothBoard, category: 'all', sort: '', categories: ['all'] });
+const rankRow = (name) => (bothRanks.split('<tr').find((r) => r.includes(`<b>${name}</b>`)) || '').split('</tr>')[0];
+assert.match(rankRow('Qwen3 Neither'), /not sold here/, 'rankings: up but not sold says not sold here');
+assert.match(rankRow('Qwen3 Gone'), /Unavailable/, 'rankings: a sold offer that is down is Unavailable');
+assert.ok(!/free capacity|not sold here/.test(rankRow('Qwen3 Gone')), 'rankings: never free capacity, and not "not sold here" for a sold model that is down');
+
 (async () => {
     // 5. Compare: an unverified hosted API is third-party, marked not sellable, and never the model's price.
     const compare = createCompare({ ai: { catalog: async () => ({ generated_at: '2026-12-23T00:00:00Z', models: [mixed] }) }, bench: { board: async () => ({ rows: [] }) } });

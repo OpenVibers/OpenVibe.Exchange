@@ -186,6 +186,28 @@ const cited = (text) => esc(text).replace(/\[(\d{1,2})\]/g, (m, n) => `<a class=
 const CATEGORY_CHIPS = [['', 'Anything'], ['news', 'News'], ['tech_news', 'Tech news'], ['research', 'Papers'], ['company', 'Companies'], ['people', 'People'],
     ['code', 'Code'], ['financial', 'Financial'], ['pdf', 'PDFs'], ['security', 'Security'], ['personal_site', 'Blogs'], ['podcast', 'Podcasts']];
 const ANSWER_WORDS = { yes: 'Yes', no: 'No', unknown: 'Not sure' };
+// Why an answer search came back without one (AI #995's no_answer { step, reason, sources }; plan 210, config-agent 12-05:
+// Standard Search read its sources, the write failed, and the page only said the sources gave no answer). The step that
+// failed is said in words; a reason this page does not know names the step alone, never the code. An AI from before
+// no_answer, or a step it does not know, keeps the general line.
+const WRITE_WHY = {
+    'policy.floor_refused': 'the safety rules refused it', 'output.empty': 'the model sent back no text', 'output.invalid': 'the model sent back an answer that could not be used',
+    budget: 'it did not fit the cost limit', 'budget.ceiling': 'it did not fit the cost limit', timeout: 'it took too long', no_other_writer: 'no other model was free to try again',
+};
+function noAnswerWords(na) {
+    const later = 'The results are below.';
+    if (!na || typeof na !== 'object') return 'The sources did not give an answer this time; the results are below.';
+    if (na.step === 'search') return 'The search found nothing to write an answer from.';
+    if (na.step === 'sources') return `No source could be used: the safety rules held back every result, so no answer was written. ${later}`;
+    if (na.step !== 'answer') return 'The sources did not give an answer this time; the results are below.';
+    const n = Number.isInteger(na.sources) && na.sources > 0 ? na.sources : 0;
+    const from = n ? ` from ${n} source${n === 1 ? '' : 's'}` : '';
+    const reason = typeof na.reason === 'string' ? na.reason : '';
+    if (reason === 'stopped') return `Writing the answer was stopped. ${later}`;
+    if (reason === 'not_run') return `The answer was not written. ${later}`;
+    const why = Object.prototype.hasOwnProperty.call(WRITE_WHY, reason) ? WRITE_WHY[reason] : reason.startsWith('provider.') ? 'no model was free to write it' : '';
+    return `Writing the answer${from} failed${why ? `: ${why}` : ''}. ${later}`;
+}
 /** The yes-or-no (and other) questions the search decided, each with how sure and its sources. */
 function decisionsCard(dec, asked) {
     const answers = dec && dec.answers ? Object.entries(dec.answers) : [];
@@ -223,7 +245,7 @@ function multiResults(out, engines, { pending = null, answering = false, asked: 
             // Streaming: the answer's place is kept at the top while the model writes it from the sources below.
             ? `<section class="xs-answer is-pending" aria-labelledby="xs-answer-h" aria-busy="true"><h3 id="xs-answer-h">${kit.icon('spark')}<span>Answer</span></h3><p class="xs-pending"><span></span><span></span><span></span></p></section>`
             // A stopped search never wrote its answer: that is the stop, not the sources (11-21).
-            : (out.answer === null && !(out.receipt && out.receipt.stopped) ? '<p class="xs-note">The sources did not give an answer this time; the results are below.</p>' : '');
+            : (out.answer === null && !(out.receipt && out.receipt.stopped) ? `<p class="xs-note">${esc(noAnswerWords(out.no_answer))}</p>` : '');
     // A result's words: its summary when asked for, then its key passages (highlights), else the passage or snippet.
     const words = (r) => (typeof r.summary === 'string' && r.summary ? `<p class="xs-sum">${esc(r.summary)}</p>` : '')
         + (Array.isArray(r.highlights) && r.highlights.length
@@ -423,4 +445,4 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
         + `<p class="xs-note">The words matter: “No provider fee” is open data; “Your instance” is a SearXNG you run; “Included allowance” is a provider free tier; “Your key” is your own key and the provider may charge. Nothing here is labelled free. Pictures come with their licence and author: keep the attribution line with each one.</p></div>`;
 }
 
-module.exports = { searchPage, ENGINES, multiResults, codeCard, liveBlock, measuredWords, DEPTHS, CATEGORY_CHIPS, decisionsCard };
+module.exports = { searchPage, ENGINES, multiResults, noAnswerWords, codeCard, liveBlock, measuredWords, DEPTHS, CATEGORY_CHIPS, decisionsCard };

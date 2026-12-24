@@ -13,7 +13,7 @@
 const kit = require('openvibe-shared/kit');
 const { esc } = require('../render/html');
 const { mark, product, productMark } = require('./marks');
-const { providerLabel, familyLabel } = require('./exchange');
+const { providerLabel, familyLabel, availableOffer, unpricedLabel } = require('./exchange');
 
 const money = (n) => (n == null ? '–' : Number(n) === 0 ? 'free' : `$${Number(n) < 0.1 ? Number(n).toPrecision(2) : Number(n).toFixed(2)}`);
 const ms = (n) => (n == null ? '–' : n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`);
@@ -21,7 +21,9 @@ const pct = (n) => (n == null ? '–' : `${(n * 100).toFixed(1)}%`);
 const count = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'));
 const blended = (price) => (price ? (Number(price.in) + Number(price.out)) / 2 : Number.POSITIVE_INFINITY);
 const { sellable } = require('../offer-rights');
-const cheapest = (m) => (m.offers || []).filter((o) => o.price && sellable(o)).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
+// Some offer answers now, and none of those OpenVibe may sell.
+const notSoldNow = (m) => { const up = m ? (m.offers || []).filter(availableOffer) : []; return up.length > 0 && !up.some(sellable); };
+const cheapest = (m) => (m.offers || []).filter((o) => availableOffer(o) && o.price && sellable(o)).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
 
 const CATEGORY_LABELS = {
     all: 'All', code: 'Code', writing: 'Writing', chat: 'Chat', reasoning: 'Reasoning',
@@ -148,6 +150,9 @@ function rankingsPage({ catalog, usage, board, category, sort, categories }) {
         return {
             subject: r.subject, model, elo: Number(r.elo), games: Number(r.games), winRate: Number(r.win_rate),
             provisional: Boolean(r.provisional), priceIn, priceOut,
+            // No price: free capacity, a price not known, or (every offer down, or none) unavailable; never a down price.
+            // Offers up now that OpenVibe may not sell (plan 398) are "not sold here", never free or unknown.
+            unpriced: notSoldNow(model) ? 'not sold here' : unpricedLabel(offer || (model ? (model.offers || []).find((o) => availableOffer(o) && sellable(o)) || (model.offers || []).find(availableOffer) : null)),
             speed: offer && offer.speed ? offer.speed.p50_ms : null,
             uptime: offer ? offer.uptime : null,
             value,
@@ -166,7 +171,7 @@ function rankingsPage({ catalog, usage, board, category, sort, categories }) {
         model: r.href ? `<a href="${r.href}">${mark(r.family)}<b>${esc(r.name)}</b></a>` : `<b>${esc(r.name)}</b>`,
         elo: `<b>${Math.round(r.elo)}</b>${r.provisional ? ' <small class="ex-muted">provisional</small>' : ''}`,
         games: `${count(r.games)} game${r.games === 1 ? '' : 's'} · ${pct(r.winRate)} won`,
-        price: r.priceOut == null ? `<span class="ex-muted">${r.model && (r.model.offers || []).length && !r.model.offers.some(sellable) ? 'not sold here' : 'free capacity'}</span>` : `<b>${money(r.priceOut)}</b> out · ${money(r.priceIn)} in`,
+        price: r.priceOut == null ? `<span class="ex-muted">${esc(r.unpriced)}</span>` : `<b>${money(r.priceOut)}</b> out · ${money(r.priceIn)} in`,
         speed: ms(r.speed),
         uptime: pct(r.uptime),
         value: r.value == null ? '–' : `${Math.round(r.value).toLocaleString('en-US')}`,

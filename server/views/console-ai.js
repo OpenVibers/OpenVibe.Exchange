@@ -229,22 +229,43 @@ const MODELS_ALL_MAX = 200;
 // A page of one provider's models (12-13, Codex's admin review: one provider's few hundred models, each with its forms,
 // still made a page over a megabyte that the desk could not read in 15 s). Prices waiting for the owner come first.
 const MODELS_PAGE = 60;
-/** One provider's models for the page: only when paged (over MODELS_ALL_MAX), else all of them. Waiting prices first,
- *  then models not routed, then live ones; a name search narrows them. → the list, with .nav (markup) and .total. */
+/** The page links: the first, the last and two either side of this one, so a provider with thousands of models still
+ *  draws a short row (12-22: AI's own pages can number in the hundreds). → [1, '…', 4, 5, 6, 7, 8, '…', 240] */
+function pageLinks(page, pages) {
+    const keep = [...new Set([1, pages, ...[-2, -1, 0, 1, 2].map((d) => page + d)])].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
+    return keep.flatMap((p, i) => (i && p - keep[i - 1] > 1 ? ['…', p] : [p]));
+}
+/** A whole number from AI's answer, or the fallback (a page number never reaches the markup unchecked). Only a number or
+ *  a string of digits counts: Number() would read [], false or ' ' as 0 and the note would say 0 beside shown rows. */
+const whole = (v, fallback) => ((typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) || (typeof v === 'string' && /^\d{1,15}$/.test(v)) ? Number(v) : fallback);
+/** One provider's models for the page: only when paged (over MODELS_ALL_MAX, or cut by AI), else all of them.
+ *  Cut by AI (?per_page=, plan 239): the list is already one page in order, and data.found/total/page/pages say where it
+ *  is. Cut here (an AI without per_page answers the whole list): waiting prices first, then models not routed, then
+ *  live ones; a name search narrows them. → the list, with .nav (markup) and .total. */
 function pageOf(provider, list, data) {
     if (!data.models_paged) return Object.assign(list, { nav: '', total: list.length });
-    const q = String(data.models_q || '').toLowerCase();
-    const rank = (m) => (m.route && (m.route.pending_prices || 0) > 0 ? 0 : m.route && !m.route.live ? 1 : 2);
-    const found = list.filter((m) => !q || [m.display_name, m.model, m.model_key, m.id].some((v) => String(v || '').toLowerCase().includes(q)))
-        .map((m, i) => [m, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([m]) => m);
-    const pages = Math.max(1, Math.ceil(found.length / MODELS_PAGE));
-    const page = Math.min(pages, Math.max(1, Number(data.models_page) || 1));
-    const shown = found.slice((page - 1) * MODELS_PAGE, page * MODELS_PAGE);
-    const href = (p) => `/console/models?provider=${encodeURIComponent(provider)}${q ? `&q=${encodeURIComponent(data.models_q)}` : ''}${p > 1 ? `&page=${p}` : ''}`;
-    const links = pages > 1 ? `<nav class="exc-chips" aria-label="Pages of ${esc(provider)}">${Array.from({ length: pages }, (_, i) => i + 1).map((p) => `<a class="exc-chip${p === page ? ' is-on' : ''}" href="${href(p)}"${p === page ? ' aria-current="page"' : ''}>${p}</a>`).join('')}</nav>` : '';
-    const search = `<form class="exc-search" method="get" action="/console/models" role="search"><input type="hidden" name="provider" value="${esc(provider)}"><label><span>Find a model</span><input name="q" type="search" value="${esc(data.models_q || '')}" placeholder="Name or id" maxlength="80"></label><button class="ovk-btn ovk-btn--quiet" type="submit">Find</button></form>`;
-    const words = `<p class="exc-note">${found.length === list.length ? `${list.length} models` : `${found.length} of ${list.length} models`}${pages > 1 ? `, ${MODELS_PAGE} a page (page ${page} of ${pages})` : ''}; prices waiting for you come first.</p>`;
-    return Object.assign(shown, { nav: search + words + links, total: found.length });
+    let cut;
+    if (data.models_cut) {
+        const pages = Math.max(1, whole(data.pages, 1));
+        cut = { shown: list, total: whole(data.total, list.length), found: whole(data.found, list.length), pages,
+            page: Math.min(pages, Math.max(1, whole(data.page, 1))), per: whole(data.per_page, MODELS_PAGE) || MODELS_PAGE, q: String(data.q || data.models_q || '') };
+    } else {
+        const q = String(data.models_q || '');
+        const rank = (m) => (m.route && (m.route.pending_prices || 0) > 0 ? 0 : m.route && !m.route.live ? 1 : 2);
+        const found = list.filter((m) => !q || [m.display_name, m.model, m.model_key, m.id].some((v) => String(v || '').toLowerCase().includes(q.toLowerCase())))
+            .map((m, i) => [m, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([m]) => m);
+        const pages = Math.max(1, Math.ceil(found.length / MODELS_PAGE));
+        const page = Math.min(pages, Math.max(1, Number(data.models_page) || 1));
+        cut = { shown: found.slice((page - 1) * MODELS_PAGE, page * MODELS_PAGE), total: list.length, found: found.length, pages, page, per: MODELS_PAGE, q };
+    }
+    const { shown, total, found, pages, page, per, q } = cut;
+    const href = (p) => `/console/models?provider=${encodeURIComponent(provider)}${q ? `&q=${encodeURIComponent(q)}` : ''}${p > 1 ? `&page=${p}` : ''}`;
+    const links = pages > 1 ? `<nav class="exc-chips" aria-label="Pages of ${esc(provider)}">${pageLinks(page, pages).map((p) => (p === '…' ? '<span class="exc-gap" aria-hidden="true">…</span>'
+        : `<a class="exc-chip${p === page ? ' is-on' : ''}" href="${href(p)}"${p === page ? ' aria-current="page"' : ''}>${p}</a>`)).join('')}</nav>` : '';
+    const search = `<form class="exc-search" method="get" action="/console/models" role="search"><input type="hidden" name="provider" value="${esc(provider)}"><label><span>Find a model</span><input name="q" type="search" value="${esc(q)}" placeholder="Name or id" maxlength="80"></label><button class="ovk-btn ovk-btn--quiet" type="submit">Find</button></form>`;
+    const unknown = data.models_cut && data.pending_known === false ? ' Some waiting prices could not be counted, so they may not come first.' : '';
+    const words = `<p class="exc-note">${found === total ? `${total} models` : `${found} of ${total} models`}${pages > 1 ? `, ${per} a page (page ${page} of ${pages})` : ''}; prices waiting for you come first.${unknown}</p>`;
+    return Object.assign(shown, { nav: search + words + links, total: found });
 }
 function modelsSection(data = {}) {
     const models = Array.isArray(data.models) ? data.models : [];
@@ -253,13 +274,24 @@ function modelsSection(data = {}) {
     const providerKeys = [...byProvider.keys()];
     let shownKeys = providerKeys;
     let chips = '';
-    if (models.length > MODELS_ALL_MAX) {
+    const chipRow = (list, pick) => `<nav class="exc-chips" aria-label="Providers">${list.map(({ key, count, waiting }) => `<a class="exc-chip${key === pick ? ' is-on' : ''}" href="/console/models?provider=${encodeURIComponent(key)}"${key === pick ? ' aria-current="page"' : ''}>${esc(key)} <small>${count}${waiting ? ' · prices waiting' : ''}</small></a>`).join('')}</nav>`;
+    if (Array.isArray(data.providers) && data.pages != null && data.provider) {
+        // AI cut the page (?per_page=, plan 239): one provider's page, and every provider's count for the chips, so the
+        // page never needs the whole catalogue.
+        const list = data.providers.filter((p) => p && typeof p.key === 'string').map((p) => ({ key: p.key, count: whole(p.count, 0), waiting: p.waiting === true }));
+        const pick = String(data.provider);
+        if (!byProvider.has(pick)) byProvider.set(pick, []);
+        shownKeys = [pick];
+        data = { ...data, models_paged: true, models_cut: true, models_pick: pick };
+        chips = `${chipRow(list, pick)}
+<p class="exc-note">${list.reduce((n, p) => n + p.count, 0)} models from ${list.length} provider${list.length === 1 ? '' : 's'}, one provider at a time.</p>`;
+    } else if (models.length > MODELS_ALL_MAX) {
         // The provider asked for (?provider=), else the first with prices waiting for an owner, else the first.
         const waiting = (k) => byProvider.get(k).some((m) => m.route && (m.route.pending_prices || 0) > 0);
         const pick = byProvider.has(data.selected_provider) ? data.selected_provider : (providerKeys.find(waiting) || providerKeys[0]);
         shownKeys = [pick];
         data = { ...data, models_paged: true, models_pick: pick };
-        chips = `<nav class="exc-chips" aria-label="Providers">${providerKeys.map((k) => `<a class="exc-chip${k === pick ? ' is-on' : ''}" href="/console/models?provider=${encodeURIComponent(k)}"${k === pick ? ' aria-current="page"' : ''}>${esc(k)} <small>${byProvider.get(k).length}${waiting(k) ? ' · prices waiting' : ''}</small></a>`).join('')}</nav>
+        chips = `${chipRow(providerKeys.map((k) => ({ key: k, count: byProvider.get(k).length, waiting: waiting(k) })), pick)}
 <p class="exc-note">${models.length} models from ${providerKeys.length} providers, one provider at a time.</p>`;
     }
     const row = (m) => {
@@ -306,7 +338,7 @@ function modelsSection(data = {}) {
     };
     return `<div class="exc">
 <header class="exc-head"><h2>Models</h2><p>Every model by provider. The accepted price is what the price book confirmed on the provider's own page; your price, with its reason, replaces it until you clear it. The provider's markup applies on top.</p></header>
-${chips}${models.length ? shownKeys.map((k) => [k, pageOf(k, byProvider.get(k), data)]).map(([prov, list]) => `<section class="exc-sec"><h3>${mark(prov, 24)} ${esc(prov)} <span class="exc-n">${list.total}</span></h3>${list.nav}<ul class="exc-list">${list.map(row).join('')}</ul></section>`).join('') : '<p class="exc-note">No models yet: add a provider and its models arrive.</p>'}
+${chips}${models.length || data.models_cut ? shownKeys.map((k) => [k, pageOf(k, byProvider.get(k), data)]).map(([prov, list]) => `<section class="exc-sec"><h3>${mark(prov, 24)} ${esc(prov)} <span class="exc-n">${list.total}</span></h3>${list.nav}<ul class="exc-list">${list.map(row).join('')}</ul></section>`).join('') : '<p class="exc-note">No models yet: add a provider and its models arrive.</p>'}
 ${Array.isArray(data.sync_log) ? syncSection(data) : ''}
 </div>`;
 }
@@ -609,5 +641,5 @@ function setupSection(data = {}) {
 }
 
 const SECTIONS = { providers: providersSection, models: modelsSection, pricebook: pricebookSection, supply: supplySection, sync: syncSection, orientation: orientationSection, setup: setupSection, runs: require('./console-runs').runsSection,
-    usage: require('./console-usage').usageSection };
-module.exports = { MODELS_ALL_MAX, providersSection, modelsSection, pricebookSection, supplySection, gpuPolicySection, syncSection, orientationSection, setupSection, creditPlansPanel, SECTIONS, CSS: marks.CSS };
+    usage: require('./console-usage').usageSection, 'local-model': require('./console-local-model').localModelSection };
+module.exports = { MODELS_ALL_MAX, MODELS_PAGE, providersSection, modelsSection, pricebookSection, supplySection, gpuPolicySection, syncSection, orientationSection, setupSection, creditPlansPanel, SECTIONS, CSS: marks.CSS };
