@@ -92,5 +92,16 @@ const notChecked = (html) => (html.match(/Not checked yet/g) || []).length;
         assert.ok(!/javascript:|http:\/\/|Anywhere\.|Borrowed\.|No sexual chatbots|No racing/.test(b), 'nothing of a bad line shows');
         assert.ok(b.includes('<dd>DeepSeek</dd>'));
     });
+
+    await check('a line read on a day still to come is not shown as a rule', async () => {
+        const model = JSON.parse(JSON.stringify(ai.catalogData.models[0]));
+        const today = new Date().toISOString().slice(0, 10);
+        const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+        model.rules = { ...RULES, age: { ...AGE, read_on: tomorrow }, business: { ...BUSINESS, read_on: '2099-01-01' }, may_not: [{ ...BAN, read_on: today }] };
+        const b = block(modelPage({ model, viewer: null }));
+        assert.strictEqual(notChecked(b), 3, 'age and business, read on days to come, and places, which nobody read');
+        assert.ok(!b.includes(`read ${tomorrow}`) && !b.includes('read 2099-01-01') && !b.includes('legal guardian'), 'no day to come is said');
+        assert.ok(b.includes(`No sexual chatbots. <small class="ex-rule-src"><a href="${BAN.source}" rel="noopener nofollow">cdn.deepseek.com</a>, read ${today}</small>`), 'a line read today still shows');
+    });
     done();
 })();

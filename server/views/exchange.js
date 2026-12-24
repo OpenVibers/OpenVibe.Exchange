@@ -628,6 +628,8 @@ function ruleLine(line) {
     if (page.protocol !== 'https:') return null;
     const day = typeof line.read_on === 'string' ? line.read_on : '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return null;
+    // A day still to come (after today, UTC) is not a day it was read: AI refuses one too (company-rules.js checkRule).
+    if (day > new Date().toISOString().slice(0, 10)) return null;
     return { says, href: page.href, host: page.host.replace(/^www\./, ''), day };
 }
 function ruleHtml(line) {
