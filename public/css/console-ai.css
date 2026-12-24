@@ -256,10 +256,14 @@
 .exc-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border, #2b3a55); color: inherit; text-decoration: none; font-size: .88rem; }
 .exc-chip small { opacity: .7; }
 .exc-chip.is-on { border-color: var(--accent, #3b82f6); background: color-mix(in srgb, var(--accent, #3b82f6) 14%, transparent); }
+/* A gap in the page links (1 … 4 5 6 … 240), and touch-sized chips and search on a phone (44 px, plan 239). */
+.exc-gap { display: inline-flex; align-items: center; min-height: 36px; padding: 0 4px; opacity: .7; }
 .exc-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0 0 8px; }
 .exc-search label { display: grid; gap: 4px; flex: 1 1 220px; min-width: 0; }
 .exc-search label span { font-size: 12px; opacity: .75; }
 .exc-search input[type="search"] { min-height: 40px; width: 100%; }
+/* After the 36/40 px rules above, at the same specificity, so the 44 px wins on a phone. */
+@media (pointer: coarse) { .exc-chip, .exc-gap, .exc-search input[type="search"] { min-height: 44px; } }
 .exc-note { margin: 0 0 12px; opacity: .8; font-size: .9rem; }
 
 /* What each cap holds (plan item 36): AI's cap-coverage read on the Providers page. Theme tokens only, phone first. */
@@ -277,3 +281,25 @@
 .exc-cov-items li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;min-width:0;font-size:.88rem}
 .exc-cov-items span{overflow-wrap:anywhere;min-width:0}
 .exc-cov-items small{color:var(--ovk-muted);font-variant-numeric:tabular-nums}
+
+/* Local model (server/views/console-local-model.js, plan new 243): the facts as a wrapping row, and each caller's use
+   this window as a meter beside its words. Under 600 px the kit's table stacks each caller as a card. */
+.exc-lm{display:grid;gap:14px;min-width:0}
+.exc-lm-facts{display:flex;flex-wrap:wrap;gap:10px 22px;margin:0}
+.exc-lm-facts>div{display:grid;gap:2px;min-width:0}
+.exc-lm-facts dt{color:var(--ovk-muted);font-size:.8rem}
+.exc-lm-facts dd{margin:0;overflow-wrap:anywhere}
+.exc-lm-use{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.exc-lm-use .ovk-meter{width:4rem;min-width:0;flex:none}
+.exc-lm .ovk-table td,.exc-lm .ovk-table th{font-variant-numeric:tabular-nums}
+
+/* Billing readings and the free allowance (views/console-billing.js, plan 260): where each reading is, in words. */
+.exc-readings{margin-top:8px}
+.exc-readings>h3 .exc-tag{font-size:.74rem}
+.exc-reading-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.exc-reading{display:grid;gap:4px;padding:12px 14px;border:1px solid var(--ovk-line);border-radius:12px;background:var(--ovk-panel)}
+.exc-reading p{margin:0;overflow-wrap:anywhere}
+.exc-reading>p:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.exc-reading-err{color:color-mix(in srgb,var(--ovk-bad) 60%,var(--ovk-text));font-size:.85rem;overflow-wrap:anywhere}
+.exc-readings .ovk-table a{display:inline-flex;align-items:center;min-height:44px}
+.exc-readings .ovk-table td.exc-reading-err{min-width:14rem;white-space:normal}
