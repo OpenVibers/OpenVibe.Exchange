@@ -5,7 +5,7 @@
 // sentence; the list never makes a page wait once the catalog is cached; a list over a day old is not used.
 //   node test/company-says.test.js
 const assert = require('assert');
-const { createAi } = require('../server/ai');
+const { createAi, withSays } = require('../server/ai');
 const { modelPage, modelsPage } = require('../server/views/exchange');
 
 const ANTHROPIC = 'Keeps what you send for 30 days, and does not train on it.';
@@ -103,6 +103,61 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
         assert.strictEqual(cat.models[0].offers.length, 5, 'the catalog is served');
         assert.ok(cat.models[0].offers.every((o) => o.company_says === undefined), 'a failed list is no sentence, never an empty "nobody"');
     }
+
+    // AI names each company from the upstream the catalog shows (OpenVibe.AI server/companies.js): Gemini is "Google",
+    // a Mistral record is "Mistral AI", and a trailing "(…)" is not part of the name. Each offer finds its own line.
+    {
+        const G = 'Keeps what you send for 55 days, and trains on it.';
+        const OR = 'We don\'t know if it keeps what you send or trains on it.';
+        const M = 'Keeps what you send for 30 days, and does not train on it.';
+        const names = [{ id: 'google', company: 'Google', says: G }, { id: 'openrouter', company: 'OpenRouter', says: OR }, { id: 'mistral-ai', company: 'Mistral AI', says: M }];
+        const cat = { models: [{ offers: [offer('gemini', 'Google Gemini'), offer('google', 'Google Gemini'), offer('openrouter', 'OpenRouter (the last fallback)'), offer('mistral', 'Mistral'), offer('acme', 'Acme (Google)')] }] };
+        const said = withSays(cat, names).models[0].offers.map((o) => o.company_says);
+        assert.deepStrictEqual(said, [G, G, OR, M, undefined], 'each offer takes the line AI keeps for its company, and Acme borrows none');
+    }
+
+    // The catalog's first read never waits for the list: AI hung on it, the catalog answers as soon as AI's catalog does.
+    {
+        let let_go;
+        const hung = new Promise((r) => { let_go = r; });
+        const cold = createAi({ config, log: { warn() {} }, fetchImpl: async (url) => (String(url).endsWith('/ai-companies') ? (await hung, answer(list)) : answer(catalogBody())) });
+        const turns = (async () => { for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r)); return 'waited'; })();
+        const first = await Promise.race([cold.catalog(), turns]);
+        assert.notStrictEqual(first, 'waited', 'a hung company list does not hold the first catalog read');
+        assert.ok(first.models[0].offers.every((o) => o.company_says === undefined), 'meanwhile not read yet');
+        let_go();
+        await cold.catalog();
+        for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+        assert.strictEqual((await cold.catalog()).models[0].offers[0].company_says, ANTHROPIC, 'the list joins once it is read');
+    }
+
+    // A line that promises more than the offer's own policy says now (the list is kept an hour, the catalog thirty
+    // seconds) is not used: the company began to train, keeps longer, keeps where the line does not say, or keeps at all.
+    {
+        let time = 5_000_000;
+        let policy = { trains: false, retention_days: 30, region: 'us', anonymized: true };
+        const line = { id: 'anthropic', company: 'Anthropic', says: ANTHROPIC, keeps: { answer: 'yes', days: 30 }, trains: { answer: 'no' }, region: 'us' };
+        const nothing = { id: 'deepseek', company: 'DeepSeek', says: 'Keeps nothing you send, and does not train on it.', keeps: { answer: 'no', days: 0 }, trains: { answer: 'no' }, region: null };
+        const live = createAi({ config, log: { warn() {} }, now: () => time, fetchImpl: async (url) => (String(url).endsWith('/ai-companies')
+            ? answer({ companies: [line, nothing] })
+            : answer({ models: [{ slug: 'a/b', name: 'B', offers: [offer('anthropic', 'Anthropic', { data_policy: policy }), offer('deepseek', 'DeepSeek', { data_policy: { trains: false, retention_days: 0, retention: 'none' } })] }] })) });
+        const says = async () => { time += 60_000; await live.catalog(); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); return (await live.catalog()).models[0].offers.map((o) => o.company_says); };
+        assert.deepStrictEqual(await says(), [ANTHROPIC, nothing.says], 'a line that matches the offer stands');
+        for (const [now, why] of [
+            [{ trains: true, retention_days: 30, region: 'us', anonymized: true }, 'it trains now'],
+            [{ trains: false, retention_days: 365, region: 'us', anonymized: true }, 'it keeps a year now'],
+            [{ trains: false, retention_days: 30, region: 'china', anonymized: true }, 'it keeps it in China now'],
+        ]) {
+            policy = now;
+            const [a] = await says();
+            assert.strictEqual(a, undefined, `no "${ANTHROPIC}" when ${why}`);
+            const html = modelPage({ model: (await live.catalog()).models[0], viewer: null });
+            assert.ok(!html.includes(ANTHROPIC) && html.includes('What it does with what you send: not read yet'), `the page says not read when ${why}`);
+        }
+        const kept = withSays({ models: [{ offers: [offer('deepseek', 'DeepSeek', { data_policy: { trains: false, retention: 'standard' } })] }] }, [nothing]);
+        assert.strictEqual(kept.models[0].offers[0].company_says, undefined, '"Keeps nothing" is not said of an offer that keeps');
+    }
+
     console.log('company-says: each offer says what its company does; not read says so; the list never stalls a page');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
