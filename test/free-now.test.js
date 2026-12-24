@@ -39,11 +39,15 @@ function noClaim(catalog, what) {
         assert.ok(!html.includes('Free to try'), `${what}, ${page}: no Free to try`);
         assert.ok(!html.includes('Free paused'), `${what}, ${page}: unknown is not Free paused`);
         assert.ok(!html.includes('messages free every day'), `${what}, ${page}: no free messages stat`);
+        assert.ok(!html.includes(PAUSED_NOTICE), `${what}, ${page}: Try it does not say free messages are paused`);
     }
     assert.ok(candidatesOf(catalog).every((c) => !c.free), `${what}: the arena ranks nothing as free`);
     assert.ok(!publicChoices(catalog).some((c) => c.rung === 'allowance'), `${what}: the estimate offers no allowance`);
     assert.strictEqual(freeState(catalog), 'unknown', `${what}: the free state is unknown`);
 }
+
+// Try it's notice on a model page (main's tryIt, #561), said only when the model's aggregate free state is paused.
+const PAUSED_NOTICE = 'Free messages are paused right now';
 
 const sections = [];
 const section = (name, fn) => sections.push([name, fn]);
@@ -229,6 +233,7 @@ section('mixed-paused-and-unknown-offers', () => {
         const head = page.slice(0, page.indexOf('ex-offer-name'));
         assert.ok(!head.includes('Free paused'), `${what}, model page: the model's own badges do not say Free paused`);
         assert.strictEqual((page.match(/Free paused/g) || []).length, 1, `${what}, model page: the paused offer alone keeps its label`);
+        assert.ok(!page.includes(PAUSED_NOTICE), `${what}, model page: Try it does not say free messages are paused`);
     }
     // Every free-tier offer paused (a paid offer beside it, not free-tier by AI's word): the model is paused.
     const paid = offer({ provider: 'deepinfra', provider_name: 'DeepInfra', id: 'deepseek/deepseek-chat@v2', free_tier: false, free_now: false });
@@ -237,6 +242,7 @@ section('mixed-paused-and-unknown-offers', () => {
     assert.ok(modelsPage({ catalog }).includes('Free paused'));
     assert.ok(platform.modelsPage({ catalog }).includes('Free paused'));
     assert.ok(modelPage({ model: catalog.models[0], viewer: null }).includes('Free paused'));
+    assert.ok(modelPage({ model: catalog.models[0], viewer: null }).includes(PAUSED_NOTICE), 'Try it says free messages are paused');
     // Some offer free now: the model is free to try, whatever the others say.
     assert.strictEqual(offersFreeState([paused, offer({ free_now: true })]), 'available');
 });

@@ -99,8 +99,12 @@ function offerOf(o, catalog) {
         }
         : null;
     const blended = price ? round((price.in + price.out) / 2, 6) : null;
+    // A person's machine sees what you send whatever its label says: AI labels a community record whose data policy
+    // names no trust "anonymized" (or "private" with no retention and no training), and AI's own list of AI companies
+    // calls it community. So does this, as Exchange's pages do; it has no company sentence to read.
+    const community = Boolean(o && o.trust === 'community');
     const privacy = o && o.privacy && typeof o.privacy === 'object' ? {
-        label: o.privacy.label || null, retention: o.privacy.retention == null ? null : o.privacy.retention,
+        label: community ? 'community' : (o.privacy.label || null), retention: o.privacy.retention == null ? null : o.privacy.retention,
         training: o.privacy.training == null ? null : o.privacy.training, region: o.privacy.region || null,
         known: Boolean(o.privacy.known),
     } : null;
@@ -135,6 +139,9 @@ function offerOf(o, catalog) {
         requests_today: finite(o.requests_today),
         cache_hit_share_7d: finite(o.cache_hit_share_7d),
         privacy,
+        // The company's own sentence (AI's list of AI companies, joined onto the catalog in server/ai.js): what it does
+        // with what you send. A community machine never has one; neither does a company with no line on the list.
+        company_says: !community && typeof o.company_says === 'string' && o.company_says.trim() ? o.company_says.trim() : null,
         data_policy: o.data_policy || null,
         refusal_rate: finite(o.refusal_rate),
         refusal_measured_on: o.refusal_measured_on || null,
@@ -210,17 +217,32 @@ function qualityOf(model, quality) {
     };
 }
 
+/**
+ * A model's privacy: the label most of its offers carry. AI's "anonymized" says nothing about what a company does
+ * (the owner, 12-23), so where that is the label the model also carries its companies' own sentence (`says`): one
+ * sentence only when every offer with that label has a sentence and they are the same. Offers that differ, or some
+ * with no sentence read, are `says_differs`; none read leaves both empty (the page says it was not read).
+ */
 function privacyOf(offers) {
     const labels = new Map();
     for (const o of offers) {
         const label = o.privacy && o.privacy.label;
         if (label) labels.set(label, (labels.get(label) || 0) + 1);
     }
-    if (!labels.size) return { label: null, labels: [], known: false, reason: 'No offer states a privacy label.' };
+    if (!labels.size) return { label: null, labels: [], known: false, reason: 'No offer states a privacy label.', says: null, says_differs: false };
     const sorted = [...labels.entries()].sort((a, b) => b[1] - a[1]);
+    const label = sorted[0][0];
+    let says = null;
+    let differs = false;
+    if (label === 'anonymized') {
+        const said = offers.filter((o) => o.privacy && o.privacy.label === label).map((o) => o.company_says || null);
+        const distinct = new Set(said.filter(Boolean));
+        if (distinct.size === 1 && said.every(Boolean)) says = said[0];
+        else if (distinct.size) differs = true;
+    }
     return {
-        label: sorted[0][0], labels: sorted.map(([label, count]) => ({ label, offers: count })),
-        known: true, reason: null,
+        label, labels: sorted.map(([l, count]) => ({ label: l, offers: count })),
+        known: true, reason: null, says, says_differs: differs,
     };
 }
 
@@ -544,7 +566,7 @@ function createCompare({ s, ai, bench, config = {}, now = () => Date.now(), log 
         price: 'The cheapest live offer’s input and output price per million tokens; every offer’s own price is in the price book.',
         speed: 'The fastest live offer’s measured p50 and p95 from real requests over the last seven days; not a tokens/s figure.',
         quality: 'OpenVibe.Bench Elo from public pairwise or graded rounds, weighted by judged games. A model with no judged games has no score, and the row says why. Intervals are per board.',
-        privacy: 'The privacy label and the provider’s data policy exactly as AI’s catalog records them; “not stated” is not a guess.',
+        privacy: 'The privacy label and the provider’s data policy exactly as AI’s catalog records them. Where the label is only “anonymized”, the company’s own sentence from AI’s list of AI companies says what it does with what you send. “Not stated” and “not read yet” are not guesses.',
         tier: 'First-party (OpenVibe’s own capacity), community (a person’s machine), authorized wholesale, free, or third-party, from the offer’s own trust and access fields.',
         versions: 'Versions are the same model line (the name without its version numbers). Each row is compared with the one before it on price, speed, context and Bench Elo. An Elo move whose intervals overlap is not called a change.',
         unavailable: 'When AI or Bench cannot be read, the field says it is unavailable and shows no figure.',

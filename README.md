@@ -92,10 +92,10 @@ client-credentials token work. See [.env.example](.env.example).
 AGPL-3.0-only. See [LICENSE](LICENSE).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.493.0
-- openvibe-sdk: v0.242.0
+- openvibe-contracts: v0.494.0
+- openvibe-sdk: v0.243.0
 - openvibe-shared: v4.492.0
-- openvibe-publishing: v1.12.3
+- openvibe-publishing: v1.16.0
 <!-- versions:end -->
 
 `/own` also previews GPU quotes without sign-in or a rental. Choose Cheapest, Fastest or
