@@ -95,7 +95,7 @@ AGPL-3.0-only. See [LICENSE](LICENSE).
 - openvibe-contracts: v0.494.0
 - openvibe-sdk: v0.243.0
 - openvibe-shared: v4.492.0
-- openvibe-publishing: v1.12.3
+- openvibe-publishing: v1.16.0
 <!-- versions:end -->
 
 `/own` also previews GPU quotes without sign-in or a rental. Choose Cheapest, Fastest or
