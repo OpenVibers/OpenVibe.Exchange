@@ -25,7 +25,7 @@ const { createDiscoveryRoutes, homeJsonLd, breadcrumbs, modelClaims } = require(
 const { sameOrigin } = require('./principal');
 const { esc, raw } = require('../render/html');
 const marks = require('../views/marks');
-const { send } = require('../render/layout');
+const { send, asset } = require('../render/layout');
 const views = require('../views/exchange');
 const metricsView = require('../views/metrics');
 const platform = require('../views/platform');
@@ -38,6 +38,12 @@ const COMPOSER_HEAD = raw(`<link rel="stylesheet" href="${ovServe.url('thread.cs
 const RETIRED_PATHS = ['/listings', '/listings/*', '/submit', '/sandbox', '/sandbox/*', '/installs', '/offers', '/safety', '/developers'];
 
 const textOf = (s) => esc(String(s || '')).replace(/\n/g, '<br>');
+
+/** A time zone name this runtime knows (as AI checks it): anything else is not sent as the person's zone. */
+function timeZoneName(zone) {
+    if (typeof zone !== 'string' || !/^[A-Za-z0-9_+/-]{1,64}$/.test(zone)) return false;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; } catch { return false; }
+}
 
 function createPageRoutes(ctx) {
     const { config, ai, network, history, openapi, chats, adult, sharing, log } = ctx;
@@ -55,7 +61,7 @@ function createPageRoutes(ctx) {
                 : await ai.meRequest(req.viewer.token, '/api/v1/me/credentials');
             credentials = Array.isArray(out.credentials) ? out.credentials : [];
         } catch (err) { error = error || 'OpenVibe.AI could not read your credential list.'; status = err.status === 401 ? 401 : 502; }
-        return page(req, res, { title: 'Your keys and accounts', index: false, body: raw(credentialViews.credentialsPage({ credentials, error, balance })) }, status);
+        return page(req, res, { title: 'Your keys and accounts', index: false, head: raw(`<script src="${asset('js/key-limit.js')}" defer></script>`), body: raw(credentialViews.credentialsPage({ credentials, error, balance })) }, status);
     };
     const credentialFailure = (err, secrets = []) => {
         let message = err && err.status === 422 ? (err.message || 'The credential was not accepted.') : 'OpenVibe.AI could not complete that credential request.';
@@ -108,12 +114,16 @@ function createPageRoutes(ctx) {
 
     // The same page its Markdown twin draws (public-pages.js), and it names that twin in its head and Link header.
     r.get('/pricing', (req, res) => page(req, res, { agentLayer: true, ...require('../public-pages').pricingPage() }));
-    r.get('/decisions', (req, res) => page(req, res, {
-        title: 'AI Decisions API: Yes/No Answers',
-        description: "Yes/no, one-of-a-list and rubric questions about one input in one call, with calibrated probabilities from Google's Decisions API or the router's cheapest structured model.",
-        cache: PUBLIC_CACHE,
-        body: raw(decisionsView.decisionsPage()),
-    }));
+    // Google's price and whether it answers now come from AI's decision models, never from the code (plan 157).
+    r.get('/decisions', async (req, res) => {
+        const models = typeof ai.decisionModels === 'function' ? await ai.decisionModels().catch(() => null) : null;
+        return page(req, res, {
+            title: 'AI Decisions API: Yes/No Answers',
+            description: "Yes/no, one-of-a-list and rubric questions about one input in one call, with calibrated probabilities from Google's Decisions API or the router's cheapest structured model.",
+            cache: PUBLIC_CACHE,
+            body: raw(decisionsView.decisionsPage({ models })),
+        });
+    });
     r.get('/docs', (req,res) => res.redirect(301,'/api'));
     r.get('/docs/migrate', (req,res) => page(req,res,{title:'Migrate to Exchange', description:'Move an OpenAI or Anthropic client to Exchange, validate routing and inspect API receipts.', jsonLd:[{'@context':'https://schema.org','@type':'TechArticle',headline:'Move your application to Exchange',url:'https://openvibe.exchange/docs/migrate'}], body:raw(require('../views/migration').migrationPage())}));
 
@@ -281,12 +291,9 @@ ${kit.chips({ name: 'models', label: 'Compare up to three models', options: mode
             const body = m.error
                 ? thread.card({ tone: 'bad', title: 'Did not answer', text: m.error })
                 : thread.answer({ html: textOf(m.content), meta: [] });
-            const pv = m.meta && m.meta.privacy
-                ? views.answerPrivacy({ privacy: m.meta.privacy, privacy_detail: m.meta.privacy_detail })
-                : null;
             const receipt = `<details class="ex-receipt"><summary>Receipt</summary><dl>
 <dt>Offer</dt><dd>${esc(m.meta && m.meta.provider ? views.providerLabel({ provider: m.meta.provider }) : '—')}${m.meta && m.meta.answered_model ? ` · ${esc(m.meta.answered_model)}` : ''}</dd>
-<dt>Privacy</dt><dd>${pv ? `${kit.badge(pv.label, pv.kind)}${pv.facts ? ` · ${esc(pv.facts)}` : ''}` : '—'}</dd>
+<dt>Privacy</dt><dd>${m.meta && m.meta.privacy ? views.answerPrivacyHtml({ privacy: m.meta.privacy, privacy_detail: m.meta.privacy_detail, company_says: m.meta.company_says }) : '—'}</dd>
 ${m.meta && m.meta.preset ? `<dt>Preset</dt><dd>${esc(m.meta.preset)}</dd>` : ''}
 <dt>Price</dt><dd>${cost == null ? '—' : Number(cost) === 0 ? 'free' : `$${Number(cost).toFixed(6)}`}</dd>
 <dt>Tokens</dt><dd>${m.meta && (m.meta.tokens_in != null || m.meta.tokens_out != null) ? `${Number(m.meta.tokens_in || 0).toLocaleString('en-US')} in · ${Number(m.meta.tokens_out || 0).toLocaleString('en-US')} out` : '—'}</dd>
@@ -470,7 +477,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
                     content: out.content || '(no text)', model: out.model, provider: out.provider, run_id: out.run_id,
                     cost_usd: out.cost_usd, tokens_in: out.tokens_in, tokens_out: out.tokens_out, tokens_cached: out.tokens_cached,
                     cached_input_percent: out.cached_input_percent, latency_ms: out.latency_ms,
-                    why: out.why, privacy: out.privacy, privacy_detail: out.privacy_detail, preset: out.preset,
+                    why: out.why, privacy: out.privacy, privacy_detail: out.privacy_detail, company_says: out.company_says || null, preset: out.preset,
                 },
             });
         } catch (err) {
@@ -573,6 +580,32 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
             else await ai.meRequest(req.viewer.token, `/api/v1/me/credentials/${encodeURIComponent(req.params.id)}`, { method: 'DELETE' });
             return res.redirect(303, '/privacy/keys');
         } catch (err) { return credentialPage(req, res, { error: credentialFailure(err) }, 200); }
+    });
+    // "Stop at $X a day" on one own key: AI checks the amount and the zone and saves both; empty is no limit. An empty
+    // time_zone (no JavaScript) is not sent, so AI keeps the zone it has. Every outcome redraws from a fresh list read.
+    // The zone is the browser's, never typed by the person: one that is not a time zone name (a browser that cannot tell
+    // its own zone reports "Etc/Unknown") is not sent either, so it never stops the amount from saving.
+    r.post('/privacy/credentials/:provider/limit', async (req, res) => {
+        if (!signedIn(req)) return res.sendStatus(404);
+        if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
+        const body = req.body || {};
+        const amount = String(body.usd_per_day == null ? '' : body.usd_per_day).trim();
+        const zone = String(body.time_zone == null ? '' : body.time_zone).trim();
+        const payload = { usd_per_day: amount === '' ? null : amount, ...(timeZoneName(zone) ? { time_zone: zone } : {}) };
+        try {
+            await ai.meRequest(req.viewer.token, `/api/v1/me/credentials/${encodeURIComponent(req.params.provider)}/limit`, { method: 'PUT', body: payload });
+            return res.redirect(303, `/privacy/keys#key-${encodeURIComponent(req.params.provider)}`);
+        } catch (err) {
+            // Only AI's own "no such key" says the key is gone (an AI without the limit route answers 404 too). A refusal
+            // (4xx) saved nothing. No answer in time, or a 5xx, may still have saved it (AI writes the limit before it
+            // reads today's use for the answer), so the page does not say it was not saved.
+            const status = err && err.status;
+            const error = status === 404 && err.code === 'credential.not_found' ? 'That key is no longer saved. Nothing was changed.'
+                : status === 422 ? credentialFailure(err)
+                    : status >= 400 && status < 500 ? 'OpenVibe.AI could not save that limit. The amount shown is the one it has now.'
+                        : 'OpenVibe.AI did not confirm that limit, so it may still be saved. Reload this page in a moment to see the amount it has.';
+            return credentialPage(req, res, { error }, 200);
+        }
     });
     r.post('/privacy/credentials/:id/balance', async (req, res) => {
         if (!signedIn(req)) return res.sendStatus(404);
@@ -723,7 +756,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
                         run_id: out.run_id, provider: out.provider, answered_model: out.model, cost_usd: out.cost_usd,
                         tokens_in: out.tokens_in, tokens_out: out.tokens_out, tokens_cached: out.tokens_cached,
                         cached_input_percent: out.cached_input_percent, latency_ms: out.latency_ms, why: out.why,
-                        privacy: out.privacy, privacy_detail: out.privacy_detail, preset: out.preset,
+                        privacy: out.privacy, privacy_detail: out.privacy_detail, company_says: out.company_says || null, preset: out.preset,
                     },
                 });
             } catch (err) {
