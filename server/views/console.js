@@ -2,6 +2,7 @@
 
 const { esc } = require('../render/html');
 const designed = require('./console-ai');
+const { reviewQueue } = require('./console-abuse');
 
 const SECTIONS = [
     ['Overview', '/console'], ['Setup', '/console/setup'], ['Defaults', '/console/defaults'], ['Images', '/console/images'], ['Credits', '/console/credits'], ['Orientation', '/console/orientation'], ['GPU supply', '/console/supply'], ['Providers', '/console/providers'], ['Models', '/console/models'],
@@ -39,12 +40,27 @@ function safe(value) {
 // pretty-printed JSON in the page, which stalled the browser and its tools). Above this it is a link to the same data,
 // scrubbed, on its own (GET /console/data/:section).
 const INLINE_JSON_MAX = 64 * 1024;
-function rawJson(section, json, fold) {
+// The Models page is one provider's page (plan 239), so its JSON link asks for that page (provider, page, search), not
+// the whole catalogue: the read that timed out. The provider, page and search are AI's answer, else what was asked.
+function dataQuery(section, data) {
+    if (section !== 'models' || !data || typeof data !== 'object') return '';
+    const text = (...v) => { const x = v.find((y) => typeof y === 'string' && y.trim()); return x ? x.trim().slice(0, 80) : ''; };
+    const params = new URLSearchParams();
+    const provider = text(data.provider, data.selected_provider);
+    if (provider) params.set('provider', provider);
+    const page = [data.page, data.models_page].filter((v) => v != null && v !== '').map(Number).find((n) => Number.isInteger(n) && n >= 1);
+    if (page > 1) params.set('page', String(Math.min(1000, page)));
+    const q = text(data.q, data.models_q);
+    if (q) params.set('q', q);
+    const query = String(params);
+    return query ? `?${query}` : '';
+}
+function rawJson(section, json, fold, query = '') {
     if (json.length <= INLINE_JSON_MAX) {
         return fold ? `<details class="exc-fold exc-raw"><summary>The data as JSON (${esc(String(json.length))} characters)</summary><pre><code>${json}</code></pre></details>` : `<pre><code>${json}</code></pre>`;
     }
     const size = json.length >= 1048576 ? `${(json.length / 1048576).toFixed(1)} MB` : `${Math.round(json.length / 1024)} KB`;
-    return `<p class="exc-fold exc-raw">The data as JSON is ${size}, too much to put in this page: <a href="/console/data/${encodeURIComponent(section)}">open it on its own</a>.</p>`;
+    return `<p class="exc-fold exc-raw">The data as JSON is ${size}, too much to put in this page: <a href="/console/data/${encodeURIComponent(section)}${esc(query)}">open it on its own</a>.</p>`;
 }
 
 /** The console's section tabs alone, for a page drawn by its own view (Defaults, Images): the active one scrolled into view. */
@@ -54,7 +70,7 @@ function consoleNav(section) {
     return `<div class="ex-wrap ex-console ex-console-navwrap"><nav class="ex-console-nav" data-ov-scroll="strip" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script></div>`;
 }
 
-function consolePage({ section = 'overview', data = {}, error = null }) {
+function consolePage({ section = 'overview', data = {}, error = null, review, viewerSubject = null, notice = null }) {
     const active = `/console${section === 'overview' ? '' : `/${section}`}`;
     const nav = SECTIONS.map(([label, href]) => `<a class="ex-console-tab${active === href ? ' is-active' : ''}" href="${href}">${label}</a>`).join('');
     const json = esc(JSON.stringify(safe(data), null, 2));
@@ -77,6 +93,7 @@ function consolePage({ section = 'overview', data = {}, error = null }) {
     if (section === 'gpus' && data.state && Array.isArray(data.state.models)) actions = data.state.models.map((m) => `<form class="ex-console-action" method="post" action="/console/gpus/${encodeURIComponent(m.key)}/launch"><button class="ovk-btn ovk-btn--quiet" type="submit">Request ${esc(m.display_name || m.key)}</button></form><form class="ex-console-action" method="post" action="/console/gpus/${encodeURIComponent(m.key)}/stop"><button class="ovk-btn ovk-btn--quiet" type="submit">Stop ${esc(m.display_name || m.key)}</button></form>`).join('');
     if (section === 'pricebook' && Array.isArray(data.pending)) actions = `<form class="ex-console-action" method="post" action="/console/pricebook/run"><button class="ovk-btn ovk-btn--quiet" type="submit">Read provider listings now</button></form>` + data.pending.map((c) => `<form class="ex-console-action" method="post" action="/console/pricebook/changes/${encodeURIComponent(c.id)}"><button class="ovk-btn ovk-btn--quiet" name="decision" value="approve">Approve ${esc(c.provider_key || c.model_key)}</button><button class="ovk-btn ovk-btn--quiet" name="decision" value="reject">Reject</button></form>`).join('');
     if (section === 'exchange' && data.credits && Array.isArray(data.credits.review)) actions = data.credits.review.map((c) => `<form class="ex-console-action" method="post" action="/console/exchange/credits/${encodeURIComponent(c.id)}/resolve"><button class="ovk-btn ovk-btn--quiet" type="submit">Mark ${esc(c.id)} resolved</button></form>`).join('');
+    if (section === 'abuse' && review !== undefined) actions = reviewQueue(review, { viewerSubject, notice });
     if (section === 'runs') {
         const rows = Array.isArray(data.rows) ? data.rows : [];
         actions = rows.filter((run) => ['queued', 'running'].includes(run.status)).map((run) => `<form class="ex-console-action" method="post" action="/console/runs/${encodeURIComponent(run.id)}/cancel"><button class="ovk-btn ovk-btn--quiet" type="submit">Cancel ${esc(run.workflow_key || 'the run')} (${esc(String(run.created_at || '').slice(11, 16))} UTC)</button></form>`).join('');
@@ -86,7 +103,7 @@ function consolePage({ section = 'overview', data = {}, error = null }) {
 <header class="ex-console-head"><p class="ex-eyebrow">Owner</p><h1>AI operator console</h1><p class="ex-prose">Manage the AI router through its JSON admin API. Provider secrets are never shown here.</p></header>
 <nav class="ex-console-nav" data-ov-scroll="strip" aria-label="AI console">${nav}</nav><script>(function(){var a=document.querySelector('.ex-console-tab.is-active');if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest',inline:'center'});})();</script>
 ${error ? `<p class="ex-console-error" role="alert">${esc(error)}</p>` : ''}
-${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-console-panel--designed">${designed.SECTIONS[section](data)}${rawJson(section, json, true)}</section>` : `<section class="ex-console-panel"><h2>${esc(section[0].toUpperCase() + section.slice(1))}</h2>${actions}${rawJson(section, json, false)}</section>`}
+${designed.SECTIONS[section] && !error ? `<section class="ex-console-panel ex-console-panel--designed">${designed.SECTIONS[section](data)}${rawJson(section, json, true, dataQuery(section, data))}</section>` : `<section class="ex-console-panel"><h2>${esc(section[0].toUpperCase() + section.slice(1))}</h2>${actions}${rawJson(section, json, false)}</section>`}
 </div>`;
 }
 
