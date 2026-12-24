@@ -10,6 +10,8 @@ const { createAi } = require('../server/ai');
     const calls = [];
     let release = null, slow = false, fail = false, version = 1;
     const fetchImpl = async (url) => {
+        // The company list read beside the catalog has its own test (company-says.test.js); these count the catalog.
+        if (String(url).endsWith('/api/v1/ai-companies')) return { ok: false, status: 404, text: async () => '{}', json: async () => ({}) };
         calls.push(String(url));
         if (slow) await new Promise((r) => { release = r; });
         if (fail) return { ok: false, status: 502, text: async () => '{}', json: async () => ({}) };
