@@ -18,6 +18,7 @@ const cache = require('openvibe-shared/cache-policy');
 const ovServe = require('openvibe-shared/serve');
 const kit = require('openvibe-shared/kit');
 const { asyncRouter } = require('./router');
+const { freeNow } = require('../free-now');
 const { sameOrigin } = require('./principal');
 const { esc, raw, render } = require('../render/html');
 const { send } = require('../render/layout');
@@ -32,21 +33,26 @@ const OUTCOMES = new Set(['left', 'right', 'tie', 'both_bad']);
 const blended = (price) => (Number(price.in) + Number(price.out)) / 2;
 const isChat = (m) => !NOT_CHAT.has(String(m.kind || m.type || 'chat').toLowerCase());
 
-/** Every model that may play, best first: free-tier capacity, then health, then price. */
+/**
+ * Every model that may play, best first: free-tier capacity, then health, then price. A model ranks as free only by
+ * the offer it runs: an exact artifact (offer.id) that is free now by AI's word and its measured answers (plan 376). A
+ * free offer elsewhere in the model, beside a paid artifact that would be the one run, does not make the paid one free.
+ */
 function candidatesOf(catalog) {
     const out = [];
     for (const model of catalog.models || []) {
         if (!isChat(model) || model.uncensored) continue;
         const offers = model.offers || [];
         const priced = offers.filter((o) => o.price).sort((a, b) => blended(a.price) - blended(b.price));
-        const offer = priced[0] || offers[0];
+        const verified = priced.find((o) => freeNow(o) && o.id);
+        const offer = verified || priced[0] || offers[0];
         if (!offer) continue;
         const uptimes = offers.map((o) => Number(o.uptime)).filter(Number.isFinite);
         const speeds = offers.map((o) => Number(o.speed && o.speed.p50_ms)).filter(Number.isFinite);
         out.push({
             model, offer,
             modelId: offer.id || model.slug,
-            free: offers.some((o) => o.free_tier === true || o.free === true),
+            free: offer === verified,
             uptime: uptimes.length ? Math.max(...uptimes) : 0,
             p50: speeds.length ? Math.min(...speeds) : Number.POSITIVE_INFINITY,
             price: offer.price ? blended(offer.price) : Number.POSITIVE_INFINITY,

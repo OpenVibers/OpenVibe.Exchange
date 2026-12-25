@@ -88,13 +88,41 @@ const doc = (brain = {}) => ({
             const res = await t.get('/api/v1/estimate', { json: { blueprint: doc({ rungs: ['allowance', 'credits'] }) } });
             assert.strictEqual(res.status, 200, res.text);
             const data = res.json();
-            // AI's catalogue has DeepSeek at $0.20/$0.30 and Qwen at $0.40/$0.90; the free tier puts DeepSeek
-            // on the allowance first, and the response still names only a public rung.
-            assert.strictEqual(data.cheapest.id, 'deepseek/deepseek-chat');
-            assert(['allowance', 'credits'].includes(data.cheapest.rung));
+            // AI's catalogue has DeepSeek at $0.20/$0.30 and Qwen at $0.40/$0.90; DeepSeek's free-now offer puts it
+            // on the allowance first, named by the exact artifact that is free (plan 376), on a public rung.
+            assert.deepStrictEqual(data.cheapest, { id: 'deepseek/deepseek-chat@v1', name: 'DeepSeek Chat', rung: 'allowance' });
             assert.deepStrictEqual(data.free_on, ['allowance']);
             assert.strictEqual(calls.length, 0, 'signed out never asks for a person’s choices');
             assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=60');
+        });
+
+        await check('selected-offer: the allowance is the exact verified free artifact, never a paid one beside it', async () => {
+            // DeepSeek's free offer is one artifact; a different artifact, cheaper and paid, is beside it.
+            const deepseek = ai.catalogData.models.find((m) => m.slug === 'deepseek/deepseek-chat');
+            const kept = deepseek.offers;
+            const free = { ...kept[0], id: 'deepseek/deepseek-chat@free' };
+            const paid = { ...kept[1], id: 'deepseek/deepseek-chat@v2', free_tier: false, free_now: false };
+            try {
+                deepseek.offers = [paid, free];
+                for (const as of [null, user]) {
+                    const res = await t.get('/api/v1/estimate', { ...(as ? { as } : {}), json: { blueprint: doc({ rungs: ['allowance'] }) } });
+                    assert.strictEqual(res.status, 200, res.text);
+                    const data = res.json();
+                    assert.deepStrictEqual(data.cheapest, { id: 'deepseek/deepseek-chat@free', name: 'DeepSeek Chat', rung: 'allowance' }, as ? 'signed in' : 'signed out');
+                    assert.deepStrictEqual(data.free_on, ['allowance']);
+                }
+                // The free offer without measured answers in the last 24 hours: nothing is on the allowance.
+                deepseek.offers = [paid, { ...free, uptime_24h: null }];
+                for (const as of [null, user]) {
+                    const res = await t.get('/api/v1/estimate', { ...(as ? { as } : {}), json: { blueprint: doc({ rungs: ['allowance'] }) } });
+                    assert.strictEqual(res.status, 200, res.text);
+                    assert.strictEqual(res.json().cheapest, null, 'no verified free offer: no allowance choice');
+                }
+                // A free offer that names no artifact cannot be pinned, so it is not offered at no cost either.
+                deepseek.offers = [paid, { ...free, id: null }];
+                const loose = await t.get('/api/v1/estimate', { json: { blueprint: doc({ rungs: ['allowance'] }) } });
+                assert.strictEqual(loose.json().cheapest, null);
+            } finally { deepseek.offers = kept; }
         });
 
         await check('signed out cannot run on a machine, plan or key', async () => {

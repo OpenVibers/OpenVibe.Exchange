@@ -184,10 +184,11 @@ function answerPrivacyHtml(result) {
     return `${kit.badge(pv.label, pv.kind)}${pv.facts ? ` · ${esc(pv.facts)}` : ''}`;
 }
 
-// Free to try now: AI's free_now (a free-tier offer whose provider can answer); free_tier alone on an older AI.
-const freeTier = (o) => Boolean(availableOffer(o) && (o.free_now !== undefined ? o.free_now === true : o.free_tier === true));
+// Free to try now: only AI's free_now on an offer that answers (never a down one); a missing flag is no claim.
 // A free-tier offer whose provider cannot answer right now (out of credit, or down): said, never promised.
-const freePaused = (o) => Boolean(o && o.free_tier === true && o.free_now === false);
+const { freeNow: freeTier, freePaused, offersFreeState, freeAvailable } = require('../free-now');
+// A model's label is its offers' aggregate: Free paused only when no offer's free state is unknown (plan 376).
+const freeBadge = (offers) => ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '';
 /** An offer's measured status: up, degraded (over 5% of the last hour's requests) or down (its circuit is open), with the plain reason and since when.
  *  It is the state now (the last hour), said so beside a period's uptime and errors (12-16, UI note #1430: a green Up sat
  *  beside 0.0% uptime and 100.0% errors over 7 days, and a reader could not tell which was now). */
@@ -214,7 +215,7 @@ function badgesOf(m, best) {
     const out = [
         m.uncensored ? kit.badge('18+', 'bad') : '',
         m.community ? kit.badge('Community', 'accent') : '',
-        (m.offers || []).some(freeTier) ? kit.badge('Free to try') : ((m.offers || []).some(freePaused) ? kit.badge('Free paused') : ''),
+        freeBadge(m.offers),
         m.capabilities && m.capabilities.tools ? kit.badge('Tools') : '',
         (m.offers || []).some((o) => availableOffer(o) && isNew(o)) ? kit.badge('New', 'ok') : '',
     ];
@@ -278,7 +279,7 @@ function home({ catalog, usage, viewer, q = '', config = null }) {
     if (providerCount(models)) stats.push([providerCount(models), 'providers']);
     if (bestPrice) stats.push([money(bestPrice.price.in), 'cheapest in, per million']);
     // The free allowance is a stat only while some free model can answer it.
-    if (config && catalog.free_available !== false) stats.push([config.chat.perDay, 'messages free every day']);
+    if (config && freeAvailable(catalog)) stats.push([config.chat.perDay, 'messages free every day']);
     if (usage.today && usage.today.requests >= 1000) stats.push([count(usage.today.requests), 'requests today']);
 
     return `<div class="ex-wrap ex-home">
@@ -461,7 +462,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
     const offers = model.offers || [];
     const up = offers.filter(availableOffer);
     const best = cheapest(model);
-    const badges = [model.uncensored ? kit.badge('18+', 'bad') : '', model.community ? kit.badge('Community', 'accent') : '', offers.some(freeTier) ? kit.badge('Free to try') : (offers.some(freePaused) ? kit.badge('Free paused') : '')].join('');
+    const badges = [model.uncensored ? kit.badge('18+', 'bad') : '', model.community ? kit.badge('Community', 'accent') : '', freeBadge(offers)].join('');
     const stats = [
         best ? [money(best.price.in), 'cheapest in, per M'] : null,
         best ? [money(best.price.out), 'cheapest out, per M'] : null,
@@ -602,8 +603,8 @@ ${kit.head({ title: chat ? 'A sealed chat' : 'A new sealed chat', sub: 'Your his
  * the default model. A box can come back when Chat takes the words outside the address and the model on its server.
  */
 function tryIt(model) {
-    const offers = model.offers || [];
-    return offers.some(freePaused) && !offers.some(freeTier) ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : '';
+    // Paused only when every offer's free state is known and none is free now (plan 376); unknown says nothing.
+    return offersFreeState(model.offers) === 'paused' ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : '';
 }
 
 function policyText(p) {
