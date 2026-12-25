@@ -43,9 +43,12 @@ function searchCatalog(catalog, rows, params) {
         const hasCap = (key) => key === 'coder' ? (model.type === 'chat' && (explicitCoder || caps.tools || caps.json)) : Boolean(caps[key]);
         if (capability && !hasCap(capability)) continue;
         if (intent.capabilities.some((key) => !hasCap(key))) continue;
-        const hay = clean([model.name, model.slug, model.family, model.description, ...(model.offers || []).flatMap((o) => [o.provider, o.provider_name])].join(' '));
+        const hay = clean([model.name, model.slug, model.family, model.description, ...(model.offers || []).filter((o) => o && o.status !== 'down').flatMap((o) => [o.provider, o.provider_name])].join(' '));
         if (terms.some((term) => !hay.includes(term))) continue;
+        // A down offer cannot answer: it is dropped before any filter or ranking, so a search never matches on it and
+        // then shows (or quotes) another offer outside the filters asked for.
         const offers = (model.offers || []).filter((o) => {
+            if (!o || o.status === 'down') return false;
             if (provider && !clean(`${o.provider} ${o.provider_name}`).includes(clean(provider))) return false;
             const p = o.price && number(o.price.out);
             const speed = o.speed && number(o.speed.p50_ms);

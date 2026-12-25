@@ -7,7 +7,9 @@ const { consolePage, consoleNav } = require('../views/console');
 const { defaultsPage } = require('../views/task-defaults');
 const { imagesPage } = require('../views/console-images');
 const { creditsPage } = require('../views/console-credits');
+const abuseView = require('../views/console-abuse');
 const { createConsoleNames } = require('../console-names');
+const { MODELS_PAGE } = require('../views/console-ai');
 
 const READS = Object.freeze({
     supply: '/api/v1/admin/console/supply',
@@ -36,11 +38,26 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
     // makers' marks come with them.
     // Runs and Usage (views/console-runs.js, console-usage.js) are styled there too; the sheet is content-hashed.
     const DESIGNED_HEAD = raw(`<link rel="stylesheet" href="${asset('css/console-ai.css')}"><style>${require('../views/console-ai').CSS}</style>`);
-    const page = (req, res, section, data, error = null, status = 200) => send(res, status, {
+    const page = (req, res, section, data, error = null, status = 200, extra = {}) => send(res, status, {
         viewer: req.viewer, config, path: req.originalUrl, index: false, title: 'AI operator console',
         head: ['providers', 'models', 'pricebook', 'supply', 'setup', 'runs', 'usage', 'local-model'].includes(section) ? DESIGNED_HEAD : undefined,
-        body: raw(consolePage({ section, data, error })),
+        body: raw(consolePage({ section, data, error, viewerSubject: req.viewer && req.viewer.subject, ...extra })),
     });
+    // The Abuse page's review queue (AI's abuse-review read). A read that fails is null, which the page says, never an
+    // empty queue.
+    const abuseReview = async (query = '') => { try { return await ai.adminRequest(`/api/v1/admin/console/abuse-review${query}`); } catch { return null; } };
+    const caseIn = (review, id) => (review && Array.isArray(review.cases) ? review.cases.find((c) => c && String(c.id) === id) : null) || null;
+    // After a disposition (?reviewed=<id>&as=<status>) the notice comes from the case as AI holds it now, not from the
+    // link. AI's queue is open cases first, 100 at a time, so a case just reviewed can sit past the first page: then it
+    // is looked up among the cases of the disposition asked for.
+    const reviewedNotice = async (req, review) => {
+        const id = String(req.query.reviewed || '');
+        if (!/^[1-9][0-9]{0,15}$/.test(id)) return null;
+        const as = String(req.query.as || '');
+        let c = caseIn(review, id);
+        if (!c && review && abuseView.STATUSES.includes(as)) c = caseIn(await abuseReview(`?status=${as}&limit=500`), id);
+        return c && c.status !== 'open' && (!as || c.status === as) ? { kind: 'ok', text: `Case marked ${c.status}.` } : null;
+    };
     // Signed out, a page of the console sends the person to sign in and back here (11-14, the owner: the admin guide's
     // "Open Providers on Exchange" answered a bare "Not Found" to a phone that had not signed in to Exchange yet). A
     // signed-in person who is not the owner gets a page that says so; anything but a page read stays a plain refusal.
@@ -107,6 +124,19 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
             return page(req, res, 'gpus', { quote: data });
         } catch (err) { return page(req, res, 'gpus', {}, err.message || 'The GPU quote is unavailable.', 502); }
     });
+    // The Models page asks AI for one provider's page (plan 239; config-agent 12-05: the whole catalogue, every model
+    // with its route, timed out before Exchange could page it): ?per_page=60 with only the provider, page and search
+    // asked for, each a single short string, so a malformed request never reaches AI as a refused size. An AI without
+    // per_page answers the whole list as before, and the view pages it itself.
+    const modelsRead = (query, provider = query.provider) => {
+        const params = new URLSearchParams({ per_page: String(MODELS_PAGE) });
+        const one = (v) => (typeof v === 'string' ? v.trim().slice(0, 80) : '');
+        if (one(provider)) params.set('provider', one(provider));
+        const at = parseInt(one(query.page), 10);
+        if (at > 1) params.set('page', String(Math.min(1000, at)));
+        if (one(query.q)) params.set('q', one(query.q));
+        return `${READS.models}?${params}`;
+    };
     // Small JSON read models for the owner panels and clients. Keep the page renderer out of this path so the
     // provider, model and pricebook sections can be arranged by the console owner without changing the API shape.
     r.get('/console/data/:section', async (req, res) => {
@@ -114,14 +144,15 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         // Every section's data on its own (12-13): a page too big to carry its JSON links here instead.
         if (!Object.hasOwn(READS, section)) return res.sendStatus(404);
         try {
-            const data = await ai.adminRequest(READS[section], readAs(section, req));
+            // The Models data is the page's (plan 239): one provider's page, as the Models page asks for it.
+            const data = await ai.adminRequest(section === 'models' ? modelsRead(req.query) : READS[section], readAs(section, req));
             const scrub = (value) => Array.isArray(value) ? value.map(scrub) : value && typeof value === 'object'
                 ? Object.fromEntries(Object.entries(value).filter(([key]) => !['api_key', 'secret', 'key_value'].includes(key.toLowerCase())).map(([key, child]) => [key, scrub(child)])) : value;
             return res.set('Cache-Control', 'no-store').json(scrub(data));
         } catch (err) { return res.status(err.status === 404 ? 404 : 502).json({ error: err.message || 'AI admin API did not answer.' }); }
     });
     r.get('/console/providers/:key/models', async (req, res) => {
-        try { return page(req, res, 'models', await ai.adminRequest(`/api/v1/admin/console/models?provider=${encodeURIComponent(req.params.key)}`)); }
+        try { return page(req, res, 'models', await ai.adminRequest(modelsRead(req.query, req.params.key))); }
         catch { return page(req, res, 'models', {}, 'The models could not be read.', 502); }
     });
     // Images (12-13, the owner: "make the image model options and configuration completely and vastly adjustable via the
@@ -284,7 +315,8 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
         const endpoint = READS[section];
         if (!endpoint) return res.sendStatus(404);
         try {
-            const data = await ai.adminRequest(endpoint + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''), readAs(section, req));
+            const data = await ai.adminRequest(section === 'models' ? modelsRead(req.query)
+                : endpoint + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''), readAs(section, req));
             if (section === 'providers') {
                 // Each provider's spend cap and what it spent (AI's owner-inference read). A read that fails leaves the
                 // cards without a cap line rather than the page.
@@ -312,12 +344,20 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
             if (section === 'usage' && data && typeof data === 'object' && !Array.isArray(data)) {
                 // People and projects by name from Network (server/console-names.js): at most 30 lookups, about 2 s
                 // each, kept 10 minutes. A lookup that fails leaves only that name out ("A person · usr_01KK…").
-                const keys = [data.filters && data.filters.requester, ...(Array.isArray(data.byRequester) ? data.byRequester.map((g) => g && g.key) : [])].filter(Boolean);
+                // The free allowance's subjects come last, so the requesters keep their names when the 30 run out.
+                const keys = [data.filters && data.filters.requester, ...(Array.isArray(data.byRequester) ? data.byRequester.map((g) => g && g.key) : []),
+                    ...(Array.isArray(data.free_allowance) ? data.free_allowance.map((f) => f && f.subject) : [])].filter(Boolean);
                 try { data.names = await names.resolve(keys, { token: req.viewer.token, subject: req.viewer.subject }); } catch { data.names = {}; }
+            }
+            if (section === 'abuse') {
+                const review = await abuseReview();
+                return page(req, res, section, data, null, 200, { review, notice: await reviewedNotice(req, review) });
             }
             return page(req, res, section, data);
         } catch (err) {
-            return page(req, res, section, {}, err.message || 'AI admin API did not answer.', err.status === 404 ? 404 : 502);
+            if (section !== 'abuse') return page(req, res, section, {}, err.message || 'AI admin API did not answer.', err.status === 404 ? 404 : 502);
+            const review = await abuseReview();
+            return page(req, res, section, {}, err.message || 'AI admin API did not answer.', err.status === 404 ? 404 : 502, { review, notice: await reviewedNotice(req, review) });
         }
     });
     const sameOrigin = (req) => {
@@ -629,6 +669,39 @@ function createConsoleRoutes({ config, ai, fetchImpl = globalThis.fetch, log = c
             await ai.adminRequest(`/api/v1/admin/console/exchange/credits/${encodeURIComponent(req.params.id)}/resolve`, { method: 'POST', subject: req.viewer.subject });
             return res.redirect(303, '/console/exchange');
         } catch (err) { return page(req, res, 'exchange', {}, err.message || 'The settle row could not be resolved.', 502); }
+    });
+    // An operator's disposition of one abuse review case: acknowledged, dismissed or escalated, with an optional note.
+    // AI takes only an open case (a second answer is 409, a folded or unknown case 404); whatever happened, the page
+    // that follows reads the queue again, so a lost reply or a double click shows the case as it really stands.
+    r.post('/console/abuse/review/:id', async (req, res) => {
+        if (!sameOrigin(req)) return res.sendStatus(403);
+        const id = String(req.params.id || '');
+        const status = String(req.body.status || '');
+        const again = async (notice, code, review) => {
+            let data = {}; let error = null;
+            try { data = await ai.adminRequest(READS.abuse); } catch (err) { error = err.message || 'AI admin API did not answer.'; }
+            return page(req, res, 'abuse', data, error, code, { review: review === undefined ? await abuseReview() : review, notice });
+        };
+        if (!/^[1-9][0-9]{0,15}$/.test(id) || !abuseView.STATUSES.includes(status)) return again({ kind: 'error', text: 'Choose Acknowledge, Dismiss or Escalate on a case.' }, 422);
+        const note = String(req.body.note || '').trim().slice(0, 2000) || null;
+        let failure = null; let out = null;
+        try {
+            out = await ai.adminRequest(`/api/v1/admin/console/abuse-review/${id}/disposition`, { method: 'POST', subject: req.viewer.subject, body: { status, note } });
+        } catch (err) { failure = err; }
+        // Saved only when AI's answer names this case and this disposition; a 200 that says anything else is no answer.
+        if (!failure && out && String(out.id) === id && out.status === status) return res.redirect(303, `/console/abuse?reviewed=${id}&as=${status}#review`);
+        if (failure && failure.status === 409) return again({ kind: 'warn', text: 'That case was already reviewed. It is shown below as it stands.' }, 409);
+        // Anything else is told from the queue as AI holds it now: a reply lost after AI saved is not "not saved", and a
+        // 404 from an AI that lacks the route (an older release) is not "the case is gone".
+        const review = await abuseReview();
+        const readable = Boolean(review && Array.isArray(review.cases));
+        let c = caseIn(review, id);
+        for (const s of readable && !c ? [status, 'open'] : []) if (!c) c = caseIn(await abuseReview(`?status=${s}&limit=500`), id);
+        if (failure && failure.status === 404 && readable && !c) return again({ kind: 'warn', text: 'That case is no longer in the queue.' }, 404, review);
+        if (c && c.status !== 'open') return again({ kind: 'warn', text: `OpenVibe.AI did not confirm the review. The case now reads ${c.status}.` }, 502, review);
+        if (c) return again({ kind: 'error', text: 'OpenVibe.AI did not save the review. The case is still open.' }, 502, review);
+        if (readable) return again({ kind: 'error', text: 'OpenVibe.AI did not confirm the review, and the case is not among those it lists now. Look again in a minute before reviewing it again.' }, 502, review);
+        return again({ kind: 'error', text: 'OpenVibe.AI did not confirm the review, and the queue could not be read to check whether it was saved. Look again in a minute before reviewing it again.' }, 502, review);
     });
     r.post('/console/runs/:id/cancel', async (req, res) => {
         if (!sameOrigin(req)) return res.sendStatus(403);

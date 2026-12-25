@@ -11,11 +11,15 @@
  * cost. `names` is the console route's (server/console-names.js): { 'user:usr_…': { name, handle },
  * 'project:prj_…': { name } }. A requester with no name reads as plain words and a short id ("A person · usr_01KK…").
  *
+ * Below the usage, AI's billing_readings and free_allowance (plan 260, views/console-billing.js): where Billing
+ * readings are, and each free allowance with when it resets ("Never" for a one-time one).
+ *
  * A missing cost is left out, never $0. tokens_cached is the part of tokens_in read from a cache.
  */
 const { esc } = require('../render/html');
 const marks = require('openvibe-shared/ai-marks');
 const glyphs = require('openvibe-shared/glyphs');
+const billing = require('./console-billing');
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86400000;
@@ -264,8 +268,9 @@ ${reported ? stats(total) : ''}</header>`;
         return `<div class="exc exc-usage">${head}${form}${notes(data, r)}<p class="exc-usage-empty">${glyph('alert-circle')}<span>AI sent no usage report. Try again in a minute; the raw answer is below.</span></p></div>`;
     }
     const empty = !num(total.requests) && !(Array.isArray(data.byDay) && data.byDay.length);
+    const billed = `${billing.readingsSection(data)}${billing.allowanceSection(data, (s) => who(s, names))}`;
     if (empty) {
-        return `<div class="exc exc-usage">${head}${form}${notes(data, r)}<p class="exc-usage-empty">${glyph('chart')}<span>No AI use ${esc(rangeWords(r))}${filtered ? ` by ${esc(whoText(filtered, true))}` : ''}. Try a longer range${filtered ? ' or everyone' : ''}.</span></p></div>`;
+        return `<div class="exc exc-usage">${head}${form}${notes(data, r)}<p class="exc-usage-empty">${glyph('chart')}<span>No AI use ${esc(rangeWords(r))}${filtered ? ` by ${esc(whoText(filtered, true))}` : ''}. Try a longer range${filtered ? ' or everyone' : ''}.</span></p>${billed}</div>`;
     }
     const byCost = num(total.cost_usd) > 0;
     const workflows = Array.isArray(data.byWorkflow) ? data.byWorkflow.filter(Boolean) : [];
@@ -275,6 +280,7 @@ ${daysSection(data, r)}
 ${whoSection(data, r, names, total, byCost)}
 ${groupTable({ title: 'By workflow', icon: 'steps', label: 'Workflow', rows: workflows, total, byCost, first: workflowCell })}
 ${groupTable({ title: 'By provider and model', icon: 'cpu', label: 'Model', rows: models, total, byCost, first: modelCell })}
+${billed}
 </div>`;
 }
 
