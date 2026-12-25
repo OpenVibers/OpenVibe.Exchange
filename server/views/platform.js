@@ -10,9 +10,7 @@ const unavailable = (catalog) =>
         ? '<p role="status">The live catalogue is not reachable right now.</p>'
         : '';
 const { esc } = require('../render/html');
-const free = (o) =>
-    o.free_now === undefined ? o.free_tier === true : o.free_now === true;
-const paused = (o) => o.free_tier === true && o.free_now === false;
+const { offersFreeState } = require('../free-now');
 const id = (m) => m.slug || m.canonical;
 const price = (v) =>
     v == null
@@ -91,7 +89,8 @@ function table(models, searchMeta = null) {
         const badges = [
             // Up now but none OpenVibe may sell: "Not sold here", never a price that is unknown or free.
             !offers.length ? kit.badge('Unavailable') : !sold(m) ? kit.badge('Not sold here', 'warn') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
-            offers.some(free) ? kit.badge('Free to try') : offers.some(paused) ? kit.badge('Free paused') : '',
+            // The free state of the offers that answer now: a down offer neither offers nor pauses free use here.
+            ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
         ].filter(Boolean).join(' ');

@@ -11,7 +11,7 @@ const { modelPage, modelsPage, home, whyPage } = require('../server/views/exchan
 const arenaRoutes = require('../server/http/arena');
 const { parseSearch, searchCatalog } = require('../server/model-search');
 const { createCompare } = require('../server/compare');
-const { priceOf } = require('../server/http/estimate');
+const { priceOf, publicChoices } = require('../server/http/estimate');
 const { candidatesOf } = require('../server/detect/panel');
 const { withLiveCatalog } = require('../server/model-directory');
 const { rankingsPage } = require('../server/views/arena');
@@ -86,6 +86,12 @@ assert.ok(!(cheapChip.match(/<li class="xm-row">/g) || []).length, '/models?pric
 // 4. The twin paths: the estimate's price, the judge panel, the directory and the arena take only a sellable offer.
 assert.deepStrictEqual(priceOf('credits', null, mixed), { in: 0.5, out: 1 }, 'the estimate prices the agreed offer, not the unsold one');
 assert.strictEqual(priceOf('credits', null, unsold), null, 'and nothing when none is sold');
+// Main's #547 puts the allowance choice on the exact artifact that is free now: that artifact must be one OpenVibe sells.
+const freeNowOf = (provider, access) => offer(provider, access, 0.2, { free_tier: true, free_now: true, uptime_24h: 0.99 });
+const allowanceOf = (m) => publicChoices({ models: [m] }).filter((c) => c.rung === 'allowance').map((c) => c.id);
+assert.deepStrictEqual(allowanceOf(model([freeNowOf('dashscope', 'UNVERIFIED')])), [], 'the estimate never runs an unsold artifact on the allowance');
+assert.deepStrictEqual(allowanceOf(model([freeNowOf('dashscope', 'UNVERIFIED'), freeNowOf('deepinfra', 'AUTHORIZED_WHOLESALE')])),
+    ['deepinfra/qwen3-max@v1'], 'the allowance choice names the free artifact OpenVibe sells');
 assert.deepStrictEqual(candidatesOf({ models: [unsold] }), [], 'a judge is never a model OpenVibe may not sell');
 assert.strictEqual(candidatesOf({ models: [mixed] })[0].modelId, 'deepinfra/qwen3-max@v1', 'the judge runs on the agreed offer');
 assert.strictEqual(withLiveCatalog([], [mixed])[0].price.input_per_million, 0.5, 'the directory price is the sold one');

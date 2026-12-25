@@ -15,6 +15,7 @@ const express = require('express');
 const contracts = require('openvibe-contracts');
 const blueprint = require('openvibe-sdk/agents/blueprint');
 const dispatch = require('openvibe-sdk/agents/dispatch');
+const { freeNow } = require('../free-now');
 
 const BODY_LIMIT = '200kb';
 const DEFAULT_TURNS = 4;
@@ -85,7 +86,9 @@ function rungOf(option, group) {
     if (['plan', 'plans'].includes(source)) return 'plan';
     if (['key', 'keys', 'own-key', 'own_key'].includes(source)) return 'key';
     if (source === 'allowance') return 'allowance';
-    if (option && (option.free === true || option.free_tier === true || option.allowance === true)) return 'allowance';
+    // free (no rate card) and free_tier (the provider's rules) say nothing about now: only AI's own allowance word, or
+    // a verified free offer below (freeOfferOf), puts a choice on the allowance (plan 376).
+    if (option && option.allowance === true) return 'allowance';
     return 'credits';
 }
 
@@ -125,7 +128,19 @@ function choice(option, group, index, rung = rungOf(option, group)) {
     };
 }
 
-const hasFreeTier = (model) => Boolean(model && Array.isArray(model.offers) && model.offers.some((o) => usableOffer(o) && (o.free_tier === true || o.free === true)));
+/**
+ * The exact offer a choice would run free on, or null. It is free now by AI's word and its measured answers (freeNow),
+ * it names its artifact (offer.id), and when the choice itself names an artifact it is that one: a free offer of the
+ * model beside a different, paid artifact never makes the paid one free (plan 376). It is also one OpenVibe may sell
+ * (server/offer-rights.js): the choice names that artifact to run, and an offer with no resale agreement never runs
+ * as OpenVibe's, free or paid (plan 398).
+ */
+function freeOfferOf(model, option = null) {
+    if (!model || !Array.isArray(model.offers)) return null;
+    const asked = lower(option && (option.model || option.id));
+    const named = model.offers.some((o) => o && o.id && lower(o.id) === asked);
+    return model.offers.find((o) => usableOffer(o) && sellable(o) && freeNow(o) && o.id && (!named || lower(o.id) === asked)) || null;
+}
 
 /**
  * The choices in AI's GET /api/v1/choices answer, mapped to the Dispatcher's shape. An OpenVibe model that the
@@ -140,10 +155,9 @@ function choicesFromView(view, catalog) {
             if (!isObject(option)) continue;
             const rung = rungOf(option, group);
             out.push(choice(option, group, index, rung));
-            const model = modelOf(option, index);
-            if (group === 'openvibe' && rung === 'credits' && hasFreeTier(model)) {
-                out.push(choice(option, group, index, 'allowance'));
-            }
+            const free = group === 'openvibe' && rung === 'credits' ? freeOfferOf(modelOf(option, index), option) : null;
+            // The allowance choice names the exact free artifact, so what is ranked at no cost is what would run.
+            if (free) out.push({ ...choice(option, group, index, 'allowance'), id: String(free.id) });
         }
     }
     // The resolved choice is a person's pick and may not be in the options list: include it when it is concrete.
@@ -169,7 +183,8 @@ function publicChoices(catalog) {
         };
         const offer = cheapestOffer(model);
         if (offer) out.push({ ...base, rung: 'credits', price: { in: num(offer.price.in), out: num(offer.price.out) } });
-        if (hasFreeTier(model)) out.push({ ...base, rung: 'allowance', price: { in: 0, out: 0 } });
+        const free = freeOfferOf(model);
+        if (free) out.push({ ...base, id: String(free.id), rung: 'allowance', price: { in: 0, out: 0 } });
     }
     return out;
 }

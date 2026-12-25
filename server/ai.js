@@ -21,6 +21,7 @@
  */
 const { createServiceTokenClient } = require('openvibe-sdk/auth');
 const { createCredentialsClient } = require('openvibe-sdk/credentials');
+const { unknownFree } = require('./free-now');
 
 const CATALOG_MS = 30_000;
 const USAGE_MS = 60_000;
@@ -70,7 +71,9 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         if (cacheFile && fs.existsSync(cacheFile)) {
             const kept = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
             const back = (h) => (h && h.value && Number.isFinite(Number(h.at)) ? { at: Number(h.at), value: h.value } : { at: 0, value: null });
-            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations); decisionsHit = back(kept.decisions); companiesHit = back(kept.companies);
+            // A kept catalogue is this process's memory, not AI's word now: its free flags say nothing until AI answers
+            // again (plan 376), so it is served unconfirmed (prices kept, free unknown) and refreshed on the first read.
+            catalogHit = { ...back(kept.catalog), unconfirmed: true }; directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations); decisionsHit = back(kept.decisions); companiesHit = back(kept.companies);
             for (const [k, h] of Object.entries(kept.usage || {})) { const b = back(h); if (b.value) usageHit.set(k, b); }
         }
     } catch (err) { log.warn(`[exchange] the kept AI answers could not be read: ${String((err && err.message) || err).slice(0, 120)}`); }
@@ -127,25 +130,37 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     // waited for AI): a read past its freshness answers with the last value at once and refreshes behind it, one fetch
     // at a time; only the very first read of a process waits. A value older than five minutes says stale: true.
     const inflight = new Map();
+    const stale = (value) => ({ ...value, stale: true });
+    // A stale catalog says nothing about now: its free flags are dropped, so no page claims or pauses free on it (plan 376).
+    const staleCatalog = (value) => ({ ...unknownFree(value), stale: true });
+    // A partial answer (no free_available: an older AI, or a copy without current availability) says nothing about
+    // now either; its offers' free flags are dropped the same way.
+    const knownFree = (body) => (typeof body.free_available === 'boolean' ? body : unknownFree(body));
     const refresh = (key, load) => {
         if (!inflight.has(key)) inflight.set(key, Promise.resolve().then(load).finally(() => inflight.delete(key)));
         return inflight.get(key);
     };
-    const served = (hit, freshMs, key, load) => {
+    // An unconfirmed hit (read back from disk, or its last refresh failed) is served with what may still be shown
+    // (`unsure`: a catalogue's prices without its free flags) and refreshed on every read until AI answers again.
+    const served = (hit, freshMs, key, load, staled = stale, unsure = (value) => value) => {
         if (!hit || !hit.value) return refresh(key, load);
         const age = now() - hit.at;
-        if (age >= freshMs) refresh(key, load).catch(() => {});
-        return age > 5 * 60_000 ? { ...hit.value, stale: true } : hit.value;
+        if (age >= freshMs || hit.unconfirmed) refresh(key, load).catch(() => {});
+        if (age > 5 * 60_000) return staled(hit.value);
+        return hit.unconfirmed ? unsure(hit.value) : hit.value;
     };
     async function loadCatalog() {
         try {
-            const body = withDisplayNames(await get('/api/v1/exchange/catalog', 'catalog'));
+            const body = knownFree(withDisplayNames(await get('/api/v1/exchange/catalog', 'catalog')));
             catalogHit = { at: now(), value: body };
             keep();
             return body;
         } catch (err) {
             warned('catalog', err);
-            return catalogHit.value ? { ...catalogHit.value, stale: true } : empty('catalog');
+            // A failed refresh leaves the last copy's prices for their five minutes, but not its free claim: the next
+            // reads say free is unknown, not free and not paused, until AI answers again (plan 376).
+            if (catalogHit.value) catalogHit = { ...catalogHit, unconfirmed: true };
+            return catalogHit.value ? staleCatalog(catalogHit.value) : empty('catalog');
         }
     }
     // 2026-11-16: the catalog over another window (?window=24h, 30d, all; AI #627), one cached read per window. The
@@ -154,12 +169,13 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     async function loadWindow(window) {
         const hit = windowHits.get(window) || {};
         try {
-            const body = withDisplayNames(await get(`/api/v1/exchange/catalog?window=${encodeURIComponent(window)}`, 'catalog'));
+            const body = knownFree(withDisplayNames(await get(`/api/v1/exchange/catalog?window=${encodeURIComponent(window)}`, 'catalog')));
             windowHits.set(window, { at: now(), value: body });
             return body;
         } catch (err) {
             warned('catalog', err);
-            return hit.value ? { ...hit.value, stale: true } : empty('catalog');
+            if (hit.value) windowHits.set(window, { ...hit, unconfirmed: true });
+            return hit.value ? staleCatalog(hit.value) : empty('catalog');
         }
     }
     async function catalog(window = '7d') {
@@ -169,7 +185,9 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         // list hung waited the whole AI timeout, 30 s, for a catalog that had answered): its read starts beside the
         // catalog's, and the page uses the list it has once the catalog is there.
         refreshCompanies();
-        const c = await (week ? served(catalogHit, CATALOG_MS, 'catalog', loadCatalog) : served(hit, CATALOG_MS, `catalog:${window}`, () => loadWindow(window)));
+        const c = await (week
+            ? served(catalogHit, CATALOG_MS, 'catalog', loadCatalog, staleCatalog, unknownFree)
+            : served(hit, CATALOG_MS, `catalog:${window}`, () => loadWindow(window), staleCatalog, unknownFree));
         return withSays(c, companyList());
     }
 

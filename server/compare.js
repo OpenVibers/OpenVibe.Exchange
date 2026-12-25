@@ -25,6 +25,8 @@ const QUALITY_KINDS = Object.freeze([
 ]);
 
 const { rightsOf } = require('./offer-rights');
+const { freeNow } = require('./free-now');
+
 const NOT_CHAT = new Set(['embedding', 'embeddings', 'stt', 'asr', 'tts', 'speech', 'image', 'images', 'rerank', 'moderation']);
 const KIND = 'ai.models';
 
@@ -119,7 +121,8 @@ function offerOf(o, catalog) {
         // every hosted API "first-party", one with no resale agreement included (plan 398).
         tier: rightsOf(o).tier,
         sellable: rightsOf(o).sellable,
-        free: Boolean(o.free), free_tier: Boolean(o.free_tier), free_now: Boolean(o.free_now),
+        // free_now is said only on evidence (server/free-now.js): AI's flag, a live status, a price and measured answers.
+        free: Boolean(o.free), free_tier: Boolean(o.free_tier), free_now: freeNow(o),
         on_our_gpus: Boolean(o.on_our_gpus), fixed_price: Boolean(o.fixed_price),
         status: o.status || null,
         price,
@@ -281,14 +284,15 @@ function summaryOf(model, catalog, quality) {
             measured_at: fastest.measured_at,
         } : { available: false, reason: 'No measured speed yet.' },
         uptime: offers.length ? Math.max(...offers.map((o) => (o.uptime == null ? 0 : o.uptime))) : null,
-        free: offers.some((o) => o.free || o.free_now || (o.price && o.price.in === 0 && o.price.out === 0)),
+        // Free only when an offer is free now on evidence: no rate card (free) or a $0 card is not a claim about now.
+        free: offers.some((o) => o.free_now),
         privacy: privacyOf(offers),
         tiers: {
             'first-party': offers.filter((o) => o.tier === 'first-party').length,
             community: offers.filter((o) => o.tier === 'community').length,
             authorized: offers.filter((o) => o.tier === 'authorized').length,
             other: offers.filter((o) => o.tier === 'third-party').length,
-            free_offers: offers.filter((o) => o.free || o.free_tier || o.free_now).length,
+            free_offers: offers.filter((o) => o.free_now).length,
         },
         quality: qualityOf(model, quality),
         measured_at: iso(catalog && catalog.generated_at),
