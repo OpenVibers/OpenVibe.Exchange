@@ -414,15 +414,17 @@ function createCompanionRoutes(ctx) {
         // remix switch says, and a card that is not yours is copied only when its creator allows it.
         const original = await cardFor(req, res);
         if (!original) return undefined;
-        if (!original.allow_remix) return page(req, res, { title: original.name, index: false, body: raw(views.characterPage({ card: original, allowRemix: false, problem: 'The creator has switched remixing off for this character.' })) }, 403);
-        const credit = await characters.firstCreator(original);
+        if (!original.allow_remix) return page(req, res, { title: original.name, index: false, body: raw(views.characterPage({ card: await credited(original), allowRemix: false, problem: 'The creator has switched remixing off for this character.' })) }, 403);
+        // The credit the card being copied carries now, read from the card this reader was just allowed to open, and
+        // kept on the copy from here on.
+        const credit = await characters.creditOf(original);
         const copy = await characters.create({
             owner: owner(req), handle: handle(req), name: original.name, slug: original.slug,
             description: original.description, personality: original.personality, scenario: original.scenario,
             first_message: original.first_message, example_dialogue: original.example_dialogue,
             avatar_url: original.avatar_url, rating: original.rating, age: original.age, model: original.model,
-            // The credit goes to the person who made the character first, found through remix_of: a remix of a remix
-            // still names them, and so does a remix of a remix made before the credit was kept this way.
+            // The credit goes to the person who made the character first: a remix of a remix still names them, and so
+            // does a remix of a remix made before the credit was kept this way.
             tags: original.tags, remix_of: original.id, original_author: credit.handle, creator: credit.creator,
         });
         try {
@@ -448,7 +450,7 @@ function createCompanionRoutes(ctx) {
             if (!card) return undefined;
             if (card.id !== id) return notFound();
             if (!card.allow_remix) {
-                return page(req, res, { title: card.name, index: false, body: raw(views.characterPage({ card, allowRemix: false, problem: 'The creator keeps copies of this character to themselves.' })) }, 403);
+                return page(req, res, { title: card.name, index: false, body: raw(views.characterPage({ card: await credited(card), allowRemix: false, problem: 'The creator keeps copies of this character to themselves.' })) }, 403);
             }
             target = card;
         }
@@ -461,14 +463,14 @@ function createCompanionRoutes(ctx) {
     });
 
     /**
-     * The card with its credit resolved: a remix names the first creator (walked through remix_of, not the stored
-     * credit, which for an older remix named its immediate parent), and every card carries the creator its export
-     * names (an imported card's own creator, else the account that made it).
+     * The card with its credit: a remix names the first creator as it was captured when the remix was copied (not
+     * what the source says now), and every card carries the creator its page and export name (an imported card's own
+     * creator, else the account that made it).
      */
     async function credited(card) {
-        const first = await characters.firstCreator(card);
-        if (card.remix_of) return { ...card, original_author: first.handle || card.original_author, creator: first.creator || first.handle };
-        return { ...card, original_author: null, creator: first.creator || card.handle };
+        const credit = await characters.creditOf(card);
+        if (card.remix_of) return { ...card, original_author: credit.handle || card.original_author, creator: credit.creator || credit.handle };
+        return { ...card, original_author: null, creator: credit.creator || card.handle };
     }
 
     // ── A character page ─────────────────────────────────────────────────

@@ -28,6 +28,12 @@ const FORM = {
     const carol = t.network.addUser('carol');
     const cardsOf = (user) => t.ctx.characters.listByOwner(user.subject);
     const chatsOf = (user) => t.ctx.companionChats.list(user.subject);
+    /** A Character Card V3 file posted as a new card, or over an existing one by its edit form. */
+    const importCard = (user, data, id = null) => {
+        const form = new FormData();
+        form.append('import', new Blob([JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data })], { type: 'application/json' }), 'card.json');
+        return t.get(id ? '/companions/' + id + '/edit' : '/companions/new', { as: user, method: 'POST', body: form });
+    };
     let adaId = null;
 
     try {
@@ -224,7 +230,9 @@ const FORM = {
             assert.strictEqual((await t.get('/c/bob/tick/remix', { as: carol, method: 'POST' })).status, 303);
             const carols = (await cardsOf(carol)).find((c) => c.name === 'Tick');
             // The row as a remix made before this change left it: the credit named bob, the card it was copied from.
-            await t.ctx.s.db.prepare('UPDATE exchange_characters SET original_author = ? WHERE id = ?').run('bob', carols.id);
+            // The row as a remix made before migration 0015 left it: the credit named bob, the card it was copied from,
+            // and there was no creator column to fill.
+            await t.ctx.s.db.prepare('UPDATE exchange_characters SET original_author = ?, creator = NULL WHERE id = ?').run('bob', carols.id);
             await t.get('/companions/' + carols.id + '/share', { as: carol, form: { audience: 'public', allow_remix: '1' } });
             const pageOf = await t.get('/c/carol/tick', { as: dave });
             assert.strictEqual(pageOf.status, 200, pageOf.text);
@@ -239,6 +247,14 @@ const FORM = {
             const daves = (await cardsOf(dave)).find((c) => c.name === 'Tick');
             assert.strictEqual(daves.original_author, 'alice', 'the next remix names alice too');
             assert.strictEqual(daves.remix_of, carols.id);
+            // Alice withdraws her card and fills it in private from a file that names somebody else: the older chain
+            // still credits the account that made it, not the text she has written since.
+            await t.get('/companions/' + tick.id + '/share', { as: alice, form: { audience: 'private' } });
+            assert.strictEqual((await importCard(alice, { name: 'Tick', description: 'Now private', creator: 'Hidden Pen' }, tick.id)).status, 303);
+            const legacy = await t.get('/companions/' + carols.id + '/export?format=json&handle=carol&slug=tick', { as: dave });
+            assert.strictEqual(JSON.parse(legacy.text).data.creator, 'alice', 'the older chain does not read the private edit');
+            const legacyPage = await t.get('/c/carol/tick', { as: dave });
+            assert.ok(!legacyPage.text.includes('Hidden Pen'), 'nor does its page');
         });
 
         await check('an imported card leaves again with the creator it named, not the importer', async () => {
@@ -258,6 +274,59 @@ const FORM = {
             const data = JSON.parse(theirs.text).data;
             assert.strictEqual(data.creator, 'Glade Maker', 'a remix of the import keeps the card\'s own creator');
             assert.strictEqual(data.extensions.openvibe.remixed_by, 'carol');
+            const ownPage = await t.get('/c/carol/seraphina', { as: carol });
+            assert.ok(ownPage.text.includes('remix of a character by <span class="ex-companion-credit">Glade Maker</span>'), 'the page names the card\'s creator too');
+            assert.ok(!ownPage.text.includes('remix of a character by <span class="ex-companion-credit">bob</span>'), 'not bob, who imported it');
+            await t.get('/companions/' + copy.id + '/share', { as: carol, form: { audience: 'public', allow_remix: '1' } });
+            const shown = await t.get('/c/carol/seraphina', { as: alice });
+            assert.ok(shown.text.includes('remix of a character by <span class="ex-companion-credit">Glade Maker</span>'), 'and so does a visitor\'s');
+        });
+
+        await check('a remix keeps the credit it was copied with after the source is withdrawn and edited in private', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Wren', description: 'A small bird' } });
+            const wren = (await cardsOf(alice)).find((c) => c.name === 'Wren');
+            await t.get('/companions/' + wren.id + '/share', { as: alice, form: { audience: 'public', allow_remix: '1' } });
+            assert.strictEqual((await t.get('/c/alice/wren/remix', { as: bob, method: 'POST' })).status, 303);
+            const bobs = (await cardsOf(bob)).find((c) => c.name === 'Wren');
+            await t.get('/companions/' + bobs.id + '/share', { as: bob, form: { audience: 'public', allow_remix: '1' } });
+            // Alice takes her card back and replaces it, in private, with a file that names a creator of its own.
+            await t.get('/companions/' + wren.id + '/share', { as: alice, form: { audience: 'private' } });
+            const edit = await importCard(alice, { name: 'Wren', description: 'A private draft', creator: 'Private Pen' }, wren.id);
+            assert.strictEqual(edit.status, 303, edit.text);
+            assert.strictEqual((await t.ctx.characters.get(alice.subject, wren.id)).creator, 'Private Pen');
+            const mine = await t.get('/companions/' + bobs.id + '/export?format=json', { as: bob });
+            assert.strictEqual(JSON.parse(mine.text).data.creator, 'alice', "bob's remix exports the credit it was copied with");
+            const png = await t.get('/companions/' + bobs.id + '/export?format=png', { as: bob });
+            assert.strictEqual(png.status, 200);
+            assert.ok(!png.buffer.includes('Private Pen'), 'nor does its PNG carry the private name');
+            const pageOf = await t.get('/c/bob/wren', { as: carol });
+            assert.ok(pageOf.text.includes('remix of a character by <span class="ex-companion-credit">alice</span>'));
+            assert.ok(!pageOf.text.includes('Private Pen'), 'the page does not show the private name');
+            // A remix of bob's remix, made after alice's private edit, takes bob's credit, not alice's draft.
+            assert.strictEqual((await t.get('/c/bob/wren/remix', { as: carol, method: 'POST' })).status, 303);
+            const carols = (await cardsOf(carol)).find((c) => c.name === 'Wren');
+            assert.strictEqual(carols.creator, 'alice');
+            assert.strictEqual(carols.original_author, 'alice');
+            const theirs = await t.get('/companions/' + carols.id + '/export?format=json', { as: carol });
+            assert.strictEqual(JSON.parse(theirs.text).data.creator, 'alice');
+        });
+
+        await check('a chat list names somebody else\'s card as it was when the chat began, not its private rename', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Tower', description: 'A tall one' } });
+            const tower = (await cardsOf(alice)).find((c) => c.name === 'Tower');
+            await t.get('/companions/' + tower.id + '/share', { as: alice, form: { audience: 'public', allow_remix: '1' } });
+            assert.strictEqual((await t.get('/c/alice/tower/talk', { as: bob, method: 'POST' })).status, 303);
+            await t.get('/companions/new', { as: bob, form: { ...FORM, name: 'Pip', description: 'Bob\'s own' } });
+            const own = await t.get('/c/bob/pip/talk', { as: bob, method: 'POST' });
+            assert.strictEqual(own.status, 303, own.text);
+            await t.get('/companions/' + tower.id + '/share', { as: alice, form: { audience: 'private' } });
+            const renamed = await t.get('/companions/' + tower.id + '/edit', { as: alice, form: { ...FORM, name: 'Hidden Moon' } });
+            assert.strictEqual(renamed.status, 303, renamed.text);
+            const other = await t.get(own.headers.get('location'), { as: bob });
+            assert.strictEqual(other.status, 200, other.text);
+            assert.ok(!other.text.includes('Hidden Moon'), "the withdrawn card's new name is not in bob's chat list");
+            assert.ok(other.text.includes('Tower'), 'his chat is still listed, by the name it began with');
+            assert.ok(other.text.includes('Pip'), 'his own card is listed by its name');
         });
 
         await check('a permitted chat with somebody else\'s public card opens and answers; withdrawn, it closes', async () => {

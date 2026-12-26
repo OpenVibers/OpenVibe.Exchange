@@ -110,7 +110,7 @@ function characterPage({ card, tags = [], viewer = null, mine = false, problem =
         + (card.avatar_url ? '<img class="ex-companion-avatar" src="' + esc(card.avatar_url) + '" alt="" width="96" height="96">' : monogram(card.name, 'ex-companion-avatar ex-mono'))
         + '<div><h1>' + esc(card.name) + '</h1>'
         + '<p class="ex-companion-by">by <span>' + esc(card.handle) + '</span>'
-        + (card.original_author ? ' · remix of a character by <span class="ex-companion-credit">' + esc(card.original_author) + '</span>' : '')
+        + (card.original_author ? ' · remix of a character by <span class="ex-companion-credit">' + esc(card.creator || card.original_author) + '</span>' : '')
         + (card.rating === 'adult' ? ' <span class="ex-chip ex-chip-18">18+</span>' : '') + '</p></div></header>'
         + (problem ? kit.notice({ kind: 'error', text: problem }) : '')
         + (notice ? kit.notice({ kind: 'info', text: notice }) : '')

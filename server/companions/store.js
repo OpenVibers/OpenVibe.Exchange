@@ -97,26 +97,40 @@ function createCharacterStore(s) {
     }
 
     /**
-     * Who made a character first, walked back through remix_of to the card nothing was remixed from: `handle` is the
-     * OpenVibe account that made (or brought in) that card, `creator` the name the card itself carries (an imported
-     * card's own creator, else that handle). The stored original_author is only a fallback when the chain is broken:
-     * remixes made before 2026-12 stored the immediate parent there, not the first creator.
+     * Who a card credits: `handle` the OpenVibe account that made the character first, `creator` the name the card
+     * carries (an imported card's own creator, else that handle).
+     *
+     * A card that is not a remix credits itself. A remix credits what was captured when it was copied (its
+     * original_author and creator): never what the cards it came from say now, since their creator may have withdrawn
+     * them and edited them in private since. Only a remix made before migration 0015 (creator NULL; its original_author
+     * named the immediate parent, not the first creator) walks back through remix_of, and then reads account handles
+     * alone: the name such a copy credited when it was made, not a card's text written after.
      */
-    async function firstCreator(card) {
+    async function creditOf(card) {
         if (!card) return { handle: '', creator: '' };
+        if (!card.remix_of) {
+            const handle = String(card.handle || '');
+            return { handle, creator: String(card.creator || handle) };
+        }
+        if (card.creator != null && card.creator !== '') {
+            const creator = String(card.creator);
+            return { handle: String(card.original_author || creator), creator };
+        }
         let at = card;
         const seen = new Set([String(card.id)]);
         for (let hops = 0; at.remix_of && hops < 64; hops++) {
-            const parent = await db.prepare('SELECT id, handle, creator, remix_of, original_author FROM exchange_characters WHERE id = ?').get(String(at.remix_of));
+            const parent = await db.prepare('SELECT id, handle, remix_of, original_author, creator FROM exchange_characters WHERE id = ?').get(String(at.remix_of));
             if (!parent || seen.has(String(parent.id))) break;
             seen.add(String(parent.id));
+            // A remix copied after 0015 already carries the credit it was copied with.
+            if (parent.remix_of && parent.creator != null && parent.creator !== '') {
+                const handle = String(parent.original_author || parent.creator);
+                return { handle, creator: handle };
+            }
             at = parent;
         }
-        if (at.remix_of) {
-            const credit = String(at.original_author || at.handle || '');
-            return { handle: credit, creator: String(at.creator || credit) };
-        }
-        return { handle: String(at.handle || ''), creator: String(at.creator || at.handle || '') };
+        const handle = String((at.remix_of ? at.original_author : null) || at.handle || card.original_author || '');
+        return { handle, creator: handle };
     }
 
     async function listByOwner(owner) {
@@ -177,7 +191,7 @@ function createCharacterStore(s) {
         return rows.map((r) => r.tag);
     }
 
-    return { create, get, bySlug, byId, firstCreator, update, listByOwner, gallery, allTags, addView, countRemixes, tagsOf, setTags, SORTS };
+    return { create, get, bySlug, byId, creditOf, update, listByOwner, gallery, allTags, addView, countRemixes, tagsOf, setTags, SORTS };
 }
 
 /**
@@ -205,7 +219,9 @@ function createCompanionChatStore(s) {
     }
 
     async function list(owner, limit = 60) {
-        const rows = await db.prepare('SELECT c.*, ch.name AS character_name FROM exchange_companion_chats c JOIN exchange_characters ch ON ch.id = c.character_id WHERE c.owner = ? ORDER BY c.updated_at DESC LIMIT ?').all(owner, Math.max(1, Math.min(200, limit)));
+        // The card's own name only on the reader's own card. Somebody else's card is named by the chat's title, the
+        // name it had when it was open to this reader: its creator may since have withdrawn it and renamed it.
+        const rows = await db.prepare('SELECT c.*, CASE WHEN ch.owner = c.owner THEN ch.name ELSE NULL END AS character_name FROM exchange_companion_chats c JOIN exchange_characters ch ON ch.id = c.character_id WHERE c.owner = ? ORDER BY c.updated_at DESC LIMIT ?').all(owner, Math.max(1, Math.min(200, limit)));
         return rows;
     }
 
