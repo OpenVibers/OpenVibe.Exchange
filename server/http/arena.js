@@ -26,6 +26,7 @@ const views = require('../views/arena');
 const exchangeViews = require('../views/exchange');
 const { classify, CATEGORIES } = require('../arena/category');
 const { ARENA_KIND } = require('../bench');
+const { sellable } = require('../offer-rights');
 
 const PUBLIC_CACHE = cache.htmlHeaders({ maxAge: 60 });
 const NOT_CHAT = new Set(['embedding', 'embeddings', 'stt', 'asr', 'tts', 'speech', 'image', 'images', 'rerank', 'moderation']);
@@ -42,7 +43,8 @@ function candidatesOf(catalog) {
     const out = [];
     for (const model of catalog.models || []) {
         if (!isChat(model) || model.uncensored) continue;
-        const offers = model.offers || [];
+        // A round runs as a managed call: only an offer OpenVibe may sell can play (server/offer-rights.js).
+        const offers = (model.offers || []).filter(sellable);
         const priced = offers.filter((o) => o.price).sort((a, b) => blended(a.price) - blended(b.price));
         const verified = priced.find((o) => freeNow(o) && o.id);
         const offer = verified || priced[0] || offers[0];

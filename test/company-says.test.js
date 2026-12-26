@@ -10,8 +10,10 @@ const { modelPage, modelsPage } = require('../server/views/exchange');
 
 const ANTHROPIC = 'Keeps what you send for 30 days, and does not train on it.';
 const DEEPSEEK = 'Keeps what you send, and trains on it. It keeps it in China.';
+// Each company offer is one OpenVibe may sell (`access` as AI sends it; server/offer-rights.js), so the row's cheapest
+// is Anthropic's, not the community pool's.
 const offer = (provider, provider_name, extra = {}) => ({
-    provider, provider_name, model: 'x', kind: 'chat', trust: 'first-party', status: 'up', price: { in: 1, out: 2, cached: null },
+    provider, provider_name, model: 'x', kind: 'chat', trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', status: 'up', price: { in: 1, out: 2, cached: null },
     speed: { p50_ms: 400, p95_ms: 900, ttft_ms: null }, uptime: 0.99, error_rate: 0.01, privacy: { label: 'anonymized' }, data_policy: { trains: null }, ...extra,
 });
 const catalogBody = () => ({ count: 1, families: [], models: [{
@@ -70,6 +72,11 @@ const rulesOf = (h) => h.slice(h.indexOf('id="rules"'), h.indexOf('</section>', 
     assert.match(html, /ovk-badge[^"]*"[^>]*>Private</, 'Private stays a label');
     const rows = modelsPage({ catalog: c });
     assert.ok(!/Anonymized/.test(rows) && rows.includes(ANTHROPIC), 'the model row says the cheapest offer\'s company sentence');
+    // An offer OpenVibe may not sell (AI marks Anthropic's RESTRICTED) is never the row's cheapest: the row says the
+    // cheapest sold offer's company sentence, DeepSeek's, and not Anthropic's.
+    const restricted = { ...c, models: [{ ...c.models[0], offers: c.models[0].offers.map((o, i) => (i === 0 ? { ...o, access: 'RESTRICTED' } : o)) }] };
+    const unsold = modelsPage({ catalog: restricted }).match(/<li class="ex-mrow">[\s\S]*?<\/li>/)[0];
+    assert.ok(unsold.includes(DEEPSEEK) && !unsold.includes(ANTHROPIC), 'the row says the cheapest sold offer\'s company sentence');
 
     // Fresh within the hour: the list is not asked again.
     const asked = () => calls.filter((u) => u === '/api/v1/ai-companies').length;

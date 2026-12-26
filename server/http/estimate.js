@@ -47,11 +47,12 @@ function capsOf(option, model) {
     return [...out];
 }
 
+const { sellable } = require('../offer-rights');
 const usableOffer = (o) => o && o.status !== 'down' && o.status !== 'retired';
 
-/** A model's cheapest priced offer: the public per-million price, in USD. */
+/** A model's cheapest priced offer OpenVibe may sell (server/offer-rights.js): the public per-million price, in USD. */
 function cheapestOffer(model) {
-    const offers = (model && Array.isArray(model.offers) ? model.offers : []).filter((o) => usableOffer(o) && o.price
+    const offers = (model && Array.isArray(model.offers) ? model.offers : []).filter((o) => usableOffer(o) && sellable(o) && o.price
         && num(o.price.in) != null && num(o.price.out) != null);
     offers.sort((a, b) => (num(a.price.in) + num(a.price.out)) - (num(b.price.in) + num(b.price.out)));
     return offers[0] || null;
@@ -130,13 +131,15 @@ function choice(option, group, index, rung = rungOf(option, group)) {
 /**
  * The exact offer a choice would run free on, or null. It is free now by AI's word and its measured answers (freeNow),
  * it names its artifact (offer.id), and when the choice itself names an artifact it is that one: a free offer of the
- * model beside a different, paid artifact never makes the paid one free (plan 376).
+ * model beside a different, paid artifact never makes the paid one free (plan 376). It is also one OpenVibe may sell
+ * (server/offer-rights.js): the choice names that artifact to run, and an offer with no resale agreement never runs
+ * as OpenVibe's, free or paid (plan 398).
  */
 function freeOfferOf(model, option = null) {
     if (!model || !Array.isArray(model.offers)) return null;
     const asked = lower(option && (option.model || option.id));
     const named = model.offers.some((o) => o && o.id && lower(o.id) === asked);
-    return model.offers.find((o) => usableOffer(o) && freeNow(o) && o.id && (!named || lower(o.id) === asked)) || null;
+    return model.offers.find((o) => usableOffer(o) && sellable(o) && freeNow(o) && o.id && (!named || lower(o.id) === asked)) || null;
 }
 
 /**

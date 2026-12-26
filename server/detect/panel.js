@@ -6,6 +6,8 @@
  * operator may name the panel (EXCHANGE_DETECT_PANEL, model ids or slugs, in order); missing names are skipped.
  */
 
+const { sellable } = require('../offer-rights');
+
 const MAKERS = [
     ['Anthropic', /claude/i],
     ['OpenAI', /(^|[/\s-])(gpt|o[1-9]|chatgpt)/i],
@@ -38,7 +40,8 @@ function candidatesOf(catalog, { maxPrice = 8 } = {}) {
         if (NEVER.test(`${model.slug || ''} ${model.name || ''} ${model.variant || ''}`)) continue;
         const maker = makerOf(model);
         if (!maker) continue;
-        const offers = (model.offers || []).filter((o) => o && o.price && blended(o.price) <= maxPrice);
+        // A judge runs as a managed call, so only an offer OpenVibe may sell can be one (server/offer-rights.js).
+        const offers = (model.offers || []).filter((o) => o && o.price && sellable(o) && blended(o.price) <= maxPrice);
         if (!offers.length) continue;
         offers.sort((a, b) => blended(a.price) - blended(b.price));
         const offer = offers[0];

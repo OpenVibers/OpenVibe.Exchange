@@ -12,7 +12,7 @@ const { createFakeAi } = require('./helpers/ai');
 
 const offer = {
     provider: 'shared', provider_name: 'Shared provider', model: 'deepseek-chat', id: 'deepseek/deepseek-chat@v1',
-    trust: 'first-party', free: false, price: { in: 0.2, out: 0.3 }, speed: { p50_ms: 400, p95_ms: 800 },
+    trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false, price: { in: 0.2, out: 0.3 }, speed: { p50_ms: 400, p95_ms: 800 },
     uptime: 0.99, requests_7d: 5, data_policy: { trains: false, retention_days: 0 },
 };
 const model = {
