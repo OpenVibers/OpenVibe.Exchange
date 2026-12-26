@@ -114,6 +114,10 @@ Every page is **server-rendered with `openvibe-shared/kit` and complete without 
 SPA, bundler or transpiler. `openvibe-shared` supplies the Frame/kit/legal/SEO and `/shared/*` from the
 pinned node_modules. The pages negotiate cleanly for agents (JSON/llms) and their numbers come from the
 same AI reads. CSP is in [server/app.js](server/app.js).
+The operator console's own stylesheets (`console-ai.css`, `console-images.css`, `task-defaults.css`) go out
+minified, once per process ([server/render/minified-assets.js](server/render/minified-assets.js), openvibe-shared/minify,
+the file as written if it fails); `asset()`'s `?v=` is the hash of the bytes sent, and
+`test/console-stylesheets-size.test.js` holds each under a byte budget.
 
 ## Deploy
 

@@ -6,7 +6,7 @@
 function createFakeAi({ chat = null, community = [] } = {}) {
     const calls = [];
     const catalog = {
-        generated_at: '2026-11-06T09:00:00.000Z', window_days: 7, count: 3,
+        generated_at: '2026-11-06T09:00:00.000Z', window_days: 7, count: 3, free_available: true,
         families: [{ name: 'DeepSeek', models: 1, offers: 2 }, { name: 'Qwen', models: 1, offers: 1 }, { name: 'Llama', models: 1, offers: 1 }],
         models: [
             {
@@ -17,14 +17,14 @@ function createFakeAi({ chat = null, community = [] } = {}) {
                 offers: [
                     {
                         provider: 'deepseek', provider_name: 'DeepSeek', model: 'deepseek-chat', id: 'deepseek/deepseek-chat@v1',
-                        trust: 'first-party', access: 'OWN_DEPLOYMENT', free: false, free_tier: true,
+                        trust: 'first-party', access: 'OWN_DEPLOYMENT', free: false, free_tier: true, free_now: true, status: 'up',
                         price: { in: 0.28, out: 0.42, cached: 0.028, per: '1M tokens', currency: 'USD' },
-                        speed: { p50_ms: 400, p95_ms: 900 }, uptime: 0.99, requests_7d: 100, requests_today: 15,
+                        speed: { p50_ms: 400, p95_ms: 900 }, uptime: 0.99, uptime_24h: 0.99, requests_24h: 40, requests_7d: 100, requests_today: 15,
                         data_policy: { trains: false, retention_days: 0, region: 'cn' }, updated_at: null,
                     },
                     {
                         provider: 'deepinfra', provider_name: 'DeepInfra', model: 'deepseek-chat', id: 'deepseek/deepseek-chat@v1',
-                        trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false,
+                        trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false, free_tier: false, free_now: false,
                         price: { in: 0.2, out: 0.3, cached: 0.02, per: '1M tokens', currency: 'USD' },
                         speed: { p50_ms: 700, p95_ms: 2000 }, uptime: 0.9, requests_7d: 20, requests_today: 5,
                         data_policy: null, updated_at: null,
@@ -40,7 +40,7 @@ function createFakeAi({ chat = null, community = [] } = {}) {
                 requests_7d: 40, requests_today: 3, community: false,
                 offers: [{
                     provider: 'novita', provider_name: 'Novita', model: 'qwen3-32b', id: 'qwen/qwen3-32b@v1',
-                    trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false,
+                    trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', free: false, free_tier: false, free_now: false,
                     price: { in: 0.4, out: 0.9, cached: 0.04, per: '1M tokens', currency: 'USD' },
                     speed: { p50_ms: 520, p95_ms: 1200 }, uptime: 0.97, requests_7d: 40, requests_today: 3,
                     data_policy: { trains: false, retention_days: 30, region: 'sg' }, updated_at: '2026-11-06T00:00:00.000Z',
@@ -118,6 +118,11 @@ function createFakeAi({ chat = null, community = [] } = {}) {
         async deepDiveCancel(id) { const row = deepDives.get(id); if (row) { row.status = 'cancelled'; } deepDiveCalls.push({ id, cancel: true }); return { deep_dive: row }; },
         async deepDiveShot() { return { buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'), contentType: 'image/png' }; },
         deepDives, deepDiveCalls,
+        // GET /api/v1/decisions/models: a price unlike the one /decisions once wrote in its code, so a page that still
+        // writes its own shows the wrong one.
+        async decisionModels() { return { generated_at: '2026-11-06T09:00:00.000Z', models: [
+            { id: 'gemini/gemini-decision-1', provider: 'gemini', name: "Google's Decisions API", price_in_per_mtok: 0.12, price_out_per_mtok: 0, speed_p50_ms: null, calibrated: true, max_questions: 1000, inputs: ['text', 'image', 'audio', 'video', 'document'], available: true },
+        ] }; },
         // 2026-11-16: another window (?window=; AI #627) answers with that window's figures: here, every offer at half
         // uptime and four times the week's requests, and no _7d fields (as AI leaves them out).
         async catalog(window) {
@@ -158,6 +163,7 @@ const downAi = {
     async catalog() { return { generated_at: '2026-11-06T09:00:00.000Z', unavailable: true, count: 0, models: [], families: [], what: 'catalog' }; },
     async usage() { return { generated_at: '2026-11-06T09:00:00.000Z', unavailable: true, days: 30, by_day: [], by_model: [], by_product: [], today: null, totals: null, what: 'usage' }; },
     async communityOffers() { return { generated_at: '2026-11-06T09:00:00.000Z', unavailable: true, offers: [] }; },
+    async decisionModels() { return { generated_at: '2026-11-06T09:00:00.000Z', unavailable: true, models: [] }; },
     async chat() { const e = new Error('AI is not configured for this service'); e.code = 'ai.not_configured'; e.status = 503; throw e; },
 };
 

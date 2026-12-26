@@ -22,5 +22,6 @@ assert.ok(modelsPage({ catalog: { models: [] }, query: {} }).includes('<nav clas
 // The pinned Shared ships the strip runtime and its loader; the site needs no local script.
 const sharedRoot = path.dirname(require.resolve('openvibe-shared'));
 assert.ok(require('openvibe-shared/files').isBrowserFile('ov-scroll.js'), 'Shared serves ov-scroll.js');
-assert.ok(fs.readFileSync(path.join(sharedRoot, 'navbar.js'), 'utf8').includes("document.querySelector('[data-ov-scroll]')"), 'the navbar loader activates where data-ov-scroll is present');
+// Since Shared #918 the loader skips opt-out-only pages (data-ov-scroll="off"); every Exchange strip is "strip".
+assert.ok(fs.readFileSync(path.join(sharedRoot, 'navbar.js'), 'utf8').includes(`document.querySelector('[data-ov-scroll]:not([data-ov-scroll="off"])')`), 'the navbar loader activates where data-ov-scroll is present');
 console.log('scroll-strips: Exchange console, model status, search/list category chips and model finder filters use Shared data-ov-scroll strips');

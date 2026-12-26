@@ -51,10 +51,14 @@ const lifecycleLines = (offers) => {
     return lines;
 };
 const blended = (price) => (price ? (Number(price.in) + Number(price.out)) / 2 : Number.POSITIVE_INFINITY);
-const cheapest = (m) => (m.offers || []).filter((o) => o.price && String((o && o.status) || 'up') !== 'down').sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
+const availableOffer = (o) => Boolean(o && o.status !== 'down');
+const unpricedLabel = (o) => !availableOffer(o) ? 'Unavailable' : o.free === true ? 'free capacity' : 'Price unknown';
+const fallbackOffer = (m) => (m.offers || []).find(availableOffer);
+const cheapest = (m) => (m.offers || []).filter((o) => availableOffer(o) && o.price).sort((a, b) => blended(a.price) - blended(b.price))[0] || null;
 const hrefOf = (m) => `/m/${String(m.slug).split('/').map(encodeURIComponent).join('/')}`;
-const providerCount = (models) => new Set(models.flatMap((m) => (m.offers || []).map((o) => o.provider))).size;
-const offerCount = (models) => models.reduce((n, m) => n + (m.offers || []).length, 0);
+// Counts are of capacity that answers now: a down offer is neither a provider nor an offer to call.
+const providerCount = (models) => new Set(models.flatMap((m) => (m.offers || []).filter(availableOffer).map((o) => o.provider))).size;
+const offerCount = (models) => models.reduce((n, m) => n + (m.offers || []).filter(availableOffer).length, 0);
 
 /**
  * Only chat and vision models are sold here, and the read API's kind (when it sends one) is the truth; the
@@ -98,12 +102,6 @@ function listSaid(xs) {
     return xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }
 
-/**
- * The privacy label the design asks for, from facts only. AI's offer carries the label it read from the provider's
- * own terms (`offer.privacy`, the same function the router filters on): Private when it keeps nothing and trains on
- * nothing, Anonymized when it declares a policy that is weaker, Community for a person's machine. An offer that
- * declares nothing is Standard. "No training" is said as that when the provider promises only that.
- */
 /** The tier, the latency class and the free allowance of one offer, in words (AI reads them from the provider). */
 function tierOf(offer) { return offer && offer.service_tier === 'flex' ? 'Flex' : null; }
 function latencyOf(offer) {
@@ -116,22 +114,57 @@ function freeAllowanceOf(offer) {
     return `${count(a.left)} free tokens left${a.ends_at ? ' until ' + String(a.ends_at).slice(0, 10) : ''}`;
 }
 
+/**
+ * The privacy label the design asks for, from facts only. AI's offer carries the label it read from the provider's
+ * own terms (`offer.privacy`, the same function the router filters on): Private when it keeps nothing and trains on
+ * nothing, Community for a person's machine. An offer that declares nothing is Standard. "No training" is said as
+ * that when the provider promises only that.
+ *
+ * Where the label would be "Anonymized" (a policy weaker than Private), the word said nothing about what the company
+ * does (the owner, 12-23). The offer says its company's own sentence instead (`company_says`, from AI's list of AI
+ * companies, joined in server/ai.js): "Keeps what you send for 30 days, and does not train on it." With no sentence
+ * (the list not read, or no line for that company) it says it was not read: `says` null, no word in its place.
+ */
+function saidByCompany(offer) {
+    const says = typeof offer.company_says === 'string' ? offer.company_says.trim() : '';
+    return says
+        ? { label: says, kind: 'accent', short: says, says }
+        : { label: 'Not read yet', kind: '', short: null, says: null, unread: true };
+}
 function privacyOf(offer) {
     if (!offer) return null;
     if (offer.trust === 'community') return { label: 'Community', kind: 'accent', short: 'Community' };
     const label = offer.privacy && offer.privacy.label;
     if (label === 'private') return { label: 'Private', kind: 'ok', short: 'Private' };
     const p = offer.data_policy;
-    if (p && p.anonymized === true) return { label: 'Anonymized', kind: 'accent', short: 'Anonymized' };
+    if (p && p.anonymized === true) return saidByCompany(offer);
     if (p && p.trains === false) return { label: 'No training', kind: 'ok', short: 'No training' };
-    if (label === 'anonymized') return { label: 'Anonymized', kind: 'accent', short: 'Anonymized' };
+    if (label === 'anonymized') return saidByCompany(offer);
     return { label: 'Standard', kind: '', short: 'Standard' };
 }
 
-/** The label of an answer, from the run's own explain (`privacy` in AI). */
-const ANSWER_LABELS = { private: ['Private', 'ok'], anonymized: ['Anonymized', 'accent'], community: ['Community', 'accent'] };
+/** An offer's privacy in a table cell: a badge for a label, the company's sentence as plain words. */
+function privacyCell(p) {
+    if (!p) return '';
+    if (p.says) return `<span>${esc(p.says)}</span>`;
+    if (p.unread) return '<small class="ex-muted">What it does with what you send: not read yet</small>';
+    return kit.badge(p.label, p.kind);
+}
+
+/**
+ * The label of an answer, from the run's own explain (`privacy` in AI). Where it would be "Anonymized" the receipt
+ * says the answering company's own sentence instead (`company_says`, read beside the answer in server/ai.js
+ * answerSays), as plain words with no facts beside it (the run's "no training" next to a company's "trains on it"
+ * would be two voices); with none, or an answer saved before it was read, it says it was not read.
+ */
+const ANSWER_LABELS = { private: ['Private', 'ok'], community: ['Community', 'accent'] };
+const ANSWER_UNREAD = 'What it does with what you send: not read yet';
 function answerPrivacy(result) {
     if (!result || !result.privacy) return null;
+    if (result.privacy === 'anonymized') {
+        const says = typeof result.company_says === 'string' ? result.company_says.trim().slice(0, 400) : '';
+        return says ? { label: says, kind: '', facts: '', says } : { label: ANSWER_UNREAD, kind: '', facts: '', says: null, unread: true };
+    }
     const [name, kind] = ANSWER_LABELS[result.privacy] || ['Standard', ''];
     const d = result.privacy_detail || {};
     const facts = [];
@@ -142,11 +175,20 @@ function answerPrivacy(result) {
     if (d.trust === 'community') facts.push('a community machine sees the prompt');
     return { label: name, kind, facts: facts.join(' · ') || (d.known === false ? 'the offer declared no policy' : '') };
 }
+/** An answer's privacy on a receipt, as HTML: a label badge with its facts, or the company's sentence as plain words. */
+function answerPrivacyHtml(result) {
+    const pv = answerPrivacy(result);
+    if (!pv) return '—';
+    if (pv.says) return `<span>${esc(pv.says)}</span>`;
+    if (pv.unread) return `<small class="ex-muted">${ANSWER_UNREAD}</small>`;
+    return `${kit.badge(pv.label, pv.kind)}${pv.facts ? ` · ${esc(pv.facts)}` : ''}`;
+}
 
-// Free to try now: AI's free_now (a free-tier offer whose provider can answer); free_tier alone on an older AI.
-const freeTier = (o) => Boolean(o && (o.free_now !== undefined ? o.free_now === true : o.free_tier === true));
+// Free to try now: only AI's free_now on an offer that answers (never a down one); a missing flag is no claim.
 // A free-tier offer whose provider cannot answer right now (out of credit, or down): said, never promised.
-const freePaused = (o) => Boolean(o && o.free_tier === true && o.free_now === false);
+const { freeNow: freeTier, freePaused, offersFreeState, freeAvailable } = require('../free-now');
+// A model's label is its offers' aggregate: Free paused only when no offer's free state is unknown (plan 376).
+const freeBadge = (offers) => ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '';
 /** An offer's measured status: up, degraded (over 5% of the last hour's requests) or down (its circuit is open), with the plain reason and since when.
  *  It is the state now (the last hour), said so beside a period's uptime and errors (12-16, UI note #1430: a green Up sat
  *  beside 0.0% uptime and 100.0% errors over 7 days, and a reader could not tell which was now). */
@@ -173,9 +215,9 @@ function badgesOf(m, best) {
     const out = [
         m.uncensored ? kit.badge('18+', 'bad') : '',
         m.community ? kit.badge('Community', 'accent') : '',
-        (m.offers || []).some(freeTier) ? kit.badge('Free to try') : ((m.offers || []).some(freePaused) ? kit.badge('Free paused') : ''),
+        freeBadge(m.offers),
         m.capabilities && m.capabilities.tools ? kit.badge('Tools') : '',
-        (m.offers || []).some((o) => isNew(o)) ? kit.badge('New', 'ok') : '',
+        (m.offers || []).some((o) => availableOffer(o) && isNew(o)) ? kit.badge('New', 'ok') : '',
     ];
     const p = privacyOf(best);
     if (p && p.label === 'Private') out.push(kit.badge('Private', 'ok'));
@@ -199,17 +241,21 @@ function modelRow(m, { withTry = true } = {}) {
     const bits = [];
     // A stat not measured yet is left out, never printed as a dash ("– · –" read as noise in a row).
     if (best) bits.push(providerLabel(best), inOut(best.price), ...(best.speed && best.speed.p50_ms != null ? [ms(best.speed.p50_ms)] : []), ...(best.uptime != null ? [`${pct(best.uptime)} up`] : []));
-    else if (m.offers[0]) bits.push(providerLabel(m.offers[0]), 'free capacity');
+    else {
+        const offer = fallbackOffer(m);
+        if (offer) bits.push(providerLabel(offer));
+        bits.push(unpricedLabel(offer));
+    }
     const refuses = refusalText(best);
     if (refuses) bits.push(refuses);
-    const pv = privacyOf(best || m.offers[0]);
-    if (pv) bits.push(pv.short);
+    const pv = privacyOf(best || fallbackOffer(m));
+    if (pv && pv.short) bits.push(pv.short);
     if (best && tierOf(best)) bits.push(tierOf(best));
     if (best && latencyOf(best)) bits.push(latencyOf(best) + ' only');
     if (best && freeAllowanceOf(best)) bits.push(freeAllowanceOf(best));
     return `<li class="ex-mrow">
 <a class="ex-mrow-main" href="${hrefOf(m)}">${mark(familyLabel(m))}<span class="ex-mrow-text"><span class="ex-mrow-title"><b>${esc(m.name)}</b>${badgesOf(m, best)}</span><small>${bits.map((b) => esc(b)).join(' · ')}</small></span></a>
-${withTry ? `<a class="ex-try-link" href="${chatModel(m)}">Try it</a>` : ''}
+${withTry && (best || fallbackOffer(m)) ? `<a class="ex-try-link" href="${chatModel(m)}">Try it</a>` : ''}
 </li>`;
 }
 
@@ -233,7 +279,7 @@ function home({ catalog, usage, viewer, q = '', config = null }) {
     if (providerCount(models)) stats.push([providerCount(models), 'providers']);
     if (bestPrice) stats.push([money(bestPrice.price.in), 'cheapest in, per million']);
     // The free allowance is a stat only while some free model can answer it.
-    if (config && catalog.free_available !== false) stats.push([config.chat.perDay, 'messages free every day']);
+    if (config && freeAvailable(catalog)) stats.push([config.chat.perDay, 'messages free every day']);
     if (usage.today && usage.today.requests >= 1000) stats.push([count(usage.today.requests), 'requests today']);
 
     return `<div class="ex-wrap ex-home">
@@ -291,7 +337,7 @@ function previewCard(preview) {
     const cells = preview.map(({ m, o }) => `<article class="ex-preview-cell">
 <header>${mark(familyLabel(m), { size: 22, label: false })}<b>${esc(m.name)}</b></header>
 <p>${esc(answerFor(m))}</p>
-<footer>${o ? `${money(o.price.in)} in · ${money(o.price.out)} out · ${ms(o.speed.p50_ms)}` : 'free capacity'}</footer>
+<footer>${o ? `${money(o.price.in)} in · ${money(o.price.out)} out · ${ms(o.speed.p50_ms)}` : unpricedLabel(fallbackOffer(m))}</footer>
 </article>`).join('');
     return `<aside class="ex-preview" aria-label="A preview of the side-by-side chat">
 <p class="ex-preview-tag">A side-by-side answer <span>example words · live prices</span></p>
@@ -336,7 +382,8 @@ function modelsPage({ catalog, q = '', family = '', sort = '', community = null 
     if (family) models = models.filter((m) => familyLabel(m) === family);
     if (q) {
         const needle = String(q).toLowerCase();
-        models = models.filter((m) => `${m.name} ${familyLabel(m)} ${m.slug} ${m.offers.map(providerLabel).join(' ')}`.toLowerCase().includes(needle));
+        // A provider whose offer is down does not match: the row would show another provider's offer instead.
+        models = models.filter((m) => `${m.name} ${familyLabel(m)} ${m.slug} ${(m.offers || []).filter(availableOffer).map(providerLabel).join(' ')}`.toLowerCase().includes(needle));
     }
     if (sort === 'cheap') models = [...models].sort((a, b) => blended((cheapest(a) || { price: null }).price) - blended((cheapest(b) || { price: null }).price));
     else if (sort === 'fast') models = [...models].sort((a, b) => (cheapest(a) ? cheapest(a).speed.p50_ms || 1e9 : 1e9) - (cheapest(b) ? cheapest(b).speed.p50_ms || 1e9 : 1e9));
@@ -413,8 +460,9 @@ const requestsOf = (o) => (o.requests != null ? o.requests : o.requests_7d);
 
 function modelPage({ model, viewer, result = null, problem = null, text = '', adult = false, community = null, analysis = null, measured = null, window = '7d', path = '' }) {
     const offers = model.offers || [];
+    const up = offers.filter(availableOffer);
     const best = cheapest(model);
-    const badges = [model.uncensored ? kit.badge('18+', 'bad') : '', model.community ? kit.badge('Community', 'accent') : '', offers.some(freeTier) ? kit.badge('Free to try') : (offers.some(freePaused) ? kit.badge('Free paused') : '')].join('');
+    const badges = [model.uncensored ? kit.badge('18+', 'bad') : '', model.community ? kit.badge('Community', 'accent') : '', freeBadge(offers)].join('');
     const stats = [
         best ? [money(best.price.in), 'cheapest in, per M'] : null,
         best ? [money(best.price.out), 'cheapest out, per M'] : null,
@@ -446,38 +494,42 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
         return {
             provider: `<a class="ex-offer-name" href="#try">${esc(providerLabel(o))}</a> ${communityBadge}${freeTier(o) ? ` ${kit.badge('Free to try')}` : (freePaused(o) ? ` ${kit.badge('Free paused')}` : '')}`,
             status: statusCell(o),
-            price: (o.price ? `<b>${money(o.price.in)}</b> / ${money(o.price.out)}${o.fixed_price ? ` ${kit.badge('Fixed price')}` : ''}` : '<span class="ex-muted">free capacity</span>')
-                + (tierOf(o) ? `<br>${kit.badge(tierOf(o), 'accent')}` : '')
-                + (freeAllowanceOf(o) ? `<br><small>${esc(freeAllowanceOf(o))}</small>` : ''),
+            // A down offer's price is what it last charged, not a price on offer now: said apart, never in bold.
+            price: (!availableOffer(o)
+                ? `<span class="ex-muted">${unpricedLabel(o)}</span>${o.price ? `<br><small class="ex-muted">Last price ${money(o.price.in)} / ${money(o.price.out)}</small>` : ''}`
+                : (o.price ? `<b>${money(o.price.in)}</b> / ${money(o.price.out)}${o.fixed_price ? ` ${kit.badge('Fixed price')}` : ''}` : `<span class="ex-muted">${unpricedLabel(o)}</span>`)
+                    + (tierOf(o) ? `<br>${kit.badge(tierOf(o), 'accent')}` : '')
+                    + (freeAllowanceOf(o) ? `<br><small>${esc(freeAllowanceOf(o))}</small>` : '')),
             speed: `${ms(o.speed.p50_ms)} <small>p50</small> · ${ms(o.speed.p95_ms)} <small>p95</small>`,
             first: o.speed && o.speed.ttft_ms != null ? ms(o.speed.ttft_ms) : '–',
             uptime: o.uptime == null ? '–' : pct(o.uptime),
             errors: o.error_rate == null ? '–' : pct(o.error_rate),
-            privacy: `${p ? kit.badge(p.label, p.kind) : ''}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
+            privacy: `${privacyCell(p)}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
             policy: policyText(o.data_policy),
             // A down offer cannot answer: no Try it that would fail (UI note #213).
             try: String(o.status || 'up') === 'down' ? '\u2013' : `<a class="ex-mini" href="${chatModel(model)}">Try it</a>`,
         };
     });
 
-    const bestOffer = offers.find((o) => o.id) || offers[0];
+    const bestOffer = up.find((o) => o.id) || offers.find((o) => o.id) || offers[0];
     const modelId = (bestOffer && bestOffer.id) || model.canonical;
     const code = `curl ${ENDPOINT} \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${modelId}","messages":[{"role":"user","content":"Hello"}]}'`;
     const sdk = `import OpenAI from 'openai';\nconst ai = new OpenAI({ baseURL: 'https://api.openvibe.exchange/v1', apiKey: process.env.OPENVIBE_KEY });\nconst r = await ai.chat.completions.create({ model: '${modelId}', messages: [{ role: 'user', content: 'Hello' }] });`;
 
     return `<div class="ex-wrap ex-page">
-${kit.head({ title: model.name, sub: `${familyLabel(model)}${model.variant ? ` · ${model.variant}` : ''} · ${offers.length} offer${offers.length === 1 ? '' : 's'}`, back: { href: '/models', label: 'Models' }, actions: badges ? [badges] : [] })}
+${kit.head({ title: model.name, sub: `${familyLabel(model)}${model.variant ? ` · ${model.variant}` : ''} · ${offers.length} offer${offers.length === 1 ? '' : 's'}${up.length < offers.length ? ` · ${up.length} up now` : ''}`, back: { href: '/models', label: 'Models' }, actions: badges ? [badges] : [] })}
 ${stats.length ? kit.stats(stats) : ''}
 ${model.description ? `<p class="ex-prose">${esc(model.description)}</p>` : ''}
 ${lifecycleLines(offers).map((l) => `<p class="ex-prose ex-muted">${l}</p>`).join('\n')}
 ${measuredPanel(measured)}
 ${unavailableNotice(model, offers)}
 ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
+${rulesPanel(model)}
 <p class="ex-more"><a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug)}">Compare ${esc(model.name)} with another model ${GO}</a></p>
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
-${panel({ title: 'Try it', id: 'try', body: `<p class="ex-actions">${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
+${panel({ title: 'Try it', id: 'try', body: `${tryIt(model)}<p class="ex-actions">${up.length ? `${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ` : ''}${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
 ${kit.snippet({ code: sdk, id: 'model-sdk' })}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
@@ -544,23 +596,15 @@ ${kit.head({ title: chat ? 'A sealed chat' : 'A new sealed chat', sub: 'Your his
 </div>`;
 }
 
-function tryBox(model, viewer, { result, problem, text, adult }) {
-    const canTry = viewer && viewer.kind === 'user' && viewer.subject;
-    const blocked = model.uncensored && !adult;
-    if (blocked) {
-        return kit.card({ tone: 'wait', icon: 'shield', title: 'This is an uncensored model', text: 'Adults only, with the floor. Confirm you are 18 or over to use it.', html: '<p><a class="ovk-btn ovk-btn--primary" href="/uncensored">Read the floor and confirm</a></p>' });
-    }
-    if (!canTry) {
-        return `<div class="ex-signin">${kit.button({ href: `/auth/login?next=${encodeURIComponent(hrefOf(model))}`, label: 'Sign in to try it' })}<span class="ex-muted">Free daily allowance, no card.</span></div>`;
-    }
-    const paused = (model.offers || []).some(freePaused) && !(model.offers || []).some(freeTier);
-    return `<form class="ovk-form ex-try" method="post" action="${hrefOf(model)}/try">
-${problem ? kit.notice({ kind: 'error', text: problem }) : ''}${paused ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : ''}
-<label class="ex-label" for="try-text">Try ${esc(model.name)}</label>
-<textarea id="try-text" name="text" rows="4" maxlength="4000" required placeholder="Ask it anything. The answer is one run on your own allowance.${model.uncensored ? ' The floor applies.' : ''}">${esc(text)}</textarea>
-<div class="ex-try-row">${kit.button({ label: 'Send', type: 'submit' })}<span class="ex-muted">Free daily allowance; the run’s cost is shown with the answer.</span></div>
-</form>
-${result ? resultCard(result) : ''}`;
+/**
+ * Try it on a model page: a link to OpenVibe.Chat carrying only the model (?models=), where the person writes and
+ * sends. No box here hands their words over: Chat takes another site's words only in the address (?ask=), which its
+ * access log keeps whether or not they send, and only its script reads ?models=, so a send before it loads goes to
+ * the default model. A box can come back when Chat takes the words outside the address and the model on its server.
+ */
+function tryIt(model) {
+    // Paused only when every offer's free state is known and none is free now (plan 376); unknown says nothing.
+    return offersFreeState(model.offers) === 'paused' ? kit.notice({ kind: 'info', text: FREE_PAUSED }) : '';
 }
 
 function policyText(p) {
@@ -572,22 +616,55 @@ function policyText(p) {
     return bits.join(' · ');
 }
 
-function resultCard(result) {
-    const privacy = answerPrivacy(result);
-    const facts = [
-        ['Offer', result.provider ? (INTERNAL.test(String(result.provider)) ? 'OpenVibe' : result.provider) : '–'],
-        ['Privacy', privacy ? `${privacy.label}${privacy.facts ? ` · ${privacy.facts}` : ''}` : '–'],
-        ['Cost', result.cost_usd == null ? '–' : `$${Number(result.cost_usd).toFixed(6)}`],
-        ['Latency', result.latency_ms == null ? '–' : ms(result.latency_ms)],
-        ['Tokens', `${count(result.tokens_in)} in · ${count(result.tokens_out)} out`],
-        ...(result.cached_input_percent == null ? [] : [['Cached input', `${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)`]]),
-        ['Run', result.run_id || '–'],
-    ];
-    return kit.receipt({
-        title: result.model ? `${result.model} answered` : 'The answer',
-        body: `<div class="ex-answer">${esc(result.content || '(no text)')}</div>`,
-        facts,
-    });
+/**
+ * The company's rules on a model: `rules` on each model of AI's catalog (OpenVibe.AI server/company-rules.js, the same
+ * `catalog.models()` /api/v1/exchange/models/{slug} answers with): who may use it, what it may not be used for, and
+ * with whose key it runs here. A line is shown only with its own https page and a real day it was read; anything else
+ * (no `rules` from an older AI, a line nobody read, a line without its page or day) says "Not checked yet", never a
+ * guess. What is kept or trained on is each offer's own data policy, beside it, not a line of the rules.
+ */
+const NOT_CHECKED = 'Not checked yet';
+const notChecked = () => `<span class="ex-muted">${NOT_CHECKED}</span>`;
+function ruleLine(line) {
+    if (!line || typeof line !== 'object' || typeof line.says !== 'string') return null;
+    const says = line.says.trim();
+    if (!says || says === NOT_CHECKED || says.length > 300) return null;
+    let page;
+    try { page = new URL(String(line.source || '')); } catch { return null; }
+    if (page.protocol !== 'https:') return null;
+    const day = typeof line.read_on === 'string' ? line.read_on : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return null;
+    // A day still to come (after today, UTC) is not a day it was read: AI refuses one too (company-rules.js checkRule).
+    if (day > new Date().toISOString().slice(0, 10)) return null;
+    return { says, href: page.href, host: page.host.replace(/^www\./, ''), day };
+}
+function ruleHtml(line) {
+    const l = ruleLine(line);
+    if (!l) return notChecked();
+    return `${esc(l.says)} <small class="ex-rule-src"><a href="${esc(l.href)}" rel="noopener nofollow">${esc(l.host)}</a>, read ${esc(l.day)}</small>`;
+}
+const KEY_ANSWERS = ['ours', 'yours', 'open'];
+function rulesPanel(model) {
+    const rules = model && model.rules && typeof model.rules === 'object' ? model.rules : {};
+    const company = typeof rules.company === 'string' && rules.company.trim() ? esc(rules.company.trim().slice(0, 80)) : notChecked();
+    const bans = (Array.isArray(rules.may_not) ? rules.may_not : []).filter((l) => ruleLine(l)).slice(0, 12);
+    const key = rules.key && KEY_ANSWERS.includes(rules.key.answer) && typeof rules.key.says === 'string' && rules.key.says.trim()
+        ? esc(rules.key.says.trim().slice(0, 300)) : notChecked();
+    const offers = (model && model.offers) || [];
+    const kept = offers.length
+        ? `<ul class="ex-rules-list">${offers.map((o) => `<li><b>${esc(providerLabel(o))}</b>: ${privacyCell(privacyOf(o))} <small class="ex-muted">${policyText(o.data_policy)}</small></li>`).join('')}</ul>`
+        : notChecked();
+    const row = (label, html) => `<div><dt>${esc(label)}</dt><dd>${html}</dd></div>`;
+    const body = `<dl class="ex-rules">${[
+        row('Company', company),
+        row('Age', ruleHtml(rules.age)),
+        row('Places', ruleHtml(rules.places)),
+        row('Business or private', ruleHtml(rules.business)),
+        row('May not be used for', bans.length ? `<ul class="ex-rules-list">${bans.map((l) => `<li>${ruleHtml(l)}</li>`).join('')}</ul>` : notChecked()),
+        row('Whose key', key),
+        row('What is kept or trained on', kept),
+    ].join('')}</dl>`;
+    return panel({ title: 'The company\u2019s rules', note: 'Set by the company that makes the model, in its own words, shortened. Each line links its page and the day it was read.', id: 'rules', body });
 }
 
 // ── API ────────────────────────────────────────────────────
@@ -1318,7 +1395,7 @@ ${result.content ? `<div class="ex-answer-body"><p class="ex-answer-text">${esc(
 <dt>Objective</dt><dd>${esc(x.objective || 'balanced')}</dd>
 <dt>Tokens</dt><dd>${count(result.tokens_in)} in · ${count(result.tokens_out)} out</dd>
 ${result.cached_input_percent == null ? '' : `<dt>Cached input</dt><dd>${result.cached_input_percent}% (${count(result.tokens_cached)} tokens)</dd>`}
-<dt>Privacy</dt><dd>${esc(result.privacy || '—')}</dd>
+<dt>Privacy</dt><dd>${answerPrivacyHtml(result)}</dd>
 </dl>
 ${reasons.length ? `<h3 class="ex-h3">Why</h3><ul class="ex-list">${reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
 ${rows.length ? `<h3 class="ex-h3">Every candidate</h3>${kit.table({ columns: [{ key: 'offer', label: 'Offer', primary: true, html: true }, { key: 'eligible', label: 'State', html: true }, { key: 'cost', label: 'Estimated cost' }, { key: 'latency', label: 'Estimated latency' }, { key: 'why', label: 'Why not', html: true }], rows, label: 'Every candidate the router considered', stack: true })}` : ''}
@@ -1334,7 +1411,7 @@ ${rows.length ? `<h3 class="ex-h3">Every candidate</h3>${kit.table({ columns: [{
 function whyPage({ catalog = null, viewer = null, result = null, problem = null, text = '' }) {
     const signedIn = viewer && viewer.kind === 'user' && viewer.subject;
     const offers = (catalog && catalog.models ? chatModels(catalog) : []).flatMap((m) => (m.offers || []).map((o) => ({ m, o })));
-    const sample = offers.filter((x) => x.o.price).sort((a, b) => blended(a.o.price) - blended(b.o.price)).slice(0, 6);
+    const sample = offers.filter((x) => availableOffer(x.o) && x.o.price).sort((a, b) => blended(a.o.price) - blended(b.o.price)).slice(0, 6);
     const sampleRows = sample.map(({ m, o }) => ({
         model: `<a href="${hrefOf(m)}">${esc(m.name)}</a>`,
         offer: esc(providerLabel(o)),
@@ -1388,4 +1465,4 @@ ${panel({ title: 'Still building', id: 'next', body: `<p>${kit.button({ href: '/
 </div>`;
 }
 
-module.exports = { windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, providerLabel, familyLabel, chatModels, ENDPOINT };
+module.exports = { availableOffer, unpricedLabel, windowOf, WINDOWS, uncensoredFaqLd, UNCENSORED_TERMS, audienceDefaults, home, modelsPage, modelPage, apiPage, startPage, whyPage, faqPage, FAQ, sellPage, uncensoredPage, aiPage, ownPage, statusPage, retired, sealedChat, privacyOf, answerPrivacy, answerPrivacyHtml, providerLabel, familyLabel, chatModels, ENDPOINT };

@@ -9,6 +9,11 @@
  *   chat({...})  POST /api/v1/runs                one ai.complete run, on behalf of the person, with this
  *                                                 service's token (ai.run.create, ns ai.complete)
  *                GET /api/v1/receipts/:id         cached input share for the answer's receipt (best effort)
+ *   decisionModels()  GET /api/v1/decisions/models  the models that answer Decisions, their price and whether
+ *                                                 they can answer now (public)
+ *                GET /api/v1/ai-companies         each AI company work goes to, with its `says` sentence: what it
+ *                                                 does with what you send (public). catalog()'s offers carry it
+ *                                                 as `company_says` (withSays below).
  *
  * The catalog and usage reads are cached in this process, so a page view does not cost AI a request. When
  * AI cannot be reached the reads answer an empty catalog carrying `unavailable: true`: the pages say the
@@ -16,10 +21,15 @@
  */
 const { createServiceTokenClient } = require('openvibe-sdk/auth');
 const { createCredentialsClient } = require('openvibe-sdk/credentials');
+const { unknownFree } = require('./free-now');
 
 const CATALOG_MS = 30_000;
 const USAGE_MS = 60_000;
 const COMMUNITY_MS = 30_000;
+// The company list changes when a provider or its terms do: read once an hour, and a list older than a day is not
+// used at all (a company's sentence is a privacy fact; a week-old one must not stand as today's).
+const COMPANIES_MS = 3_600_000;
+const COMPANIES_MAX_AGE_MS = 24 * 3_600_000;
 
 async function jsonOf(res) {
     const text = await res.text();
@@ -46,6 +56,9 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     let enginesHit = { at: 0, value: null };
     let searchDepthsHit = { at: 0, value: null };
     let creationsHit = { at: 0, value: null };
+    let decisionsHit = { at: 0, value: null };
+    let companiesHit = { at: 0, value: null };
+    let companiesTriedAt = -Infinity;
     let warnedAt = 0;
 
     // Warm from disk (2026-11-15, the owner: "openvibe.exchange is failing to load": after a deploy restarted Exchange
@@ -58,7 +71,9 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         if (cacheFile && fs.existsSync(cacheFile)) {
             const kept = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
             const back = (h) => (h && h.value && Number.isFinite(Number(h.at)) ? { at: Number(h.at), value: h.value } : { at: 0, value: null });
-            catalogHit = back(kept.catalog); directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations);
+            // A kept catalogue is this process's memory, not AI's word now: its free flags say nothing until AI answers
+            // again (plan 376), so it is served unconfirmed (prices kept, free unknown) and refreshed on the first read.
+            catalogHit = { ...back(kept.catalog), unconfirmed: true }; directoryHit = back(kept.directory); communityHit = back(kept.community); enginesHit = back(kept.engines); creationsHit = back(kept.creations); decisionsHit = back(kept.decisions); companiesHit = back(kept.companies);
             for (const [k, h] of Object.entries(kept.usage || {})) { const b = back(h); if (b.value) usageHit.set(k, b); }
         }
     } catch (err) { log.warn(`[exchange] the kept AI answers could not be read: ${String((err && err.message) || err).slice(0, 120)}`); }
@@ -70,7 +85,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             saveTimer = null;
             try {
                 fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-                const body = JSON.stringify({ catalog: catalogHit, directory: directoryHit, community: communityHit, engines: enginesHit, creations: creationsHit, usage: Object.fromEntries(usageHit) });
+                const body = JSON.stringify({ catalog: catalogHit, directory: directoryHit, community: communityHit, engines: enginesHit, creations: creationsHit, decisions: decisionsHit, companies: companiesHit, usage: Object.fromEntries(usageHit) });
                 fs.writeFileSync(`${cacheFile}.tmp`, body);
                 fs.renameSync(`${cacheFile}.tmp`, cacheFile);
             } catch (err) {
@@ -115,25 +130,37 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     // waited for AI): a read past its freshness answers with the last value at once and refreshes behind it, one fetch
     // at a time; only the very first read of a process waits. A value older than five minutes says stale: true.
     const inflight = new Map();
+    const stale = (value) => ({ ...value, stale: true });
+    // A stale catalog says nothing about now: its free flags are dropped, so no page claims or pauses free on it (plan 376).
+    const staleCatalog = (value) => ({ ...unknownFree(value), stale: true });
+    // A partial answer (no free_available: an older AI, or a copy without current availability) says nothing about
+    // now either; its offers' free flags are dropped the same way.
+    const knownFree = (body) => (typeof body.free_available === 'boolean' ? body : unknownFree(body));
     const refresh = (key, load) => {
         if (!inflight.has(key)) inflight.set(key, Promise.resolve().then(load).finally(() => inflight.delete(key)));
         return inflight.get(key);
     };
-    const served = (hit, freshMs, key, load) => {
+    // An unconfirmed hit (read back from disk, or its last refresh failed) is served with what may still be shown
+    // (`unsure`: a catalogue's prices without its free flags) and refreshed on every read until AI answers again.
+    const served = (hit, freshMs, key, load, staled = stale, unsure = (value) => value) => {
         if (!hit || !hit.value) return refresh(key, load);
         const age = now() - hit.at;
-        if (age >= freshMs) refresh(key, load).catch(() => {});
-        return age > 5 * 60_000 ? { ...hit.value, stale: true } : hit.value;
+        if (age >= freshMs || hit.unconfirmed) refresh(key, load).catch(() => {});
+        if (age > 5 * 60_000) return staled(hit.value);
+        return hit.unconfirmed ? unsure(hit.value) : hit.value;
     };
     async function loadCatalog() {
         try {
-            const body = withDisplayNames(await get('/api/v1/exchange/catalog', 'catalog'));
+            const body = knownFree(withDisplayNames(await get('/api/v1/exchange/catalog', 'catalog')));
             catalogHit = { at: now(), value: body };
             keep();
             return body;
         } catch (err) {
             warned('catalog', err);
-            return catalogHit.value ? { ...catalogHit.value, stale: true } : empty('catalog');
+            // A failed refresh leaves the last copy's prices for their five minutes, but not its free claim: the next
+            // reads say free is unknown, not free and not paused, until AI answers again (plan 376).
+            if (catalogHit.value) catalogHit = { ...catalogHit, unconfirmed: true };
+            return catalogHit.value ? staleCatalog(catalogHit.value) : empty('catalog');
         }
     }
     // 2026-11-16: the catalog over another window (?window=24h, 30d, all; AI #627), one cached read per window. The
@@ -142,17 +169,47 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
     async function loadWindow(window) {
         const hit = windowHits.get(window) || {};
         try {
-            const body = withDisplayNames(await get(`/api/v1/exchange/catalog?window=${encodeURIComponent(window)}`, 'catalog'));
+            const body = knownFree(withDisplayNames(await get(`/api/v1/exchange/catalog?window=${encodeURIComponent(window)}`, 'catalog')));
             windowHits.set(window, { at: now(), value: body });
             return body;
         } catch (err) {
             warned('catalog', err);
-            return hit.value ? { ...hit.value, stale: true } : empty('catalog');
+            if (hit.value) windowHits.set(window, { ...hit, unconfirmed: true });
+            return hit.value ? staleCatalog(hit.value) : empty('catalog');
         }
     }
     async function catalog(window = '7d') {
-        if (!window || window === '7d') return served(catalogHit, CATALOG_MS, 'catalog', loadCatalog);
-        return served(windowHits.get(window), CATALOG_MS, `catalog:${window}`, () => loadWindow(window));
+        const week = !window || window === '7d';
+        const hit = week ? catalogHit : windowHits.get(window);
+        // The company list never makes a page wait, not even the catalog's first read (12-23: a cold start with the
+        // list hung waited the whole AI timeout, 30 s, for a catalog that had answered): its read starts beside the
+        // catalog's, and the page uses the list it has once the catalog is there.
+        refreshCompanies();
+        const c = await (week
+            ? served(catalogHit, CATALOG_MS, 'catalog', loadCatalog, staleCatalog, unknownFree)
+            : served(hit, CATALOG_MS, `catalog:${window}`, () => loadWindow(window), staleCatalog, unknownFree));
+        return withSays(c, companyList());
+    }
+
+    /** Reads the company list again when it is due: an hour after the last good read, a minute after a failed one. */
+    function refreshCompanies() {
+        // A failed read is tried again after a minute, not on every page (an AI without the list answers 404).
+        if ((!companiesHit.value || now() - companiesHit.at >= COMPANIES_MS) && now() - companiesTriedAt >= 60_000) {
+            companiesTriedAt = now();
+            refresh('companies', loadCompanies).catch(() => null);
+        }
+    }
+    /** The last good company list (null when none was read, or the one read is over a day old). */
+    function companyList() {
+        return companiesHit.value && now() - companiesHit.at <= COMPANIES_MAX_AGE_MS ? companiesHit.value.companies : null;
+    }
+    async function loadCompanies() {
+        try {
+            const body = await get('/api/v1/ai-companies', 'company list');
+            if (!Array.isArray(body.companies)) throw new Error('invalid company list');
+            companiesHit = { at: now(), value: { companies: body.companies } };
+            keep();
+        } catch (err) { warned('company list', err); }
     }
 
     async function directory() { return served(directoryHit, CATALOG_MS, 'directory', loadDirectory); }
@@ -237,6 +294,27 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             warned('creations', err);
             if (creationsHit.value) return { ...creationsHit.value, stale: true };
             return { unavailable: true, generated_at: new Date(now()).toISOString(), count: 0, creations: [] };
+        }
+    }
+
+    /**
+     * The models that answer Decisions (GET /api/v1/decisions/models on AI): public, cached with the catalogue. The
+     * /decisions page reads Google's price from here instead of writing it in the code. AI unreachable answers the
+     * last good list (stale past five minutes) or `unavailable: true` with no models: never an invented price.
+     */
+    async function decisionModels() { return served(decisionsHit, CATALOG_MS, 'decisions', loadDecisionModels); }
+    async function loadDecisionModels() {
+        try {
+            const body = await get('/api/v1/decisions/models', 'decision models');
+            if (!Array.isArray(body.models)) throw new Error('invalid decision model list');
+            const value = { generated_at: body.generated_at || new Date(now()).toISOString(), models: body.models };
+            decisionsHit = { at: now(), value };
+            keep();
+            return value;
+        } catch (err) {
+            warned('decision models', err);
+            if (decisionsHit.value) return { ...decisionsHit.value, stale: true };
+            return { unavailable: true, generated_at: new Date(now()).toISOString(), models: [] };
         }
     }
 
@@ -380,6 +458,9 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
             why: why == null ? null : (Array.isArray(why) ? why : [String(why)]),
             privacy: privacy ? privacy.label || null : null,
             privacy_detail: privacy,
+            // What the answering company does with what was sent, in its own words, where the label is Anonymized:
+            // read now, beside the answer, so a receipt keeps the sentence of the day it answered (answerSays).
+            company_says: answerSays(catalogHit.value, companyList(), { provider: run.provenance && run.provenance.provider, model: run.provenance && run.provenance.model, detail: privacy }),
             preset: explain && explain.preset && explain.preset.name ? String(explain.preset.name) : null,
             // The router's whole explanation, as AI recorded it on the run (objective, selected, reasons, every
             // candidate with its cost, latency and excluded reason). /why draws it; nothing else re-derives it.
@@ -601,7 +682,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         return createCredentialsClient(client, { baseUrl: config.ai.url });
     }
 
-    return { catalog, directory, creations, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
+    return { catalog, directory, creations, decisionModels, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
 }
 
 /**
@@ -620,6 +701,125 @@ function withDisplayNames(body) {
     return { ...body, models: body.models.map((m) => (m && typeof m.name === 'string' ? { ...m, name: displayName(m.name) } : m)) };
 }
 
+/**
+ * The catalog with each offer's company sentence (AI's GET /api/v1/ai-companies `says`, e.g. "Keeps what you send for
+ * 30 days, and does not train on it.") as `company_says`. A community machine is never matched (its line is the
+ * community one). No list, or no company of that name, leaves the offer without one: the page then says it was not
+ * read, never a sentence of another company.
+ *
+ * An offer is matched to the company AI's list names for it. AI names that company from the same upstream the catalog
+ * shows (OpenVibe.AI server/companies.js companyOf): its own name for a few upstream keys (Gemini is "Google"), else
+ * the upstream's name without a trailing "(…)" ("OpenRouter (the last fallback)" is OpenRouter). The catalog's offer
+ * carries that upstream's key (`provider`) and name (`provider_name`), so the company is made here the same way
+ * (12-23: matched by `provider_name` alone, every Google, Mistral and fallback offer said "not read yet" though its
+ * company's line was there). A key AI names that is missing here falls back to the upstream's name, as AI's does.
+ *
+ * A line that promises more than the offer's own policy says now is not used (12-23: the list is kept an hour, a day
+ * when AI fails, the catalog thirty seconds; a company that began to train on what it is sent still said "does not
+ * train on it" beside "may train"): it trains while the line says it does not, keeps while the line says it keeps
+ * nothing, keeps longer than the line's days, or keeps it in another place than the line names.
+ */
+const COMPANY_OF_KEY = {
+    gemini: 'Google', google: 'Google', 'gemini-tts': 'Google', 'google-tts': 'Google', cloudflare: 'Cloudflare',
+    polly: 'Amazon', meta: 'Meta', nebius: 'Nebius', mistral: 'Mistral AI',
+};
+const RESERVED_COMPANY_IDS = new Set(['own', 'community', 'unnamed']);
+const companySlug = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const plainName = (name) => String(name).replace(/\s*\([^)]*\)\s*$/, '').trim() || String(name);
+function companyIdOf(name) {
+    const id = companySlug(name).slice(0, 80).replace(/-+$/, '');
+    if (!id) return null;
+    return RESERVED_COMPANY_IDS.has(id) ? `${id}-provider` : id;
+}
+function companyNameOf(o) {
+    const key = typeof o.provider === 'string' ? o.provider : '';
+    if (Object.prototype.hasOwnProperty.call(COMPANY_OF_KEY, key)) return COMPANY_OF_KEY[key];
+    return plainName(o.provider_name.trim());
+}
+function promisesMore(line, policy) {
+    if (!policy || typeof policy !== 'object') return false;
+    const trains = line.trains && line.trains.answer;
+    const keeps = line.keeps && line.keeps.answer;
+    const lineDays = line.keeps && Number.isFinite(line.keeps.days) ? line.keeps.days : null;
+    const days = Number.isFinite(policy.retention_days) ? policy.retention_days : null;
+    if (policy.trains === true && trains === 'no') return true;
+    if (keeps === 'no' && ((days != null && days > 0) || policy.retention === 'limited' || policy.retention === 'standard')) return true;
+    if (keeps === 'yes' && lineDays != null && days != null && days > lineDays) return true;
+    if (typeof line.region === 'string' && line.region && typeof policy.region === 'string' && policy.region && line.region !== policy.region) return true;
+    return false;
+}
+/** A lookup from AI's list: the company line of one catalog offer (null for a community machine, or a company not on it). */
+function linesOf(list) {
+    const byName = new Map();
+    const byId = new Map();
+    for (const c of list) {
+        if (!c || typeof c.company !== 'string' || typeof c.says !== 'string' || !c.says.trim() || c.says.length > 400) continue;
+        if (RESERVED_COMPANY_IDS.has(c.id)) continue;
+        const line = { says: c.says.trim(), keeps: c.keeps, trains: c.trains, region: c.region };
+        byName.set(c.company.trim().toLowerCase(), line);
+        if (typeof c.id === 'string' && c.id) byId.set(c.id, line);
+    }
+    return (o) => {
+        if (!o || o.trust === 'community' || typeof o.provider_name !== 'string' || !o.provider_name.trim()) return null;
+        const name = companyNameOf(o);
+        return byName.get(name.toLowerCase()) || byId.get(companyIdOf(name)) || null;
+    };
+}
+/**
+ * Does a company line promise more than the run that answered declared? The run's own label (its explain's `privacy`,
+ * AI's server/exchange/privacy.js: retention none|limited|standard, training true|false, region) is the fact of that
+ * answer; the line may say "keeps nothing" or "does not train" only when the run itself said so, and never names
+ * another place than the run's.
+ */
+function promisesMoreThanRun(line, d) {
+    if (!d || typeof d !== 'object') return true;
+    if (line.trains && line.trains.answer === 'no' && d.training !== false) return true;
+    if (line.keeps && line.keeps.answer === 'no' && d.retention !== 'none') return true;
+    if (typeof line.region === 'string' && line.region && typeof d.region === 'string' && d.region && line.region !== d.region) return true;
+    return false;
+}
+/**
+ * The company sentence for one answer's receipt (12-24, the owner: the receipt said "Anonymized"): the line of the
+ * company whose offer answered, matched as the offers are (withSays), from the catalog and list this process holds.
+ * The run names the provider key and model that answered (provenance); the offer of that key and model in the catalog
+ * gives the company. No catalog, no list, no offer of that key (a person's own key `byo:`, a community machine, the
+ * pooled `shared` key the catalog shows under its upstream), or two offers of it that disagree: null, and the receipt
+ * says it was not read. A line that promises more than the offer's policy or the run's own label is not used.
+ */
+function answerSays(body, list, { provider, model, detail } = {}) {
+    if (!body || !Array.isArray(body.models) || !Array.isArray(list) || !list.length) return null;
+    if (typeof provider !== 'string' || !provider || !detail || detail.label !== 'anonymized') return null;
+    const offers = body.models.flatMap((m) => (m && Array.isArray(m.offers) ? m.offers : [])).filter((o) => o && o.provider === provider);
+    const exact = offers.filter((o) => typeof model === 'string' && o.model === model);
+    const lineOf = linesOf(list);
+    const said = new Set();
+    for (const o of exact.length ? exact : offers) {
+        const line = lineOf(o);
+        if (!line || promisesMore(line, o.data_policy) || promisesMoreThanRun(line, detail)) return null;
+        said.add(line.says);
+    }
+    return said.size === 1 ? [...said][0] : null;
+}
+const joined = new WeakMap();
+function withSays(body, list) {
+    if (!body || !Array.isArray(body.models) || !Array.isArray(list) || !list.length) return body;
+    const memo = joined.get(body);
+    if (memo && memo.list === list) return memo.out;
+    const lineOf = linesOf(list);
+    const saysOf = (o) => {
+        const line = lineOf(o);
+        return line && !promisesMore(line, o.data_policy) ? line.says : null;
+    };
+    const out = {
+        ...body,
+        models: body.models.map((m) => (m && Array.isArray(m.offers)
+            ? { ...m, offers: m.offers.map((o) => { const says = saysOf(o); return says ? { ...o, company_says: says } : o; }) }
+            : m)),
+    };
+    joined.set(body, { list, out });
+    return out;
+}
+
 /** The person's address for AI's trust tier, only when it is a well-formed IPv4 or IPv6 address (never a forwarded list). */
 function clientIpHeader(ip) {
     const v = String(ip || '').trim().replace(/^::ffff:/, '');
@@ -627,4 +827,4 @@ function clientIpHeader(ip) {
     return { 'X-OV-Client-IP': v };
 }
 
-module.exports = { clientIpHeader, createAi, displayName };
+module.exports = { answerSays, clientIpHeader, createAi, displayName, withSays };

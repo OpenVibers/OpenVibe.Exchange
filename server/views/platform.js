@@ -3,15 +3,14 @@ const kit = require('openvibe-shared/kit');
 const glyphs = require('openvibe-shared/glyphs');
 const thread = require('openvibe-shared/thread');
 const legacy = require('./exchange');
+const available = (m) => (m.offers || []).filter(legacy.availableOffer);
 const listed = (catalog) => legacy.chatModels(catalog);
 const unavailable = (catalog) =>
     catalog.unavailable
         ? '<p role="status">The live catalogue is not reachable right now.</p>'
         : '';
 const { esc } = require('../render/html');
-const free = (o) =>
-    o.free_now === undefined ? o.free_tier === true : o.free_now === true;
-const paused = (o) => o.free_tier === true && o.free_now === false;
+const { offersFreeState } = require('../free-now');
 const id = (m) => m.slug || m.canonical;
 const price = (v) =>
     v == null
@@ -22,12 +21,12 @@ const metric = (v, unit = '') =>
         ? 'Not measured'
         : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`;
 const best = (m) =>
-    [...(m.offers || [])]
+    available(m)
         .filter((o) => o.price)
         .sort(
             (a, b) => a.price.in + a.price.out - b.price.in - b.price.out,
         )[0] ||
-    (m.offers || [])[0] ||
+    available(m)[0] ||
     {};
 const chat = (m) =>
     `https://openvibe.chat/vibe?models=${encodeURIComponent(id(m))}`;
@@ -73,10 +72,19 @@ function table(models, searchMeta = null) {
         text: 'The registry below lists every model a provider names, routed or not.',
         action: { href: '/models#directory-more', label: 'See the registry', kind: 'quiet' } });
     return `<ul class="xm-list">${models.map((m) => {
-        const found = searchMeta && searchMeta.get(id(m));
-        const o = found ? { price: found.price, speed: found.speed, provider_name: found.provider } : best(m);
+        const offers = available(m);
+        const match = searchMeta && searchMeta.get(id(m));
+        // A search row shows the offer the search matched, never a stand-in: the cheapest other offer could be outside
+        // the provider, price or speed asked for. A match whose offer is no longer up shows no quote at all.
+        const matchedOffer = match && offers.find((a) => a.provider === match.provider || a.provider_name === match.provider);
+        const found = matchedOffer ? match : null;
+        const stale = Boolean(match && !matchedOffer);
+        const o = found ? { price: found.price, speed: found.speed, provider_name: found.provider, fixed_price: matchedOffer.fixed_price } : stale ? {} : best(m);
+        const quote = found ? matchedOffer : o;
         const badges = [
-            (m.offers || []).some(free) ? kit.badge('Free to try') : (m.offers || []).some(paused) ? kit.badge('Free paused') : '',
+            !offers.length ? kit.badge('Unavailable') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
+            // The free state of the offers that answer now: a down offer neither offers nor pauses free use here.
+            ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
         ].filter(Boolean).join(' ');
@@ -84,7 +92,7 @@ function table(models, searchMeta = null) {
         const fact = (label, value) => (value == null || value === '–' || value === '– / –' ? '' : `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`);
         return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}">${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${badges ? `<span class="xm-badges">${badges}</span>` : ''}</div>`
             + `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${found ? fact('Quality', found.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : 'Not measured') : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`
-            + `<p class="xm-acts">${kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } })} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
+            + `<p class="xm-acts">${offers.length ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
     }).join('')}</ul>`;
 }
 // What each way of calling costs, in the reader's words (home's Pricing section and /pricing). Opus, 11-09.
@@ -97,6 +105,30 @@ const PRICING = [
 ];
 const pricingRows = () => `<ul class="xpr-list">${PRICING.map(([icon, name, what]) => `<li><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-t"><strong>${esc(name)}</strong><span>${esc(what)}</span></span></li>`).join('')}</ul>`
     + '<p class="xpr-note">Every price shows before you call, and you pay only for what you use, from your Vibes.</p>';
+// From a price to a call (plan item 157): the public pages lead to the key, the usage, the own endpoint and the GPU
+// quote, and each says its cap and who says yes before anything is spent. The words follow what those pages enforce:
+// a key's monthly cap (dashboard.js), a service's yes with its task cap and its optional daily limit (/privacy/spending:
+// "No daily limit" is a choice, and AI's day_cap_vibes null means none), Billing's hold and the owner's GPU
+// cap (/own), and a quote that rents nothing while renting stays off until the owner sets a key and a cap.
+const CALL_PATH = [
+    ['key', 'API keys', '/dashboard/keys#new', 'Make a key for the endpoint. It shows once.',
+        'Each key has a monthly cap you set, and calls stop at it. A $0 key calls free models only.',
+        'You make each key and can revoke it at any time.'],
+    ['chart', 'Usage', '/dashboard/usage', 'What you spent, by key, model and day, as CSV too.',
+        'It spends nothing: it shows what your key and service caps let through.',
+        'A service pays from your Vibes only after you say yes in Privacy: never more than your cap on one task, and your daily limit if you set one.'],
+    ['server', 'Your own endpoint', '/own', 'A private GPU for one model or your own weights, by the hour.',
+        "Billing holds the worst case before a GPU is rented, the owner's monthly GPU cap is checked first, and it stops after your idle minutes.",
+        'Nothing starts until you press Start, and it stays off until the owner turns it on.'],
+    ['gauge', 'GPU quote (dry run)', '/own#quote', 'Price a GPU for a model before you rent one.',
+        'A quote spends nothing: no GPU starts and no Vibes are charged.',
+        'Renting is off by default. The owner must set a provider key and a monthly cap first.'],
+];
+function callPath() {
+    const rows = CALL_PATH.map(([icon, name, href, what, cap, yes]) => `<li><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-t"><a class="xpr-go" href="${esc(href)}">${esc(name)}</a>`
+        + `<span>${esc(what)}<span class="xpr-term"><b>Cap:</b> ${esc(cap)}</span><span class="xpr-term"><b>You approve:</b> ${esc(yes)}</span></span></span></li>`).join('');
+    return `<section class="xpr xpr-path" aria-labelledby="xpr-path-h"><h2 id="xpr-path-h">From price to your first call</h2><ul class="xpr-list">${rows}</ul></section>`;
+}
 function pricing() {
     return section('Pricing', pricingRows());
 }
@@ -182,7 +214,7 @@ function computePage({ prices = [], checked_at, now = Date.now() }) {
 }
 /** /pricing: the page, with its head (it had no h1). */
 function pricingPage() {
-    return `<div class="ex-wrap xp">${kit.head({ title: 'Pricing', sub: 'What a call costs, before you make it.' })}<section class="xpr">${pricingRows()}</section></div>`;
+    return `<div class="ex-wrap xp">${kit.head({ title: 'Pricing', sub: 'What a call costs, before you make it.' })}<section class="xpr">${pricingRows()}</section>${callPath()}</div>`;
 }
 /** A model's name as a person reads it: a raw id ("qwen/qwen4-max") becomes "Qwen4 Max"; a real name is kept. */
 const UPPER = new Set(['gpt', 'oss', 'glm', 'ai', 'vl', 'tts', 'asr', 'llm', 'xl']);
@@ -239,7 +271,7 @@ function home({ catalog, usage, viewer, fresh = [], directory = null }) {
     const stat = ([v, label, icon, href]) => (v == null || v === 0 || v === '' ? '' : `<li>${href ? `<a href="${href}">` : '<span>'}<span class="xh-st-ic" aria-hidden="true">${glyph(icon)}</span><span class="xh-st-t">${count(v)}<small>${esc(label)}</small></span>${href ? '</a>' : '</span>'}</li>`);
     // A figure nobody has measured is left out, never shown as "Not measured".
     const numbers = `<ul class="xh-stats" aria-label="Exchange in numbers" data-ov-reveal>${[
-        [models.length || null, 'ready to call', 'check', '/models'],
+        [models.filter((m) => available(m).length).length || null, 'ready to call', 'check', '/models'],
         [tracked.length || null, providers ? `tracked · ${providers} providers` : 'models tracked', 'layers', '/models#directory-more'],
         [tokens ? compact(tokens) : null, 'tokens this week', 'chart', null],
         [catalog.median_reply_ms == null ? null : metric(catalog.median_reply_ms, ' ms'), 'median reply', 'clock', '/status'],
@@ -270,7 +302,8 @@ function modelsPage({ catalog, query = {}, searchResults = null }) {
                 : best(m).price && best(m).price.in + best(m).price.out <= 2,
         context: (m) => m.context >= 128000,
         uncensored: (m) => m.uncensored,
-        gpu: (m) => (m.offers || []).some((o) => o.on_our_gpus === true),
+        // Down capacity on our GPUs is not capacity: the chip counts only offers that answer now.
+        gpu: (m) => available(m).some((o) => o.on_our_gpus === true),
     };
     const chip = (label, key, value, count) => {
         const q = new URLSearchParams(
@@ -325,7 +358,7 @@ function modelsPage({ catalog, query = {}, searchResults = null }) {
     const filters = modelSearch(query, true, suggest);
     // Filters that match nothing go last (still there, still saying 0), so the row starts with what narrows.
     const ordered = [...chips.filter((c) => !c.includes('is-empty')), ...chips.filter((c) => c.includes('is-empty'))];
-    const sub = rows.length ? `${rows.length} to call now · live prices, measured speed` : 'None to call now match · the registry is below';
-    return `<div class="ex-wrap xp xm-page">${kit.head({ title: 'Models', sub })}${unavailable(catalog)}<div class="xm-find">${filters}<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">${ordered.join('')}</nav></div>${table(rows, searchMeta)}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
+    const sub = rows.length ? `${rows.filter((m) => available(m).length).length} to call now · live prices, measured speed` : 'None to call now match · the registry is below';
+    return `<div class="ex-wrap xp xm-page">${kit.head({ title: 'Models', sub })}${unavailable(catalog)}<div class="xm-find">${filters}<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">${ordered.join('')}</nav></div>${table(rows, searchMeta)}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
 }
-module.exports = { computePage, home, modelsPage, pricing, pricingPage, table };
+module.exports = { callPath, computePage, home, modelsPage, pricing, pricingPage, table };
