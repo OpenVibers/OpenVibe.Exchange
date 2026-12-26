@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const appIcon = require('openvibe-shared/app-icon');
+const lookBoot = require('openvibe-shared/look-boot');
 const shell = require('openvibe-shared/shell');
 const rooms = require('openvibe-shared/rooms');
 const ovServe = require('openvibe-shared/serve');
@@ -89,6 +90,11 @@ function renderPage(o) {
     const account = signedIn
         ? `Signed in as <strong>${esc(viewer.displayName || viewer.username || 'you')}</strong> · <a href="/auth/logout?next=${loginNext}">Sign out</a>`
         : `<a href="/auth/login?next=${loginNext}">Sign in with OpenVibe</a>`;
+    // The look before the first paint (the owner, 12-25: the page flashed on arrival from another site): look-boot
+    // paints what theme-loader.js last painted here (ov_paint), or the look a link from another OpenVibe site carried
+    // (?ov_look=). It sits before every stylesheet and every script file, and after headTags' inline ov_theme painter,
+    // which paints the bare saved theme: the last painted look (a season, the device's half on Auto) wins over it.
+    // theme-loader.js still loads eagerly from shell.page and finishes the look.
     return shell.page({
         name: siteName,
         lang: 'en',
@@ -107,6 +113,7 @@ function renderPage(o) {
         footer,
         head: `<meta name="referrer" content="strict-origin-when-cross-origin">
 ${appIcon.headTags({ site: site.icon || 'exchange' })}
+${lookBoot.tag()}
 <link rel="stylesheet" href="${ovServe.url('kit.css')}">
 <link rel="stylesheet" href="${ovServe.url('kit-data.css')}">
 <link rel="stylesheet" href="${ovServe.url('kit-layout.css')}">
