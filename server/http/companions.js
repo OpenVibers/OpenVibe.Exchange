@@ -277,6 +277,9 @@ function createCompanionRoutes(ctx) {
     async function saveCard(req, res, { existing = null } = {}) {
         if (!signedIn(req)) return signInPage(req, res, { title: 'Sign in first', text: 'Your cards stay in your account until you share them.', next: '/companions/new' });
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
+        // An edit is of your own card only: somebody else's id finds nothing, and nothing of it is written.
+        const current = existing ? await characters.get(owner(req), existing.id) : null;
+        if (existing && !current) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such card', text: 'It may have been deleted.' }) + '</div>') }, 404);
         let imported = null;
         if (req.file && req.file.buffer && req.file.buffer.length) {
             try {
@@ -303,7 +306,11 @@ function createCompanionRoutes(ctx) {
             return page(req, res, { title: 'The card', index: false, body: raw(views.cardForm({ card: back || card, action: existing ? '/companions/' + existing.id + '/edit' : '/companions/new', title: existing ? 'Edit the card' : 'Make a character', problem })) }, 422);
         }
         if (existing) {
+            // A remix keeps the credit it was copied with: a file brought in over it replaces its text, never the
+            // name of the person who made the character first.
+            if (current.remix_of) delete card.creator;
             const updated = await characters.update(owner(req), existing.id, card);
+            if (!updated) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such card', text: 'It may have been deleted.' }) + '</div>') }, 404);
             return res.redirect(303, '/c/' + encodeURIComponent(updated.handle) + '/' + encodeURIComponent(updated.slug));
         }
         const made = await characters.create({ owner: owner(req), handle: handle(req), ...card });

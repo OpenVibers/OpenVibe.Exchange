@@ -52,6 +52,8 @@ function createCharacterStore(s) {
     }
 
     async function update(owner, id, rest) {
+        // Somebody else's card id finds nothing here, and nothing of it changes: not its fields, not its tags.
+        if (!(await get(owner, id))) return null;
         const fields = ['name', 'description', 'personality', 'scenario', 'first_message', 'example_dialogue',
             'avatar_url', 'rating', 'age', 'model', 'voice', 'audience', 'allow_remix', 'remix_of', 'original_author', 'creator'];
         const sets = [];

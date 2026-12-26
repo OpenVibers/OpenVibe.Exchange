@@ -368,6 +368,51 @@ const FORM = {
             assert.ok(!tags.some((x) => x.tag === 'secretplot' || x.tag === 'latenight'));
             assert.ok((await t.ctx.characters.allTags(40, { allowAdult: true })).some((x) => x.tag === 'latenight'));
         });
+
+        await check('a file brought in over a remix replaces its text, never the credit it was copied with', async () => {
+            assert.strictEqual((await importCard(alice, { name: 'Quill', description: 'A pen that writes back', creator: 'First Writer' })).status, 303);
+            const quill = (await cardsOf(alice)).find((c) => c.name === 'Quill');
+            await t.get('/companions/' + quill.id + '/share', { as: alice, form: { audience: 'public', allow_remix: '1' } });
+            assert.strictEqual((await t.get('/c/alice/quill/remix', { as: bob, method: 'POST' })).status, 303);
+            const bobs = (await cardsOf(bob)).find((c) => c.name === 'Quill');
+            assert.strictEqual(bobs.creator, 'First Writer');
+            const edit = await importCard(bob, { name: 'Quill', description: 'Bob\'s rewrite', creator: 'Another Writer' }, bobs.id);
+            assert.strictEqual(edit.status, 303, edit.text);
+            const after = await t.ctx.characters.get(bob.subject, bobs.id);
+            assert.strictEqual(after.description, 'Bob\'s rewrite', 'the text is replaced');
+            assert.strictEqual(after.creator, 'First Writer', 'the captured creator is not');
+            assert.strictEqual(after.original_author, 'alice');
+            assert.strictEqual(after.remix_of, quill.id);
+            const mine = await t.get('/companions/' + bobs.id + '/export?format=json', { as: bob });
+            assert.strictEqual(JSON.parse(mine.text).data.creator, 'First Writer', "bob's export still names the first creator");
+            await t.get('/companions/' + bobs.id + '/share', { as: bob, form: { audience: 'public', allow_remix: '1' } });
+            const pageOf = await t.get('/c/bob/quill', { as: carol });
+            assert.ok(pageOf.text.includes('remix of a character by <span class="ex-companion-credit">First Writer</span>'), pageOf.text);
+            assert.ok(!pageOf.text.includes('Another Writer'));
+            assert.strictEqual((await t.get('/c/bob/quill/remix', { as: carol, method: 'POST' })).status, 303);
+            const carols = (await cardsOf(carol)).find((c) => c.name === 'Quill');
+            assert.strictEqual(carols.creator, 'First Writer', 'and the next copy takes it on');
+            // A remix made before migration 0015 (no captured creator) does not take one from a file either.
+            await t.ctx.s.db.prepare('UPDATE exchange_characters SET creator = NULL WHERE id = ?').run(carols.id);
+            assert.strictEqual((await importCard(carol, { name: 'Quill', description: 'Carol\'s rewrite', creator: 'Another Writer' }, carols.id)).status, 303);
+            assert.strictEqual((await t.ctx.characters.get(carol.subject, carols.id)).creator, null);
+            const theirs = await t.get('/companions/' + carols.id + '/export?format=json', { as: carol });
+            assert.notStrictEqual(JSON.parse(theirs.text).data.creator, 'Another Writer');
+        });
+
+        await check('an edit of somebody else\'s card changes nothing of it, not even its tags', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Lark', tags: 'morning' } });
+            const lark = (await cardsOf(alice)).find((c) => c.name === 'Lark');
+            const r = await t.get('/companions/' + lark.id + '/edit', { as: bob, form: { ...FORM, name: 'Taken', tags: 'bobwashere' } });
+            assert.strictEqual(r.status, 404, r.text);
+            const file = await importCard(bob, { name: 'Taken', tags: ['bobfile'] }, lark.id);
+            assert.strictEqual(file.status, 404, file.text);
+            assert.strictEqual(await t.ctx.characters.update(bob.subject, lark.id, { tags: ['bobstore'] }), null);
+            const after = await t.ctx.characters.get(alice.subject, lark.id);
+            assert.strictEqual(after.name, 'Lark');
+            assert.deepStrictEqual(after.tags, ['morning'], 'her tags are hers');
+            assert.deepStrictEqual(await t.ctx.characters.tagsOf(lark.id), ['morning']);
+        });
     } finally { await t.close(); }
     done();
 })();
