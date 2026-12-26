@@ -8,13 +8,13 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const appIcon = require('openvibe-shared/app-icon');
-const lookBoot = require('openvibe-shared/look-boot');
 const shell = require('openvibe-shared/shell');
 const rooms = require('openvibe-shared/rooms');
 const ovServe = require('openvibe-shared/serve');
 const cache = require('openvibe-shared/cache-policy');
 const { render, esc } = require('./html');
 const minifiedAssets = require('./minified-assets');
+const lookBoot = require('./look-boot');
 
 const NETWORK_URL = 'https://openvibe.network';
 const SITE_NAME = 'OpenVibe.Exchange';
@@ -91,8 +91,9 @@ function renderPage(o) {
         ? `Signed in as <strong>${esc(viewer.displayName || viewer.username || 'you')}</strong> · <a href="/auth/logout?next=${loginNext}">Sign out</a>`
         : `<a href="/auth/login?next=${loginNext}">Sign in with OpenVibe</a>`;
     // The look before the first paint (the owner, 12-25: the page flashed on arrival from another site): look-boot
-    // paints what theme-loader.js last painted here (ov_paint), or the look a link from another OpenVibe site carried
-    // (?ov_look=). It sits before every stylesheet and every script file, and after headTags' inline ov_theme painter,
+    // (./look-boot, the shared script narrowed to what Exchange trusts) paints what theme-loader.js last painted here
+    // (ov_paint), or a look a link from a catalogued OpenVibe site carried (?ov_look=) when nothing chosen here is
+    // newer. It sits before every stylesheet and every script file, and after headTags' inline ov_theme painter,
     // which paints the bare saved theme: the last painted look (a season, the device's half on Auto) wins over it.
     // theme-loader.js still loads eagerly from shell.page and finishes the look.
     return shell.page({
