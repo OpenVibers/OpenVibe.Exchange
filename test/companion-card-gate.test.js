@@ -184,6 +184,121 @@ const FORM = {
             assert.strictEqual(again.status, 303, 'a retry once it is back withdraws it');
             assert.strictEqual(await t.ctx.sharing.audienceOf('character', stuck.id), 'private');
         });
+
+        await check('a card with no share row whose registration loses a race to "public" is not reported withdrawn while it is open', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Raced', description: 'A card in a race' } });
+            const raced = (await cardsOf(alice)).find((c) => c.name === 'Raced');
+            const unregister = () => t.ctx.s.db.prepare("DELETE FROM shares WHERE service = 'exchange' AND kind = 'character' AND resource_id = ?").run(raced.id);
+            await unregister();
+            const register = t.ctx.sharing.register;
+            // Another write registers the card with everyone just before this one: the private registration conflicts.
+            t.ctx.sharing.register = async (viewer, kind, id, audience) => {
+                await register(viewer, kind, id, 'public');
+                return await register(viewer, kind, id, audience);
+            };
+            try {
+                const del = await t.get('/companions/' + raced.id + '/delete', { as: alice, method: 'POST' });
+                assert.strictEqual(del.status, 303, del.text);
+                assert.strictEqual(await t.ctx.sharing.audienceOf('character', raced.id), 'private', 'the delete is retried on the row the race made');
+                assert.strictEqual((await t.get('/c/alice/raced', { as: bob })).status, 403, 'a stranger does not read a card reported deleted');
+                await unregister();
+                const setAudience = t.ctx.sharing.setAudience;
+                t.ctx.sharing.setAudience = async () => { throw new Error('sharing is down'); };
+                try {
+                    const stuck = await t.get('/companions/' + raced.id + '/delete', { as: alice, method: 'POST' });
+                    assert.strictEqual(stuck.status, 503, 'the stored audience is public, so the delete says it did not take');
+                    assert.ok(stuck.text.includes('did not change'));
+                    assert.strictEqual(await t.ctx.sharing.audienceOf('character', raced.id), 'public');
+                } finally { t.ctx.sharing.setAudience = setAudience; }
+            } finally { t.ctx.sharing.register = register; }
+        });
+
+        await check('an older remix chain that stored the immediate parent still credits the first creator', async () => {
+            const dave = t.network.addUser('dave');
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Tick', description: 'A clock that talks' } });
+            const tick = (await cardsOf(alice)).find((c) => c.name === 'Tick');
+            await t.get('/companions/' + tick.id + '/share', { as: alice, form: { audience: 'public', allow_remix: '1' } });
+            assert.strictEqual((await t.get('/c/alice/tick/remix', { as: bob, method: 'POST' })).status, 303);
+            const bobs = (await cardsOf(bob)).find((c) => c.name === 'Tick');
+            await t.get('/companions/' + bobs.id + '/share', { as: bob, form: { audience: 'public', allow_remix: '1' } });
+            assert.strictEqual((await t.get('/c/bob/tick/remix', { as: carol, method: 'POST' })).status, 303);
+            const carols = (await cardsOf(carol)).find((c) => c.name === 'Tick');
+            // The row as a remix made before this change left it: the credit named bob, the card it was copied from.
+            await t.ctx.s.db.prepare('UPDATE exchange_characters SET original_author = ? WHERE id = ?').run('bob', carols.id);
+            await t.get('/companions/' + carols.id + '/share', { as: carol, form: { audience: 'public', allow_remix: '1' } });
+            const pageOf = await t.get('/c/carol/tick', { as: dave });
+            assert.strictEqual(pageOf.status, 200, pageOf.text);
+            assert.ok(pageOf.text.includes('remix of a character by <span class="ex-companion-credit">alice</span>'), 'the page names alice');
+            assert.ok(!pageOf.text.includes('remix of a character by <span class="ex-companion-credit">bob</span>'), 'not bob');
+            const out = await t.get('/companions/' + carols.id + '/export?format=json&handle=carol&slug=tick', { as: dave });
+            assert.strictEqual(out.status, 200, out.text);
+            assert.strictEqual(JSON.parse(out.text).data.creator, 'alice', 'the export names alice');
+            const mine = await t.get('/companions/' + carols.id + '/export?format=json', { as: carol });
+            assert.strictEqual(JSON.parse(mine.text).data.creator, 'alice', "and so does carol's own export");
+            assert.strictEqual((await t.get('/c/carol/tick/remix', { as: dave, method: 'POST' })).status, 303);
+            const daves = (await cardsOf(dave)).find((c) => c.name === 'Tick');
+            assert.strictEqual(daves.original_author, 'alice', 'the next remix names alice too');
+            assert.strictEqual(daves.remix_of, carols.id);
+        });
+
+        await check('an imported card leaves again with the creator it named, not the importer', async () => {
+            const card = { spec: 'chara_card_v3', spec_version: '3.0', data: { name: 'Seraphina', description: 'A guardian of the glade', creator: 'Glade Maker', tags: ['forest'] } };
+            const form = new FormData();
+            form.append('import', new Blob([JSON.stringify(card)], { type: 'application/json' }), 'seraphina.json');
+            const made = await t.get('/companions/new', { as: bob, method: 'POST', body: form });
+            assert.strictEqual(made.status, 303, made.text);
+            const sera = (await cardsOf(bob)).find((c) => c.name === 'Seraphina');
+            const mine = await t.get('/companions/' + sera.id + '/export?format=json', { as: bob });
+            assert.strictEqual(mine.status, 200, mine.text);
+            assert.strictEqual(JSON.parse(mine.text).data.creator, 'Glade Maker', 'not bob, who imported it');
+            await t.get('/companions/' + sera.id + '/share', { as: bob, form: { audience: 'public', allow_remix: '1' } });
+            assert.strictEqual((await t.get('/c/bob/seraphina/remix', { as: carol, method: 'POST' })).status, 303);
+            const copy = (await cardsOf(carol)).find((c) => c.name === 'Seraphina');
+            const theirs = await t.get('/companions/' + copy.id + '/export?format=json', { as: carol });
+            const data = JSON.parse(theirs.text).data;
+            assert.strictEqual(data.creator, 'Glade Maker', 'a remix of the import keeps the card\'s own creator');
+            assert.strictEqual(data.extensions.openvibe.remixed_by, 'carol');
+        });
+
+        await check('a permitted chat with somebody else\'s public card opens and answers; withdrawn, it closes', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Chime', description: 'A bell that answers' } });
+            const chime = (await cardsOf(alice)).find((c) => c.name === 'Chime');
+            await t.get('/companions/' + chime.id + '/share', { as: alice, form: { audience: 'public', allow_remix: '1' } });
+            const started = await t.get('/c/alice/chime/talk', { as: bob, method: 'POST' });
+            assert.strictEqual(started.status, 303, started.text);
+            const where = started.headers.get('location');
+            assert.ok(/^\/talk\//.test(where), where);
+            const open = await t.get(where, { as: bob });
+            assert.strictEqual(open.status, 200, open.text);
+            assert.ok(open.text.includes('Chime'));
+            const sent = await t.get(where + '/send', { as: bob, form: { text: 'Hello, bell.' } });
+            assert.strictEqual(sent.status, 303, sent.text);
+            assert.strictEqual((await t.get(where, { as: carol })).status, 404, 'somebody else\'s chat is still not yours');
+            await t.get('/companions/' + chime.id + '/share', { as: alice, form: { audience: 'private' } });
+            const closed = await t.get(where, { as: bob });
+            assert.strictEqual(closed.status, 403, closed.text);
+            assert.ok(!closed.text.includes('A bell that answers'));
+            assert.strictEqual((await t.get(where + '/send', { as: bob, form: { text: 'Still there?' } })).status, 403, 'a withdrawn card is not talked to');
+        });
+
+        await check('the gallery counts only the tags of cards it shows: no private tag, no 18+ tag without the confirmation', async () => {
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Hush', tags: 'secretplot' } });
+            const late = (await cardsOf(alice)).find((c) => c.name === 'Late');
+            await t.ctx.characters.update(alice.subject, late.id, { tags: ['latenight'] });
+            await t.get('/companions/new', { as: alice, form: { ...FORM, name: 'Open', tags: 'opentag' } });
+            const open = (await cardsOf(alice)).find((c) => c.name === 'Open');
+            await t.get('/companions/' + open.id + '/share', { as: alice, form: { audience: 'public', allow_remix: '1' } });
+            for (const as of [bob, undefined]) {
+                const g = await t.get('/companions', { as });
+                assert.strictEqual(g.status, 200);
+                assert.ok(g.text.includes('opentag'), 'a public card\'s tag is listed');
+                assert.ok(!g.text.includes('secretplot'), 'a private card\'s tag is not');
+                assert.ok(!g.text.includes('latenight'), 'an 18+ card\'s tag is not, without the confirmation');
+            }
+            const tags = await t.ctx.characters.allTags(40);
+            assert.ok(!tags.some((x) => x.tag === 'secretplot' || x.tag === 'latenight'));
+            assert.ok((await t.ctx.characters.allTags(40, { allowAdult: true })).some((x) => x.tag === 'latenight'));
+        });
     } finally { await t.close(); }
     done();
 })();
