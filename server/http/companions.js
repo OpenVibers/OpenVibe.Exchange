@@ -226,6 +226,8 @@ function createCompanionRoutes(ctx) {
             // The voice the card names: the answer is read aloud in it (step 6).
             voice: pick('voice', 'voice').slice(0, 120),
             tags,
+            // An imported card keeps the creator it names, so it leaves again with their name, not the importer's.
+            ...(imported ? { creator: String(src.creator || '').trim().slice(0, 64) } : {}),
         };
     }
 
@@ -237,7 +239,7 @@ function createCompanionRoutes(ctx) {
         const adultOk = await isAdult(req);
         const [gallery, tagList, mine] = await Promise.all([
             characters.gallery({ sort, q, tags, limit: 48, allowAdult: adultOk }),
-            characters.allTags(24),
+            characters.allTags(24, { allowAdult: adultOk }),
             signedIn(req) ? characters.listByOwner(owner(req)) : [],
         ]);
         if (adultOk) res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -335,35 +337,93 @@ function createCompanionRoutes(ctx) {
         if (!card) return res.redirect(303, '/companions');
         const audience = ['private', 'unlisted', 'public'].includes(req.body && req.body.audience) ? req.body.audience : 'private';
         const allowRemix = !!(req.body && req.body.allow_remix);
-        try {
-            await sharing.setAudience({ subject: owner(req) }, 'character', card.id, audience);
-        } catch (err) {
-            log.warn('[Companions] the audience could not be changed:', err.message);
+        // Who may open (and so copy) the card is the sharing system's answer, not the column's: when that write
+        // fails, the card is not "private" just because the column says so. Say it, and leave the column as it was.
+        if (!await setCardAudience(req, card, audience)) {
+            await characters.update(owner(req), card.id, { allow_remix: allowRemix });
+            return audienceNotChanged(req, res, card);
         }
         await characters.update(owner(req), card.id, { audience, allow_remix: allowRemix });
         return res.redirect(303, '/c/' + encodeURIComponent(card.handle) + '/' + encodeURIComponent(card.slug));
     });
 
+    /**
+     * Who may open a card, in the sharing system, by its owner. A card whose registration failed when it was made has
+     * no share row (so nobody else can open it): it is registered now with the audience asked for. False when the
+     * sharing system did not take it.
+     */
+    async function setCardAudience(req, card, audience) {
+        try {
+            await sharing.setAudience({ subject: owner(req) }, 'character', card.id, audience);
+            return true;
+        } catch (err) {
+            const current = await sharing.audienceOf('character', card.id).catch(() => undefined);
+            if (current === null) {
+                try {
+                    await sharing.register({ subject: owner(req) }, 'character', card.id, audience);
+                    return true;
+                } catch (again) {
+                    // Somebody else's write may have registered the card in between (another tab sharing it with
+                    // everyone): the row is there now, so the change is asked for once more, and only what the
+                    // sharing system then holds decides whether it took.
+                    log.warn('[Companions] the card could not be registered with the sharing system:', again.message);
+                    await sharing.setAudience({ subject: owner(req) }, 'character', card.id, audience)
+                        .catch((last) => log.warn('[Companions] the audience could not be changed:', last.message));
+                    return await storedAudienceIs(card, audience);
+                }
+            }
+            log.warn('[Companions] the audience could not be changed:', err.message);
+            return false;
+        }
+    }
+
+    /** Does the sharing system hold this audience for the card? An unreadable answer is a no. */
+    async function storedAudienceIs(card, audience) {
+        const stored = await sharing.audienceOf('character', card.id).catch(() => undefined);
+        return stored != null && stored === (sharing.TO_SDK[audience] || 'private');
+    }
+
+    /** The sharing system did not take the change: nothing about who can see the card changed, and the page says so. */
+    function audienceNotChanged(req, res, card) {
+        return page(req, res, {
+            title: 'Not changed', index: false,
+            body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({
+                icon: 'shield', title: 'Who can see this character did not change',
+                text: 'The sharing system could not be reached, so it stays as it was. Try again in a moment.',
+                action: { href: '/c/' + encodeURIComponent(card.handle) + '/' + encodeURIComponent(card.slug), label: 'Back to the card' },
+            }) + '</div>'),
+        }, 503);
+    }
+
     r.post('/companions/:id/delete', async (req, res) => {
         if (!signedIn(req)) return res.redirect(303, '/companions');
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
         const card = await characters.get(owner(req), req.params.id);
-        if (card) await characters.update(owner(req), card.id, { audience: 'private' });
+        if (!card) return res.redirect(303, '/companions');
+        // A deleted card is withdrawn where the page, remix, export and talk look: the sharing system. The column
+        // alone left a public card open to anybody's copy.
+        if (!await setCardAudience(req, card, 'private')) return audienceNotChanged(req, res, card);
+        await characters.update(owner(req), card.id, { audience: 'private' });
         return res.redirect(303, '/companions');
     });
 
     r.post('/c/:handle/:character/remix', async (req, res) => {
         if (!signedIn(req)) return signInPage(req, res, { title: 'Sign in to remix', text: 'A remix is a copy of somebody else&#39;s card, with their name on it.', next: '/companions' });
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
-        const original = await characters.bySlug(req.params.handle, req.params.character);
-        if (!original) return res.redirect(303, '/companions');
+        // The same gate as the card's page (privacy, then 18+): a card nobody shared is never copied, whatever its
+        // remix switch says, and a card that is not yours is copied only when its creator allows it.
+        const original = await cardFor(req, res);
+        if (!original) return undefined;
         if (!original.allow_remix) return page(req, res, { title: original.name, index: false, body: raw(views.characterPage({ card: original, allowRemix: false, problem: 'The creator has switched remixing off for this character.' })) }, 403);
+        const credit = await characters.firstCreator(original);
         const copy = await characters.create({
             owner: owner(req), handle: handle(req), name: original.name, slug: original.slug,
             description: original.description, personality: original.personality, scenario: original.scenario,
             first_message: original.first_message, example_dialogue: original.example_dialogue,
             avatar_url: original.avatar_url, rating: original.rating, age: original.age, model: original.model,
-            tags: original.tags, remix_of: original.id, original_author: original.handle,
+            // The credit goes to the person who made the character first, found through remix_of: a remix of a remix
+            // still names them, and so does a remix of a remix made before the credit was kept this way.
+            tags: original.tags, remix_of: original.id, original_author: credit.handle, creator: credit.creator,
         });
         try {
             await sharing.register({ subject: owner(req) }, 'character', copy.id, await sharing.defaultOf(owner(req), 'character').catch(() => 'private'));
@@ -373,18 +433,43 @@ function createCompanionRoutes(ctx) {
         return res.redirect(303, '/c/' + encodeURIComponent(copy.handle) + '/' + encodeURIComponent(copy.slug));
     });
 
+    /**
+     * The card out. Your own card by its id; somebody else's only by its page address, through the same gate as its
+     * page (privacy, then 18+), and only when its creator allows copies: an export is a copy that leaves the site.
+     */
     r.get('/companions/:id/export', async (req, res) => {
         const id = String(req.params.id || '');
-        const card = await characters.get(owner(req), id).catch(() => null);
-        const found = card || await characters.bySlug((req.query.handle || ''), (req.query.slug || ''));
-        const target = found || (await characters.get(owner(req), id)) || null;
-        if (!target) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such card' }) + '</div>') }, 404);
+        let target = signedIn(req) ? await characters.get(owner(req), id) : null;
+        if (!target) {
+            const where = { handle: String(req.query.handle || ''), character: String(req.query.slug || '') };
+            const notFound = () => page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such card' }) + '</div>') }, 404);
+            if (!where.handle || !where.character) return notFound();
+            const card = await cardFor(req, res, where);
+            if (!card) return undefined;
+            if (card.id !== id) return notFound();
+            if (!card.allow_remix) {
+                return page(req, res, { title: card.name, index: false, body: raw(views.characterPage({ card, allowRemix: false, problem: 'The creator keeps copies of this character to themselves.' })) }, 403);
+            }
+            target = card;
+        }
         const format = req.query.format === 'png' ? 'png' : 'json';
-        const out = codec.exportCard(target, { format, spec: format === 'png' ? 'v3' : 'v3' });
+        const out = codec.exportCard(await credited(target), { format, spec: 'v3' });
         res.set('Content-Type', out.contentType);
         res.set('Content-Disposition', 'attachment; filename="' + out.filename + '"');
+        res.set('Cache-Control', 'private, no-store');
         return res.send(out.buffer);
     });
+
+    /**
+     * The card with its credit resolved: a remix names the first creator (walked through remix_of, not the stored
+     * credit, which for an older remix named its immediate parent), and every card carries the creator its export
+     * names (an imported card's own creator, else the account that made it).
+     */
+    async function credited(card) {
+        const first = await characters.firstCreator(card);
+        if (card.remix_of) return { ...card, original_author: first.handle || card.original_author, creator: first.creator || first.handle };
+        return { ...card, original_author: null, creator: first.creator || card.handle };
+    }
 
     // ── A character page ─────────────────────────────────────────────────
     r.get('/c/:handle/:character', async (req, res) => {
@@ -404,14 +489,14 @@ function createCompanionRoutes(ctx) {
             return page(req, res, { title: 'Private', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'shield', title: 'This character is private', text: 'Its creator has not shared it yet.' }) + '</div>') }, 403);
         }
         await characters.addView(card.id, signedIn(req) ? owner(req) : null);
-        const [tags, remixes] = await Promise.all([characters.tagsOf(card.id), characters.countRemixes(card.id)]);
+        const [tags, remixes, shown] = await Promise.all([characters.tagsOf(card.id), characters.countRemixes(card.id), credited(card)]);
         return page(req, res, {
             index: card.rating !== 'adult',
             title: card.name,
             description: String(card.description || card.name).slice(0, 160),
             head: shareHead,
             body: raw(views.characterPage({
-                card, tags, viewer: req.viewer, mine, remixes, allowRemix: card.allow_remix,
+                card: shown, tags, viewer: req.viewer, mine, remixes, allowRemix: card.allow_remix,
                 share: mine ? `<button type="button" class="ex-btn" data-ov-share-sheet data-kind="character" data-id="${esc(card.id)}" data-title="${esc(card.name)}">Share</button>` : '',
             })),
         });
@@ -420,10 +505,9 @@ function createCompanionRoutes(ctx) {
     r.post('/c/:handle/:character/talk', async (req, res) => {
         if (!signedIn(req)) return signInPage(req, res, { title: 'Sign in to talk', text: 'Your chat stays in your account.', next: req.originalUrl });
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
-        const card = await characters.bySlug(req.params.handle, req.params.character);
-        if (!card) return res.redirect(303, '/companions');
-        const adultOk = await isAdult(req);
-        if (card.rating === 'adult' && !adultOk) return page(req, res, { title: '18+', index: false, body: raw(views.adultGate()) }, 403);
+        // The same gate as the card's page: a private card's name never lands in somebody else's chat list.
+        const card = await cardFor(req, res);
+        if (!card) return undefined;
         const chat = await companionChats.create({ owner: owner(req), characterId: card.id, title: card.name, settings: { model: card.model || null } });
         // A character whose Locker is on gets every new chat locked from its first message.
         const lock = await lockRow(card.id, owner(req)).catch(() => null);
@@ -436,8 +520,8 @@ function createCompanionRoutes(ctx) {
 
     // ── Memory and lorebooks: the panels of a character ─────────────────────
     /** The card a page is about, with the same sharing and 18+ rules as its own page. */
-    async function cardFor(req, res) {
-        const card = await characters.bySlug(req.params.handle, req.params.character);
+    async function cardFor(req, res, where = req.params) {
+        const card = await characters.bySlug(where.handle, where.character);
         if (!card) {
             page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such character', text: 'There is no card at this address.' }) + '</div>') }, 404);
             return null;
@@ -1302,12 +1386,27 @@ function createCompanionRoutes(ctx) {
         return res.redirect(303, '/talk/' + chat.id);
     }
 
+    /**
+     * The character a chat talks to. Your own card; somebody else's through the same gate as its page (sharing, then
+     * 18+), checked again on every turn, so a card its creator has since withdrawn is not talked to any more.
+     */
+    async function chatCard(req, res, chat) {
+        const own = await characters.get(owner(req), chat.character_id);
+        if (own) return own;
+        const card = await characters.byId(chat.character_id);
+        if (!card) {
+            page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such character' }) + '</div>') }, 404);
+            return null;
+        }
+        return await cardFor(req, res, { handle: card.handle, character: card.slug });
+    }
+
     r.get('/talk/:id', async (req, res) => {
         if (!signedIn(req)) return signInPage(req, res, { title: 'Sign in to talk', text: 'Your chat stays in your account.', next: req.originalUrl });
         const chat = await companionChats.get(owner(req), req.params.id);
         if (!chat) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such chat', text: 'It may have been deleted.' }) + '</div>') }, 404);
-        const card = await characters.get(owner(req), chat.character_id);
-        if (!card) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such character' }) + '</div>') }, 404);
+        const card = await chatCard(req, res, chat);
+        if (!card) return undefined;
         return renderChat(req, res, chat, card);
     });
 
@@ -1316,8 +1415,8 @@ function createCompanionRoutes(ctx) {
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
         const chat = await companionChats.get(owner(req), req.params.id);
         if (!chat) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such chat' }) + '</div>') }, 404);
-        const card = await characters.get(owner(req), chat.character_id);
-        if (!card) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such character' }) + '</div>') }, 404);
+        const card = await chatCard(req, res, chat);
+        if (!card) return undefined;
         if (chat.ended_at) return renderChat(req, res, chat, card, { problem: 'This chat ended.', status: 403 });
         const text = String((req.body && req.body.text) || '').slice(0, config.chat.maxChars).trim();
         if (!text) return renderChat(req, res, chat, card, { problem: 'Write something to send.', status: 422 });
@@ -1354,8 +1453,8 @@ function createCompanionRoutes(ctx) {
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
         const chat = await companionChats.get(owner(req), req.params.id);
         if (!chat) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such chat' }) + '</div>') }, 404);
-        const card = await characters.get(owner(req), chat.character_id);
-        if (!card) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such character' }) + '</div>') }, 404);
+        const card = await chatCard(req, res, chat);
+        if (!card) return undefined;
         if (chat.locked) return renderChat(req, res, chat, card, { problem: 'This chat is sealed with your Locker: a sealed message is edited in your browser, not here. Regenerate or send a new message instead.', status: 403 });
         const messageId = String((req.body && req.body.message) || '');
         const messages = await companionChats.messages(chat.id);
@@ -1382,8 +1481,8 @@ function createCompanionRoutes(ctx) {
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
         const chat = await companionChats.get(owner(req), req.params.id);
         if (!chat) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such chat' }) + '</div>') }, 404);
-        const card = await characters.get(owner(req), chat.character_id);
-        if (!card) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such character' }) + '</div>') }, 404);
+        const card = await chatCard(req, res, chat);
+        if (!card) return undefined;
         const messageId = String((req.body && req.body.message) || '');
         const messages = await companionChats.messages(chat.id);
         const original = messages.find((m) => m.id === messageId && m.role === 'user');
@@ -1637,8 +1736,8 @@ function createCompanionRoutes(ctx) {
         if (!sameOrigin(req, config.baseUrl)) return notFromHere(req, res);
         const chat = await companionChats.get(owner(req), req.params.id);
         if (!chat) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such chat' }) + '</div>') }, 404);
-        const card = await characters.get(owner(req), chat.character_id);
-        if (!card) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'chat', title: 'No such character' }) + '</div>') }, 404);
+        const card = await chatCard(req, res, chat);
+        if (!card) return undefined;
         return renderChat(req, res, chat, card, { problem: IMAGE_OFF, status: 422 });
     });
 

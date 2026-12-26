@@ -26,14 +26,15 @@ function createCharacterStore(s) {
             if (!taken) break;
             slug = slugify(rest.slug || name) + '-' + n;
         }
-        await db.prepare('INSERT INTO exchange_characters (id, owner, handle, slug, name, description, personality, scenario, first_message, example_dialogue, avatar_url, rating, age, model, voice, audience, allow_remix, share_id, remix_of, original_author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        await db.prepare('INSERT INTO exchange_characters (id, owner, handle, slug, name, description, personality, scenario, first_message, example_dialogue, avatar_url, rating, age, model, voice, audience, allow_remix, share_id, remix_of, original_author, creator) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
             .run(id, owner, String(handle || '').slice(0, 64), slug, String(name).slice(0, 80),
                 text(rest.description), text(rest.personality), text(rest.scenario), text(rest.first_message),
                 text(rest.example_dialogue), rest.avatar_url ? String(rest.avatar_url) : null,
                 rest.rating === 'adult' ? 'adult' : 'everyone', ageOf(rest.age), rest.model ? String(rest.model).slice(0, 120) : null,
                 rest.voice ? String(rest.voice).slice(0, 120) : null, rest.audience || 'private', rest.allow_remix === false ? false : true,
                 rest.share_id ? String(rest.share_id) : null, rest.remix_of ? String(rest.remix_of) : null,
-                rest.original_author ? String(rest.original_author).slice(0, 64) : null);
+                rest.original_author ? String(rest.original_author).slice(0, 64) : null,
+                rest.creator ? String(rest.creator).slice(0, 64) : null);
         await setTags(id, rest.tags);
         return get(owner, id);
     }
@@ -52,7 +53,7 @@ function createCharacterStore(s) {
 
     async function update(owner, id, rest) {
         const fields = ['name', 'description', 'personality', 'scenario', 'first_message', 'example_dialogue',
-            'avatar_url', 'rating', 'age', 'model', 'voice', 'audience', 'allow_remix', 'remix_of', 'original_author'];
+            'avatar_url', 'rating', 'age', 'model', 'voice', 'audience', 'allow_remix', 'remix_of', 'original_author', 'creator'];
         const sets = [];
         const values = [];
         for (const f of fields) {
@@ -66,7 +67,7 @@ function createCharacterStore(s) {
             else if (f === 'avatar_url') values.push(rest[f] ? String(rest[f]) : null);
             else if (f === 'model' || f === 'voice') values.push(rest[f] ? String(rest[f]).slice(0, 120) : null);
             else if (f === 'remix_of') values.push(rest[f] ? String(rest[f]) : null);
-            else if (f === 'original_author') values.push(rest[f] ? String(rest[f]).slice(0, 64) : null);
+            else if (f === 'original_author' || f === 'creator') values.push(rest[f] ? String(rest[f]).slice(0, 64) : null);
             else values.push(text(rest[f]));
         }
         if (sets.length) {
@@ -86,13 +87,51 @@ function createCharacterStore(s) {
         }
     }
 
+    /**
+     * A card by its id alone, whoever owns it. Never an answer by itself: the caller decides, through the sharing
+     * system and the 18+ gate, whether this reader may see it.
+     */
+    async function byId(id) {
+        const row = await db.prepare('SELECT * FROM exchange_characters WHERE id = ?').get(String(id || ''));
+        return shape(row);
+    }
+
+    /**
+     * Who made a character first, walked back through remix_of to the card nothing was remixed from: `handle` is the
+     * OpenVibe account that made (or brought in) that card, `creator` the name the card itself carries (an imported
+     * card's own creator, else that handle). The stored original_author is only a fallback when the chain is broken:
+     * remixes made before 2026-12 stored the immediate parent there, not the first creator.
+     */
+    async function firstCreator(card) {
+        if (!card) return { handle: '', creator: '' };
+        let at = card;
+        const seen = new Set([String(card.id)]);
+        for (let hops = 0; at.remix_of && hops < 64; hops++) {
+            const parent = await db.prepare('SELECT id, handle, creator, remix_of, original_author FROM exchange_characters WHERE id = ?').get(String(at.remix_of));
+            if (!parent || seen.has(String(parent.id))) break;
+            seen.add(String(parent.id));
+            at = parent;
+        }
+        if (at.remix_of) {
+            const credit = String(at.original_author || at.handle || '');
+            return { handle: credit, creator: String(at.creator || credit) };
+        }
+        return { handle: String(at.handle || ''), creator: String(at.creator || at.handle || '') };
+    }
+
     async function listByOwner(owner) {
         const rows = await db.prepare('SELECT * FROM exchange_characters WHERE owner = ? ORDER BY updated_at DESC').all(owner);
         return rows.map(shape);
     }
 
-    async function allTags(limit = 40) {
-        const rows = await db.prepare('SELECT tag, COUNT(*) AS n FROM exchange_character_tags GROUP BY tag ORDER BY n DESC, tag LIMIT ?').all(limit);
+    /**
+     * The gallery's tags and their counts, over the cards the gallery itself may show: public ones, and 18+ ones only
+     * for a reader with the 18+ confirmation. A private card's tags are its own text and never counted here.
+     */
+    async function allTags(limit = 40, { allowAdult = false } = {}) {
+        const rows = await db.prepare('SELECT t.tag, COUNT(*) AS n FROM exchange_character_tags t JOIN exchange_characters c ON c.id = t.character_id'
+            + " WHERE c.audience = 'public'" + (allowAdult ? '' : " AND c.rating = 'everyone'")
+            + ' GROUP BY t.tag ORDER BY n DESC, t.tag LIMIT ?').all(limit);
         return rows.map((r) => ({ tag: r.tag, n: Number(r.n) || 0 }));
     }
 
@@ -138,7 +177,7 @@ function createCharacterStore(s) {
         return rows.map((r) => r.tag);
     }
 
-    return { create, get, bySlug, update, listByOwner, gallery, allTags, addView, countRemixes, tagsOf, setTags, SORTS };
+    return { create, get, bySlug, byId, firstCreator, update, listByOwner, gallery, allTags, addView, countRemixes, tagsOf, setTags, SORTS };
 }
 
 /**
