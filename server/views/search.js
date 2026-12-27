@@ -10,6 +10,7 @@ const kit = require('openvibe-shared/kit');
 const { esc } = require('../render/html');
 const { asset } = require('../render/layout');
 const research = require('./research');
+const { REGIONS, LANGUAGES, watchUnavailable } = require('../search-locale');
 
 // What a picture's reuse rights say, in plain words, from the result's rights (OpenVibe.AI, plan §W.2 step 1). A web
 // discovery result grants nothing; a provider's licence is not an open licence; an open licence names its conditions.
@@ -226,7 +227,7 @@ function decisionsCard(dec, asked) {
     return `<section class="xs-dec" aria-labelledby="xs-dec-h"><h3 id="xs-dec-h">${kit.icon('check')}<span>Decided from the sources</span></h3><ul>${rows}</ul></section>`;
 }
 
-function multiResults(out, engines, { pending = null, answering = false, asked: questions = '' } = {}) {
+function multiResults(out, engines, { pending = null, answering = false, asked: questions = '', locale = {} } = {}) {
     if (!out) return '';
     const rec = out.receipt || {};
     const names = (ids) => (ids || []).map((id) => nameOf({ id })).join(', ');
@@ -267,7 +268,7 @@ function multiResults(out, engines, { pending = null, answering = false, asked: 
     }
     // Watch for new results (plan AD.34 item 6): the same words, once a day, the person told of what is new.
     const asked = (q.asked || [])[0];
-    const watch = asked ? `<form method="post" action="/search/watch" class="xs-watch"><input type="hidden" name="q" value="${esc(asked)}">${kit.button({ label: 'Watch for new results', type: 'submit', icon: 'bell', kind: 'quiet' })}<small>Once a day, you are told of results not shown before.</small></form>` : '';
+    const watch = asked && (locale.region || locale.language) ? `<p class="xs-note">${esc(watchUnavailable)}</p>` : asked ? `<form method="post" action="/search/watch" class="xs-watch"><input type="hidden" name="q" value="${esc(asked)}">${kit.button({ label: 'Watch for new results', type: 'submit', icon: 'bell', kind: 'quiet' })}<small>Once a day, you are told of results not shown before.</small></form>` : '';
     return `<div class="xs-multi">${like}${answer}${decided}<p class="xs-receipt">${esc(line)}</p>${watch}`
         + (also.length ? `<p class="xs-also"><span>Also searched</span>${also.map((x) => `<em>${esc(x)}</em>`).join('')}</p>` : '')
         + (rows ? `<ol class="xs-hits">${rows}</ol>` : '<p class="xs-note">Nothing found.</p>')
@@ -275,9 +276,9 @@ function multiResults(out, engines, { pending = null, answering = false, asked: 
 }
 
 /** The same search from code: three lines (the owner sent Linkup's "3 lines of code" ad, 11-20). */
-function codeCard(q, depth, answer, apiBase) {
+function codeCard(q, depth, answer, apiBase, locale = {}) {
     const base = String(apiBase || 'https://api.openvibe.exchange').replace(/\/+$/, '');
-    const body = { q: q || 'who raised a Series A this week?', depth: depth || 'standard', ...(answer ? { output: 'answer' } : {}) };
+    const body = { q: q || 'who raised a Series A this week?', depth: depth || 'standard', ...(answer ? { output: 'answer' } : {}), ...locale };
     const json = JSON.stringify(body);
     const curl = `curl ${base}/v1/search -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" -d '${json.replace(/'/g, "'\\''")}'`;
     const js = `const r = await fetch('${base}/v1/search', { method: 'POST',\n  headers: { Authorization: \`Bearer \${key}\`, 'Content-Type': 'application/json' },\n  body: JSON.stringify(${json}) });`;
@@ -345,6 +346,8 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
 
     const field = (name, label, type = 'text', extra = '') => `<label class="xs-field"><span>${label}</span><input name="${name}" type="${type}" ${extra} value="${esc(query[name] || '')}"></label>`;
     const select = (name, label, values) => `<label class="xs-field"><span>${label}</span><select name="${name}"><option value="">Any</option>${values.map((v) => `<option value="${esc(v[0])}"${query[name] === v[0] ? ' selected' : ''}>${esc(v[1])}</option>`).join('')}</select></label>`;
+    const locale = kind === 'web' ? Object.fromEntries(['region', 'language'].filter(k => query[k]).map(k => [k, query[k]])) : {};
+    const localeFields = `<div class="xs-pair">${select('region', 'Region', REGIONS)}${select('language', 'Language', LANGUAGES)}<p class="xs-note xs-field--wide">Web results are limited to the chosen region and language. Only engines that can honour the choices may answer.</p></div>`;
     const filters = kind === 'images'
         ? select('size', 'Size', [['small', 'Small (under 800 px)'], ['medium', 'Medium (800 to 1999 px)'], ['large', 'Large (2000 px and up)']])
             + select('orientation', 'Orientation', [['landscape', 'Landscape'], ['portrait', 'Portrait'], ['square', 'Square']])
@@ -357,7 +360,7 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
             + `<label class="xs-check"><input type="checkbox" name="safe_search" value="strict"${query.safe_search ? ' checked' : ''}><span>Strict safe search only</span></label>`
         : kind === 'icons'
             ? field('set', 'Icon set', 'text', 'placeholder="lucide"') + select('style', 'Style', [['any', 'Any'], ['line', 'Line'], ['solid', 'Solid']]) + field('license', 'Licence')
-            : select('freshness', 'Freshness', [['day', 'Past day'], ['month', 'Past month'], ['year', 'Past year']])
+            : localeFields + select('freshness', 'Freshness', [['day', 'Past day'], ['month', 'Past month'], ['year', 'Past year']])
                 + `<label class="xs-check"><input type="checkbox" name="safe_search" value="strict"${query.safe_search ? ' checked' : ''}><span>Strict safe search only</span></label>`
                 + field('from', 'Published after', 'date') + field('to', 'Published before', 'date')
                 + field('include', 'Only these sites', 'text', 'placeholder="example.com, docs.example.org" autocomplete="off"')
@@ -370,7 +373,7 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
                 + `<label class="xs-field xs-field--wide"><span>What it is for</span><textarea name="objective" rows="2" maxlength="1000" placeholder="The task behind the search: what should rank first, what to pull out">${esc(query.objective || '')}</textarea><small>Steers which pages rank first and how the answer is written.</small></label>`
                 + `<label class="xs-field xs-field--wide"><span>Questions to decide</span><textarea name="decide" rows="3" maxlength="4000" placeholder="One per line, answered yes or no from the sources: Is it open on Sundays?">${esc(query.decide || '')}</textarea><small>Each gets yes, no or not sure, how sure, and the sources it rests on.</small></label>`;
     const filterCount = Object.keys(FILTERS[kind].reduce((a, [key]) => ({ ...a, [key]: query[key] }), {})).filter((key) => query[key]).length
-        + (kind === 'web' ? ['from', 'to', 'include', 'exclude', 'more', 'must', 'mustnot', 'similar', 'objective', 'decide'].filter((k) => query[k]).length : 0);
+        + (kind === 'web' ? ['region', 'language', 'from', 'to', 'include', 'exclude', 'more', 'must', 'mustnot', 'similar', 'objective', 'decide'].filter((k) => query[k]).length : 0);
 
     const groups = GROUPS.map(([groupKind, label]) => {
         const rows = engines.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(groupKind));
@@ -429,8 +432,8 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
             // What kind of page (search v2's category): one row of chips that scrolls sideways on a phone.
             + `<fieldset class="xs-cats" data-ov-scroll="strip"><legend class="ex-sr">What kind of page</legend>${CATEGORY_CHIPS.map(([k, l]) => `<label><input ${F} type="radio" name="category" value="${k}"${String(query.category || '') === k ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('')}</fieldset></div>` : '')
         + `<div id="xs-working" class="xs-working"></div>`
-        + `<div id="xs-live">${liveBlock({ q: query.q, kind, dive, out: searched || query.note ? `${query.note ? (query.noteOk ? `<p class="xs-note is-ok" role="status">${kit.icon('check')}<span>${esc(query.note)}</span></p>` : `<p class="xs-note">${esc(query.note)}</p>`) : ''}${multi ? multiResults(multi, engines, { asked: query.decide }) : resultHead + resultRows(found, engines, query)}` : '' })}</div>`
-        + (kind === 'web' ? `<div id="xs-code">${codeCard(query.q, depth === 'instant' ? 'fast' : depth, !!query.answer, apiBase)}</div>` : '')
+        + `<div id="xs-live">${liveBlock({ q: query.q, kind, dive, out: searched || query.note ? `${query.note ? (query.noteOk ? `<p class="xs-note is-ok" role="status">${kit.icon('check')}<span>${esc(query.note)}</span></p>` : `<p class="xs-note">${esc(query.note)}</p>`) : ''}${multi ? multiResults(multi, engines, { asked: query.decide, locale }) : resultHead + resultRows(found, engines, query)}` : '' })}</div>`
+        + (kind === 'web' ? `<div id="xs-code">${codeCard(query.q, depth === 'instant' ? 'fast' : depth, !!query.answer, apiBase, locale)}</div>` : '')
         + `<form id="xs-form" method="post" action="/search" class="xs-form" data-working-in="#xs-working" data-stream="/search/stream"${query.autorun ? ' data-autorun="1"' : ''}>`
         + (kind === 'web' ? `<script src="${asset('js/search-stream.js')}" defer></script>` : '')
         + `<details class="xs-opts"${optsOpen ? ' open' : ''}><summary><span>Engine, cap and filters</span><small>${esc(optsWords)}</small></summary><div class="xs-opts-body">`

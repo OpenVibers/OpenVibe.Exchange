@@ -31,6 +31,7 @@ for a person — and keeps only two things of its own: a person's chats and thei
 | `/uncensored` | The 18+ gate on the account, the abliterated models and the hard floor. |
 | `/ai` | Which OpenVibe products run which models through the same router, and what each costs a day, with the product's own mark. |
 | `/status` | Uptime per offer, the model changelog and incidents. |
+| `/search` | Web search accepts strict region and language choices alongside the existing search limits; receipt-confirmed results only, preserved in linked searches. |
 | `/code` | GitHub repositories through OpenVibe.Sources: a deep repository search, Trending today / This week / Hot / New / Top, twelve language chips and one card per repository (stars, the week's gain, forks, language, topics, updated). `/api/v1/code/repos` and `/api/v1/code/search` are its public JSON. |
 | `/decisions` | OpenVibe.AI's Decisions API: yes/no (`noul`), one-of-a-list (`choice`) and rubric (`score`) questions about one input, a full request and answer, and who answers — Google's `gemini-decision-1` when a Gemini key is set, otherwise the router's cheapest structured model with `calibrated: false`. |
 
@@ -92,9 +93,9 @@ client-credentials token work. See [.env.example](.env.example).
 AGPL-3.0-only. See [LICENSE](LICENSE).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.512.0
-- openvibe-sdk: v0.259.0
-- openvibe-shared: v4.547.0
+- openvibe-contracts: v0.513.0
+- openvibe-sdk: v0.260.0
+- openvibe-shared: v4.549.0
 - openvibe-publishing: v1.18.0
 <!-- versions:end -->
 
@@ -103,3 +104,8 @@ Automatic for a rental; Most private and On my machine explain when a Link/OpenV
 is required. The preview uses AI's cached public GPU quote API and never takes a Balance hold.
 Provider keys, monthly caps, provisioning and the journal remain in AI; desktop/browser pools
 and their operator view remain in Run. The Exchange keeps no provider credentials.
+
+
+### Search locale limits
+
+The web search form carries a country's two-letter region and a language's two-letter code into the existing search request; a linked search retains both, and Exchange withholds results if AI does not confirm the choices in its receipt. The same checked limit shape can be used for monitor-backed Find feed configuration without running or enabling a feed. The legacy daily watch only saves words: locale-constrained watches stay unavailable until AI's Find feed search allowlist supports both fields and the existing separately reviewed feed switch is enabled.
