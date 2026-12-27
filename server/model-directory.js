@@ -68,9 +68,11 @@ const PROVIDER_NAMES = { gemini: 'Google Gemini', google: 'Google', huggingface:
     openrouter: 'OpenRouter', deepseek: 'DeepSeek', mistral: 'Mistral', xai: 'xAI', meta: 'Meta', arena: 'LMArena' };
 /** A provider's name and its note: "OpenRouter (the last fallback)" → OpenRouter + "the last fallback". */
 function providerOf(m) {
-    const raw = String(m.provider_name || PROVIDER_NAMES[String(m.provider || '').toLowerCase()] || m.provider || 'Other');
+    const given = String(m.provider_name || '').trim() || PROVIDER_NAMES[String(m.provider || '').toLowerCase()];
+    const raw = String(given || m.provider || 'Other');
     const hit = raw.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
-    return hit ? { name: hit[1], note: hit[2] } : { name: raw, note: '' };
+    // `named`: the maker's own spelling (supplied or known), not the bare provider id it fell back to.
+    return { ...(hit ? { name: hit[1], note: hit[2] } : { name: raw, note: '' }), named: Boolean(given) };
 }
 const STATUSES = ['available', 'preview', 'spotted', 'retired'];
 const STATUS_LABEL = { all: 'All', available: 'Available', preview: 'Preview', spotted: 'Spotted', retired: 'Retired' };
@@ -123,7 +125,9 @@ function directoryList(models, query = {}, activeSlugs = [], presentation = {}) 
     for (const m of rows) {
         const p = providerOf(m);
         const groupKey=p.name.toLowerCase();
-        const g = groups.get(groupKey) || { name: p.name, note: p.note, provider: m.provider, rows: [], callable: 0, kinds: new Set() };
+        const g = groups.get(groupKey) || { name: p.name, named: p.named, note: p.note, provider: m.provider, rows: [], callable: 0, kinds: new Set() };
+        // A supplied spelling ("Claude") names the fold over a bare id ("claude"), whichever row comes first.
+        if (p.named && !g.named) { g.name = p.name; g.named = true; }
         if (!g.note && p.note) g.note = p.note;
         g.rows.push(m); if (callable(m)) g.callable++;
         for (const [k] of modelKinds(m)) g.kinds.add(k);
@@ -175,7 +179,7 @@ function directoryList(models, query = {}, activeSlugs = [], presentation = {}) 
         + [...stacks].map(([sid,kinds])=>`<symbol id="xr-cap-${sid}" viewBox="0 0 ${kinds.length*17} 15">${kinds.map(([k],i)=>`<use href="#xr-g-${k}" x="${i*17}" width="15" height="15"/>`).join('')}</symbol>`).join('');
     const capLabels=[...stacks].map(([id,shown])=>`<span id="xr-l${id}">${esc(shown.map(([,name]) => name).join(', '))}</span>`).join('');
     if(presentation.folded)return `<div class="xr xr-folded">${symbols?`<svg aria-hidden="true" width="0" height="0" class="xr-symbols">${symbols}</svg><div hidden>${capLabels}</div>`:''}${query.sort?cards:`<div class="xr-groups${list.length>12?' xr-many':''}">${cards}</div>`}</div>`;
-    return `<section class="ex-wrap xr" aria-labelledby="directory-more"><div class="xr-head"><h2 id="directory-more">More models in the registry</h2><p>Every model a provider lists, routed or not: ${counts.all.toLocaleString('en-US')} from ${new Set(pool.map(m=>providerOf(m).name)).size} providers. Prices per million tokens (input / output); availability and prices are dated at their sources.</p></div>`
+    return `<section class="ex-wrap xr" aria-labelledby="directory-more"><div class="xr-head"><h2 id="directory-more">More models in the registry</h2><p>Every model a provider lists, routed or not: ${counts.all.toLocaleString('en-US')} from ${new Set(pool.map(m=>providerOf(m).name.toLowerCase())).size} providers. Prices per million tokens (input / output); availability and prices are dated at their sources.</p></div>`
         + `<nav class="xr-tabs" data-ov-scroll="strip" aria-label="Model status">${tabs}</nav>${jumps?`<nav class="ex-chips xr-jump" aria-label="Jump to a maker by first letter" data-ov-scroll="strip">${jumps}</nav>`:''}${symbols?`<svg aria-hidden="true" width="0" height="0" class="xr-symbols">${symbols}</svg><div hidden>${capLabels}</div>`:''}`
         + (list.length?`<div class="xr-groups${list.length>12?' xr-many':''}">${cards}</div>`:'<p class="xm-empty">No more models match this search.</p>')+'</section>';
 }

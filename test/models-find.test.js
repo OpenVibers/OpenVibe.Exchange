@@ -44,5 +44,25 @@ const body=async(query={})=>render((await modelsPage({catalog,directory,query}))
  assert.doesNotMatch(native,/Dead route|Pending model|Retired model/);
  const large={models:Array.from({length:104},(_,i)=>({id:'fixture/p'+i,name:'Offline fixture '+i,provider:'acme',status:'preview'}))};const preview=render((await modelsPage({catalog:{models:[]},directory:large})).body);assert.match(preview,/Unavailable to call now <span>104<\/span>/);assert.match(preview,/See all 104 unavailable models/);assert.equal((preview.match(/class="xr-row/g)||[]).length,100);const all=render((await modelsPage({catalog:{models:[]},directory:large,query:{status:'unavailable',sort:'name'}})).body);assert.equal((all.match(/class="xr-row/g)||[]).length,104);assert.doesNotMatch(all,/See all 104/);
  await assert.rejects(()=>body({max_price:'-1'}),/Invalid|between/);await assert.rejects(()=>body({capability:'<script>'}),/Invalid/);
+ // selected-offer-measured-uptime: the row's uptime is the shown offer's own measurement, and unknown is left out.
+ const upCat={models:[row('fixture/up','Uptime fixture',131072,[offer('Cheap','Cheap',.2,.5,300,{uptime:.98}),offer('Slow','Slow',.2,.9,800,{uptime:.55})]),row('fixture/nouptime','No uptime fixture',131072,[offer('Cheap','Cheap',.2,.5,300)])]};
+ const rowOf=(html,name)=>{const at=html.indexOf('>'+name+'</a>');assert.ok(at>0,name+' is listed');return html.slice(at,html.indexOf('</li>',at));};
+ const upPage=async q=>render((await modelsPage({catalog:upCat,directory:{models:[]},query:q})).body);
+ const def=await upPage({});assert.match(rowOf(def,'Uptime fixture'),/Uptime<\/dt><dd>98%<\/dd>/,'default page keeps the cheapest offer\'s uptime');
+ const slow=await upPage({provider:'slow'});assert.match(rowOf(slow,'Uptime fixture'),/Uptime<\/dt><dd>55%<\/dd>/,'a filtered row shows the selected offer\'s uptime, not the default offer\'s');assert.doesNotMatch(rowOf(slow,'Uptime fixture'),/98%/);
+ assert.doesNotMatch(rowOf(def,'No uptime fixture'),/Uptime<\/dt>/,'an unmeasured uptime is left out, never borrowed');
+ // provider-spelling-order: a supplied display spelling wins over an id-only fallback in both orders.
+ const bare={provider:'claude',status:'up',price:{in:1,out:1}},named={provider:'claude',provider_name:'Claude',status:'up',price:{in:2,out:2}};
+ for(const offers of [[bare,named],[named,bare]]){const sp=selection({models:[row('fixture/c','C fixture',null,offers)]},{models:[]},{});
+  assert.deepEqual(sp.spec.fields[0].options.filter(o=>o.value==='claude'),[{value:'claude',label:'Claude'}],'one option, spelled Claude');
+  assert.equal(sp.searchMeta.get('fixture/c').provider,'Claude','the row says Claude');}
+ // The opposite single-provider case: an id spelled "Claude" yields to a supplied lowercase spelling, either order.
+ const capId={provider:'Claude',status:'up',price:{in:1,out:1}},lowName={provider:'claude',provider_name:'claude',status:'up',price:{in:2,out:2}};
+ for(const offers of [[capId,lowName],[lowName,capId]])assert.deepEqual(selection({models:[row('fixture/c','C fixture',null,offers)]},{models:[]},{}).spec.fields[0].options,[{value:'claude',label:'claude'}]);
+ assert.deepEqual(selection({models:[row('fixture/c','C fixture',null,[bare])]},{models:[]},{}).spec.fields[0].options,[{value:'claude',label:'claude'}],'an id alone is still listed');
+ // The registry's twin: the provider option and the unavailable fold both use the supplied spelling in either order.
+ const regBare={id:'fixture/r1',name:'R1 fixture',provider:'claude',status:'preview',price:{}},regNamed={id:'fixture/r2',name:'R2 fixture',provider:'claude',provider_name:'Claude',status:'preview',price:{}};
+ for(const models of [[regBare,regNamed],[regNamed,regBare]]){assert.deepEqual(selection({models:[]},{models},{}).spec.fields[0].options,[{value:'claude',label:'Claude'}]);
+  const page=render((await modelsPage({catalog:{models:[]},directory:{models}})).body);assert.match(page,/class="xr-prov">Claude</);assert.doesNotMatch(page,/class="xr-prov">claude</);}
  console.log('models-find: native GET, provider spelling/dedup, intersected filters/offer/sort, default fold/availability, URL round trip passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

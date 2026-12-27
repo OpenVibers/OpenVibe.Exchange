@@ -13,22 +13,24 @@ const provider = o => {
     // Never expose private machine/operations labels as filter choices.
     if (o.trust === 'community') return { value:'community', label:'A community machine' };
     const label = providerLabel(o);
-    return { value:label === 'OpenVibe' ? 'openvibe' : key(o.provider || label), label };
+    // `named`: the offer supplied its display spelling; a label that is only the provider id yields to it.
+    return { value:label === 'OpenVibe' ? 'openvibe' : key(o.provider || label), label, named:label === 'OpenVibe' || String(o.provider_name || '').trim() !== '' };
 };
-const registryProvider = m => ({ value:key(m.provider || providerOf(m).name), label:providerOf(m).name });
+const registryProvider = m => { const p=providerOf(m); return { value:key(m.provider || p.name), label:p.name, named:p.named }; };
 function specFor(live, missing, query) {
     const providers = new Map(), makers = new Map();
-    const add = (map, value, label) => { if(value && label && !map.has(value)) map.set(value, { value, label }); };
-    for (const m of live) { for(const o of m.offers || []) if(availableOffer(o)){const p=provider(o);add(providers,p.value,p.label);}
+    // The first supplied spelling wins over any id-only fallback, in either order; an id-only label is kept only alone.
+    const add = (map, value, label, named = true) => { const had=map.get(value); if(value && label && (!had || named && !had.named)) map.set(value, { value, label, named }); };
+    for (const m of live) { for(const o of m.offers || []) if(availableOffer(o)){const p=provider(o);add(providers,p.value,p.label,p.named);}
         add(makers,key(m.family),m.family); }
-    for (const m of missing) { const p=registryProvider(m);add(providers,p.value,p.label);add(makers,key(m.family),m.family); }
+    for (const m of missing) { const p=registryProvider(m);add(providers,p.value,p.label,p.named);add(makers,key(m.family),m.family); }
     // Keep an unmatched bookmarked choice visible and selected, rather than widening it to all providers.
     const requested = name => (Array.isArray(query[name]) ? query[name] : [query[name]]).flatMap(v=>String(v||'').split(',')).map(key).filter(Boolean);
     for(const p of requested('provider')) if(!providers.has(p)) {
         const match=[...providers.values()].find(o=>key(o.label)===p); if(!match)add(providers,p,'Unlisted provider');
     }
     const maker = key(query.maker || query.family); if(maker && !makers.has(maker)) add(makers,maker,'Unlisted maker');
-    const sorted = map => [...map.values()].sort((a,b)=>a.label.localeCompare(b.label,'en',{sensitivity:'base'}));
+    const sorted = map => [...map.values()].map(({value,label})=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label,'en',{sensitivity:'base'}));
     return { action:'/models', label:'Search models', placeholder:'Find models', resultLabel:'models', storageKey:'exchange-models-find',
         visibleFields:7, history:false, fields:[
             {id:'provider',label:'Provider',kind:'many',icon:'globe',options:sorted(providers)},
@@ -106,7 +108,7 @@ function selection(catalog,directory,query={},ratings=[]) {
         const m=byId.get(r.model);const offers=m.offers;
         // Sort by the measured offer that is actually shown; never quote a down or out-of-filter offer.
         const chosen=[...offers].sort((a,b)=>v.sort==='speed'||params.intent.fast?(known(a.speed?.p50_ms)??Infinity)-(known(b.speed?.p50_ms)??Infinity):(known(a.price?.out)??Infinity)-(known(b.price?.out)??Infinity))[0];
-        searchMeta.set(r.model,{...r,offer:chosen,provider:spec.fields[0].options.find(p=>p.value===provider(chosen).value)?.label||provider(chosen).label,price:chosen.price||null,speed:chosen.speed||null});return m;
+        searchMeta.set(r.model,{...r,offer:chosen,provider:spec.fields[0].options.find(p=>p.value===provider(chosen).value)?.label||provider(chosen).label,price:chosen.price||null,speed:chosen.speed||null,uptime:known(chosen.uptime)});return m;
     });
     if(v.sort&&v.sort!=='quality')up.sort(order(v,m=>known(searchMeta.get(modelId(m))?.price?.out),m=>known(searchMeta.get(modelId(m))?.speed?.p50_ms)));
     let down=missing.filter(m=>modelMatches(m,v)&&(!v.provider||v.provider.includes(registryProvider(m).value))&&!v.gpu&&v.max_speed_ms==null&&priceMatches({in:m.price?.input_per_million,out:m.price?.output_per_million},v)&&(!q||`${m.name} ${modelId(m)} ${m.family||''} ${registryProvider(m).label}`.toLowerCase().includes(q.toLowerCase())));

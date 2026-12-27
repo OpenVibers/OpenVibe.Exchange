@@ -79,7 +79,8 @@ function table(models, searchMeta = null, options = {}) {
         const matchedOffer = match && (offers.includes(match.offer) ? match.offer : offers.find((a) => a.provider === match.provider || a.provider_name === match.provider));
         const found = matchedOffer ? match : null;
         const stale = Boolean(match && !matchedOffer);
-        const o = found ? { price: found.price, speed: found.speed, provider_name: found.provider, fixed_price: matchedOffer.fixed_price } : stale ? {} : best(m);
+        // Its uptime is the matched offer's own measurement (unknown stays unknown, never another offer's figure).
+        const o = found ? { price: found.price, speed: found.speed, uptime: matchedOffer === match.offer && found.uptime !== undefined ? found.uptime : matchedOffer.uptime, provider_name: found.provider, fixed_price: matchedOffer.fixed_price } : stale ? {} : best(m);
         const quote = found ? matchedOffer : o;
         const badges = [
             !offers.length ? kit.badge('Unavailable') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
