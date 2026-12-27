@@ -132,16 +132,13 @@ function directoryList(models, query = {}, activeSlugs = []) {
     const order = m => STATUSES.indexOf(m.status);
     const list = [...groups.values()].sort((a,b) => b.callable-a.callable || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
     const narrowed = Boolean(query.q || query.provider) || (rows.length <= 40 && list.length <= 12);
-    const letters = new Set(), stacks = new Map(), labels = new Map();
+    const letters = new Set(), stacks = new Map();
     const row = (m, unpriced) => {
         const ctx = tokens(m.context_window), [input, output] = pricesOf(m), use = callable(m);
-        const kinds = modelKinds(m);
-        const label = kinds.map(([,name])=>name).join(', ');
-        const indices = kinds.map(([k])=>CAPABILITIES.findIndex(([id])=>id===k));
-        const shown = kinds.slice(0,3), sid = indices.slice(0,3).join(''), lid = indices.join('');
-        if(shown.length && !stacks.has(sid)) stacks.set(sid, shown);
-        if(shown.length && !labels.has(lid)) labels.set(lid,label);
-        const signs = shown.length ? `<svg class="xr-caps" width="${shown.length*17}" viewBox="0 0 ${shown.length*17} 15" role="img" aria-labelledby="xr-l${lid}"><use href="#xr-cap-${sid}"/></svg>` : '';
+        const shown = modelKinds(m).slice(0, 3);
+        const sid = shown.map(([key]) => CAPABILITIES.findIndex(([id]) => id === key)).join('');
+        if (shown.length && !stacks.has(sid)) stacks.set(sid, shown);
+        const signs = shown.length ? `<svg class="xr-caps" width="${shown.length*17}" viewBox="0 0 ${shown.length*17} 15" role="img" aria-labelledby="xr-l${sid}"><use href="#xr-cap-${sid}"/></svg>` : '';
         const price = unpriced ? '' : input == null && output == null ? '<span class="xr-price">Not priced</span>'
             : `<span class="xr-price">In ${input == null ? '–' : dollars(input)} · Out ${output == null ? '–' : dollars(output)}</span>`;
         return `<li class="xr-row${m.status === 'retired' ? ' is-retired' : ''}"><a href="${href(m.id)}"><span class="xr-model"><b>${esc(m.name)}</b><small>${esc(m.model || String(m.id).split('/').slice(1).join('/') || m.id)}</small></span>`
@@ -151,14 +148,21 @@ function directoryList(models, query = {}, activeSlugs = []) {
     const fold = g => {
         const letter=makerLetter(g.name), jump=letters.has(letter)?'':` id="xr-letter-${letter === '#' ? 'other':letter.toLowerCase()}"`;
         letters.add(letter);
-        const values=g.rows.map(pricesOf), free=values.some(([i,o])=>i===0&&o===0);
-        const outs=values.map(p=>p[1]).filter(v=>v!=null), ins=values.map(p=>p[0]).filter(v=>v!=null);
-        const unpriced=!outs.length&&!ins.length;
-        const figure=free?'<span class="xr-free">free</span>':unpriced?'<span>Not priced</span>':`<span>from ${esc(dollars(Math.min(...(outs.length?outs:ins))))}/M ${outs.length?'out':'in'}</span>`;
+        const values = g.rows.map(pricesOf);
+        const other = values.filter(([input, output]) => input !== 0 || output !== 0);
+        const free = values.length - other.length;
+        const outs = other.map(([,output]) => output).filter(v => v != null);
+        const ins = other.map(([input]) => input).filter(v => v != null);
+        const unpriced = !free && !outs.length && !ins.length;
+        const positiveOut = outs.filter(v => v > 0);
+        const rates = positiveOut.length ? positiveOut : outs.length ? outs : ins;
+        const minimum = rates.length ? Math.min(...rates) : null;
+        const figure = (free ? `<span class="xr-free">${free === values.length ? 'free' : free + ' free'}</span>` : '')
+            + (minimum != null ? `<span>from ${esc(minimum > 0 && dollars(minimum) === '$0' ? '$' + minimum : dollars(minimum))}/M ${outs.length ? 'out' : 'in'}</span>` : unpriced ? '<span>Not priced</span>' : '');
         const kinds=CAPABILITIES.filter(([k])=>g.kinds.has(k)).map(([,label])=>label.toLowerCase());
-        const summary=kinds.length?kinds.join(', '):g.note||'Capabilities not listed';
+        const summary=kinds.length?kinds.join(', '):'Capabilities not listed';
         const sorted=[...g.rows].sort((a,b)=>order(a)-order(b)||String(a.name).localeCompare(String(b.name),'en',{numeric:true,sensitivity:'base'}));
-        return `<details class="xr-group"${jump}${narrowed?' open':''}><summary>${makerMark(g)}<span class="xr-provider"><span class="xr-prov">${esc(g.name)}</span><small class="xr-prov-note">${esc(summary)}</small></span>`
+        return `<details class="xr-group"${jump}${narrowed?' open':''}><summary>${makerMark(g)}<span class="xr-provider"><span class="xr-prov">${esc(g.name)}${g.note ? ' (' + esc(g.note) + ')' : ''}</span><small class="xr-prov-note">${esc(summary)}</small></span>`
             + `<span class="xr-sum"><span class="xr-n">${g.rows.length} ${g.rows.length===1?'model':'models'}</span>${figure}</span></summary><ul class="xr-list">${sorted.map(m=>row(m,unpriced)).join('')}</ul></details>`;
     };
     const cards=list.map(fold).join('');
@@ -167,7 +171,7 @@ function directoryList(models, query = {}, activeSlugs = []) {
     const used=new Map(); for(const kinds of stacks.values()) for(const [key,,icon] of kinds) used.set(key,icon);
     const symbols=[...used].map(([k,icon])=>`<symbol id="xr-g-${k}" viewBox="0 0 24 24">${glyphs.svg(icon,{size:14}).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</symbol>`).join('')
         + [...stacks].map(([sid,kinds])=>`<symbol id="xr-cap-${sid}" viewBox="0 0 ${kinds.length*17} 15">${kinds.map(([k],i)=>`<use href="#xr-g-${k}" x="${i*17}" width="15" height="15"/>`).join('')}</symbol>`).join('');
-    const capLabels=[...labels].map(([id,label])=>`<span id="xr-l${id}">${esc(label)}</span>`).join('');
+    const capLabels=[...stacks].map(([id,shown])=>`<span id="xr-l${id}">${esc(shown.map(([,name]) => name).join(', '))}</span>`).join('');
     return `<section class="ex-wrap xr" aria-labelledby="directory-more"><div class="xr-head"><h2 id="directory-more">More models in the registry</h2><p>Every model a provider lists, routed or not: ${counts.all.toLocaleString('en-US')} from ${new Set(pool.map(m=>providerOf(m).name)).size} providers. Prices per million tokens (input / output); availability and prices are dated at their sources.</p></div>`
         + `<nav class="xr-tabs" data-ov-scroll="strip" aria-label="Model status">${tabs}</nav>${jumps?`<nav class="ex-chips xr-jump" aria-label="Jump to a maker by first letter" data-ov-scroll="strip">${jumps}</nav>`:''}${symbols?`<svg aria-hidden="true" width="0" height="0" class="xr-symbols">${symbols}</svg><div hidden>${capLabels}</div>`:''}`
         + (list.length?`<div class="xr-groups${list.length>12?' xr-many':''}">${cards}</div>`:'<p class="xm-empty">No more models match this search.</p>')+'</section>';

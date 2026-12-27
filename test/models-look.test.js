@@ -11,12 +11,34 @@ assert.match(html,/aria-current="true">Available<span>5<\/span>/);
 assert.ok(!html.includes('Preview alpha')&&!html.includes('Spotted beta')&&!html.includes('Retired cedar'));
 assert.match(html,/href="\/models\?status=all#directory-more">All<span>8<\/span>/);
 assert.ok(html.indexOf('Zeta available one')<html.indexOf('Google paid input'),'more callable models first');
-assert.match(html,/<span class="xr-free">free<\/span>/);
+assert.match(html,/<span class="xr-free">1 free<\/span>/);
 const google=html.match(/<details[^>]*>\s*<summary>[\s\S]*?<\/details>/g).find(x=>x.includes('Google paid input'));
 assert.match(google,/<svg/); assert.ok(google.includes('from $0/M out')&&!google.includes('xr-free'),'zero output with paid input is not called free');
 const unpriced=html.match(/<details[^>]*>\s*<summary>[\s\S]*?<\/details>/g).find(x=>x.includes('Unknown one'));
 assert.equal((unpriced.match(/Not priced/g)||[]).length,1);assert.equal((unpriced.match(/class="xr-price"/g)||[]).length,0);
 assert.match(html,/text, code, pictures/);assert.match(html,/aria-labelledby="xr-l[0-9]+"/);
+// Exercise the maker summary, not matching amounts/capability labels from unrelated rows.
+const offer=(i,input,output,more={})=>row('fixture/'+i,'Fixture','Model '+i,'available',
+    {input_per_million:input,output_per_million:output},more);
+const summaryOf=models=>directoryList(models).match(/<summary>([\s\S]*?)<\/summary>/)[1];
+const mixed=summaryOf(Array.from({length:60},(_,i)=>i<9?offer(i,0,0):i<48?offer(i,.25,.75):offer(i,null,null)));
+assert.match(mixed,/>60 models</);assert.match(mixed,/>9 free</);assert.match(mixed,/>from \$0\.75\/M out</);
+assert.match(summaryOf([offer(0,0,0),offer(1,'0','0')]),/>free</);
+const partial=summaryOf([offer(0,0,0),offer(1,null,null)]);
+assert.match(partial,/>1 free</);assert.doesNotMatch(partial,/>free<|from \$0/);
+const paid=summaryOf([offer(0,.4,1.5),offer(1,.1,.5)]);
+assert.match(paid,/>from \$0\.5\/M out</);assert.doesNotMatch(paid,/xr-free/);
+const caps={provider_name:'Fixture (the last fallback)',modalities:['chat','audio','video','tools']};
+const capPage=directoryList([offer(0,0,0,caps)]);
+for(const extra of [caps,{provider_name:caps.provider_name}]){
+    const head=summaryOf([offer(0,0,0,extra)]);
+    assert.match(head,/<span class="xr-prov">Fixture \(the last fallback\)<\/span>/);
+    assert.equal(head.split('the last fallback').length-1,1);
+}
+const labelId=capPage.match(/role="img" aria-labelledby="([^"]+)"/)[1];
+const stackId=capPage.match(/role="img"[^>]*><use href="#([^"]+)"/)[1];
+assert.equal(capPage.match(new RegExp('<span id="'+labelId+'">([^<]+)</span>'))[1],'Chat, Audio, Video');
+assert.equal((capPage.match(new RegExp('<symbol id="'+stackId+'"[^>]*>(.*?)</symbol>'))[1].match(/<use /g)||[]).length,3);
 const all=directoryList(rows,{status:'all',q:''});
 assert.match(all,/aria-current="true">All<span>8<\/span>/);assert.ok(all.indexOf('Zeta available one')<all.indexOf('Preview alpha'),'available makers before preview/spotted/retired');
 assert.match(all,/Preview alpha[\s\S]*?<span class="xr-use">Details<\/span>/);assert.ok(all.includes('Retired cedar'));
