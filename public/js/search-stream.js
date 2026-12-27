@@ -123,6 +123,10 @@
         const working = document.getElementById('xs-working');
         if (working) working.replaceChildren();
         let finished = false;
+        // Admitted: the server answered with the stream, so the search is under way and may be charged. From here a
+        // dropped connection is said, never retried with a second post: a search with a region or language shows no
+        // results until its final receipt, so "no results on the page" does not mean "nothing ran".
+        let admitted = false;
         try {
             const res = await fetch(form.dataset.stream, {
                 method: 'POST', credentials: 'same-origin', signal: ctl.signal,
@@ -130,6 +134,7 @@
                 body: new URLSearchParams(data),
             });
             if (!res.ok || !/^text\/event-stream/.test(res.headers.get('content-type') || '') || !res.body) throw new Error('no stream');
+            admitted = true;
             const reader = res.body.getReader();
             const decoder = new TextDecoder();
             let buffer = '';
@@ -156,7 +161,9 @@
         } catch (err) {
             if (ctl.signal.aborted) return;
             // The stream could not open (an old browser, a proxy, a sign-in that expired): the whole page instead.
-            if (!finished && !live.querySelector('.xs-hit')) { bypass = true; form.requestSubmit ? form.requestSubmit(button || undefined) : form.submit(); return; }
+            if (!admitted) { bypass = true; form.requestSubmit ? form.requestSubmit(button || undefined) : form.submit(); return; }
+            if (finished) return;
+            if (!live.querySelector('.xs-hit')) { put('<section class="xs-out"><p class="xs-note" role="status">The connection dropped before the search finished, so its results could not be shown. It was not sent again.</p></section>', seen()); return; }
             const out = live.querySelector('.xs-out');
             if (out) { const note = document.createElement('p'); note.className = 'xs-note'; note.textContent = 'The connection dropped before the search finished; these are the results so far.'; out.prepend(note); }
         } finally {
