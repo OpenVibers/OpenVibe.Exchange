@@ -30,7 +30,7 @@ async function modelsPage({ catalog, directory, bench, query = {} }) {
             picked=selection(catalog,directory,query,board?.rows||[]);
         }
     } catch(err) { if(err instanceof RangeError)throw new InvalidSearch(err.message);throw err; }
-    return { title:q?`AI models: ${q}`:'AI Models & LLM Prices', description:'Compare AI models: callable offers, measured speed, context length and provider-listed models.', body:raw(platform.modelsPage({catalog,directory,query,selection:picked})) };
+    return { title:q?`AI models: ${q}`:'AI Models & LLM Prices', description:'Compare AI models and LLM API prices per million tokens: callable offers, measured speed, context length and provider-listed models.', body:raw(platform.modelsPage({catalog,directory,query,selection:picked})) };
 }
 
 module.exports = { InvalidSearch, pricingPage, modelsPage };
