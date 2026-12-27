@@ -106,7 +106,7 @@ function makerMark(g) {
     const tint = Array.from(g.name).reduce((n,c) => (n * 31 + c.codePointAt(0)) >>> 0, 0) % 4;
     return `<span class="xr-mark xr-tint-${tint}" aria-hidden="true">${brand ? brands.svg(brand, { size: 20 }) : esc(Array.from(g.name.trim())[0]?.toUpperCase() || '?')}</span>`;
 }
-function directoryList(models, query = {}, activeSlugs = []) {
+function directoryList(models, query = {}, activeSlugs = [], presentation = {}) {
     const active = new Set(activeSlugs);
     const pool = select(models, { ...query, status: '' }).filter(m => !active.has(m.id));
     const requested = String(query.status || '').toLowerCase();
@@ -122,11 +122,12 @@ function directoryList(models, query = {}, activeSlugs = []) {
     const groups = new Map();
     for (const m of rows) {
         const p = providerOf(m);
-        const g = groups.get(p.name) || { name: p.name, note: p.note, provider: m.provider, rows: [], callable: 0, kinds: new Set() };
+        const groupKey=p.name.toLowerCase();
+        const g = groups.get(groupKey) || { name: p.name, note: p.note, provider: m.provider, rows: [], callable: 0, kinds: new Set() };
         if (!g.note && p.note) g.note = p.note;
         g.rows.push(m); if (callable(m)) g.callable++;
         for (const [k] of modelKinds(m)) g.kinds.add(k);
-        groups.set(p.name, g);
+        groups.set(groupKey, g);
     }
     const order = m => STATUSES.indexOf(m.status);
     const list = [...groups.values()].sort((a,b) => b.callable-a.callable || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
@@ -166,13 +167,14 @@ function directoryList(models, query = {}, activeSlugs = []) {
         return `<details class="xr-group"${jump}${narrowed?' open':''}><summary>${makerMark(g)}<span class="xr-provider"><span class="xr-prov">${esc(g.name)}${g.note ? ' (' + esc(g.note) + ')' : ''}</span><small class="xr-prov-note">${esc(summary)}</small></span>`
             + `<span class="xr-sum"><span class="xr-n">${g.rows.length} ${g.rows.length===1?'model':'models'}</span>${figure}</span></summary><ul class="xr-list">${sorted.map(m=>row(m,unpriced)).join('')}</ul></details>`;
     };
-    const cards=list.map(fold).join('');
+    const cards=presentation.folded && query.sort ? `<ul class="xr-list xr-flat">${rows.map(m=>row(m,false)).join('')}</ul>` : list.map(fold).join('');
     const jumps=[...letters].sort((a,b)=>a.localeCompare(b)).map(l=>`<a class="ex-chip" href="#xr-letter-${l==='#'?'other':l.toLowerCase()}">${esc(l)}</a>`).join('');
     // One set of trusted Shared glyphs for all model rows; no repeat of their paths in the document.
     const used=new Map(); for(const kinds of stacks.values()) for(const [key,,icon] of kinds) used.set(key,icon);
     const symbols=[...used].map(([k,icon])=>`<symbol id="xr-g-${k}" viewBox="0 0 24 24">${glyphs.svg(icon,{size:14}).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</symbol>`).join('')
         + [...stacks].map(([sid,kinds])=>`<symbol id="xr-cap-${sid}" viewBox="0 0 ${kinds.length*17} 15">${kinds.map(([k],i)=>`<use href="#xr-g-${k}" x="${i*17}" width="15" height="15"/>`).join('')}</symbol>`).join('');
     const capLabels=[...stacks].map(([id,shown])=>`<span id="xr-l${id}">${esc(shown.map(([,name]) => name).join(', '))}</span>`).join('');
+    if(presentation.folded)return `<div class="xr xr-folded">${symbols?`<svg aria-hidden="true" width="0" height="0" class="xr-symbols">${symbols}</svg><div hidden>${capLabels}</div>`:''}${query.sort?cards:`<div class="xr-groups${list.length>12?' xr-many':''}">${cards}</div>`}</div>`;
     return `<section class="ex-wrap xr" aria-labelledby="directory-more"><div class="xr-head"><h2 id="directory-more">More models in the registry</h2><p>Every model a provider lists, routed or not: ${counts.all.toLocaleString('en-US')} from ${new Set(pool.map(m=>providerOf(m).name)).size} providers. Prices per million tokens (input / output); availability and prices are dated at their sources.</p></div>`
         + `<nav class="xr-tabs" data-ov-scroll="strip" aria-label="Model status">${tabs}</nav>${jumps?`<nav class="ex-chips xr-jump" aria-label="Jump to a maker by first letter" data-ov-scroll="strip">${jumps}</nav>`:''}${symbols?`<svg aria-hidden="true" width="0" height="0" class="xr-symbols">${symbols}</svg><div hidden>${capLabels}</div>`:''}`
         + (list.length?`<div class="xr-groups${list.length>12?' xr-many':''}">${cards}</div>`:'<p class="xm-empty">No more models match this search.</p>')+'</section>';
@@ -192,4 +194,4 @@ function directoryDetail(m) {
 ${m.retired_at ? `<dt>Retired</dt><dd>${esc(m.retired_at)}</dd>` : ''}</dl>
 ${m.sources?.length ? `<h2>Sources</h2><ul>${m.sources.map(s => `<li>${link(s.url)} · seen ${esc(s.observed_at || 'date not listed')}</li>`).join('')}</ul>` : ''}</div>`;
 }
-module.exports = { href, select, withLiveCatalog, directoryList, directoryDetail };
+module.exports = { href, select, withLiveCatalog, directoryList, directoryDetail, providerOf };

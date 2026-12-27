@@ -59,7 +59,7 @@
     display: grid;
     gap: 6px;
 }
-.xp form:not(.ovk-find) {
+.xp form:not(.ovk-find):not(.ov-find):not(.ov-find-native) {
     display: grid;
     gap: 16px;
     max-width: 640px;
@@ -256,36 +256,44 @@
     .xm-facts dd { font-size: 1rem; }
 }
 
-/* ── /models: the search and the filters as one block; on a phone the filters are one row that scrolls sideways ── */
-.xm-page { --ex-max: 1280px; gap: 18px; }
-.xm-find { display: grid; gap: 10px; min-width: 0; }
-.xm-find .ovt-composer { width: 100%; max-width: none; margin: 0; justify-self: stretch; }
-.xm-find .ex-chips { margin: 0; }
-.xp .ex-chip { min-height: 36px; gap: 6px; }
-.ex-chip > span { color: var(--ovk-muted); font-variant-numeric: tabular-nums; font-size: .82em; }
-.ex-chip.is-on > span { color: inherit; }
-.ex-chip.is-empty { opacity: .45; cursor: default; }
-@media (max-width: 760px) {
-    .xm-find .ex-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding: 2px 16px; scroll-padding-inline: 16px;
-        -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%); }
-    .xm-find .ex-chips::-webkit-scrollbar { display: none; }
-    .xm-find .ex-chip { flex: 0 0 auto; white-space: nowrap; }
-    /* The model search on a phone is one row, the box and its buttons side by side (UI note #67, Codex 12-09: 204 px
-       of composer, its Options button a 70 px square, before the first model). The composer is a grid; its box and the
-       placeholder line over it share the first column, the buttons take the second. */
-    .xm-find form.ovt-composer { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; row-gap: 0; padding: 6px 6px 6px 12px; }
-    .xm-find form.ovt-composer > :is(textarea, .ovt-ghost) { grid-column: 1; grid-row: 1; }
-    .xm-find form.ovt-composer > textarea { min-height: 44px; height: 44px; max-height: 96px; padding-top: 10px; padding-bottom: 10px; resize: none; }
-    .xm-find form.ovt-composer > .ovt-c-row { grid-column: 2; grid-row: 1; gap: 4px; margin: 0; padding: 0; border: 0; }
-    .xm-find form.ovt-composer > :is(.ovc-files, .ovt-c-note, .ovc-pop) { grid-column: 1 / -1; }
-    .xm-find form.ovt-composer > label.ovt-sr { position: absolute; }
-    .xm-find form.ovt-composer .ovt-c-tools { gap: 4px; }
-    .xm-find form.ovt-composer details.ovt-opts { padding: 0; border: 0; margin: 0; background: none; }
-    .xm-find form.ovt-composer :is(.ovt-opts-btn, .ovt-send) { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; }
-    .xm-find form.ovt-composer .ovt-send > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-    .xm-find form.ovt-composer > .ovt-c-note:empty { display: none; }
+/* /models: the Shared Find form owns search/filter behavior; this is only its local page layout. */
+.xm-page { --ex-max: 1280px; gap:16px; padding-block:16px 0; }
+.xp .xm-heading { margin:0; font-size:clamp(1.35rem,2vw,1.9rem); }
+.xm-find, .xm-find > form { min-width:0; width:100%; max-width:none; }
+.xm-find .ov-find-native { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start; }
+.xm-find .ov-find-native > details { grid-column:1/-1; min-width:0; }
+.xm-find .ov-find-native > label { margin:0; }
+.xm-find .ov-find-native > label input { width:100%; }
+.xm-find .ov-find-native > button { grid-column:2; grid-row:1; margin-top:1.4em; }
+.xm-find .ov-find-native select { width:100%; }
+.xm-find .ov-find { display:grid; grid-template-columns:minmax(240px,1fr) minmax(0,auto); gap:6px; align-items:center; }
+.xm-find .ov-find-bar { width:100%; }
+.xm-find .ov-find .ov-find-query { margin:0; align-self:center; border:0; background:transparent; box-shadow:none; padding:0; }
+.xm-find .ov-find-rail { min-width:0; }
+.xm-find .ov-find-chips { scrollbar-width:none; }
+.xm-find .ov-find-chips::-webkit-scrollbar { display:none; }
+.xm-find .ov-find-live { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.xm-find .ov-find-toolbar > .ov-find-chip { max-width:none; }
+.xm-find .ov-find button.ov-find-chip { padding-inline:8px; }
+.xm-callable { min-width:0; }
+.xm-callable > h2 { font-size:1.05rem; margin:0 0 8px; }
+.xm-callable > h2 > span, .xm-unavailable > summary > span { color:var(--ovk-muted); font-size:.9em; font-variant-numeric:tabular-nums; font-weight:500; }
+.xm-unavailable { min-width:0; border:1px solid var(--ovk-line); border-radius:14px; padding:0 12px; }
+.xm-unavailable > summary { gap:8px; min-height:48px; font-weight:650; cursor:pointer; padding-block:12px; }
+.xm-note { color:var(--ovk-muted); font-size:.9rem; }
+.xm-unavailable .xr-folded { padding:8px 0 12px; width:100%; }
+.xm-unavailable-more { display:inline-flex; align-items:center; min-height:44px; }
+@media (max-width:760px) {
+    .xm-find .ov-find { grid-template-columns:minmax(0,1fr) auto; }
+    .xm-find .ov-find-rail,.xm-find .ov-find-toolbar { display:contents; }
+    .xm-find .ov-find-toolbar > .ov-find-chip { grid-column:2; grid-row:1; font-size:13px; }
+    .xm-find .ov-find-chips { grid-column:1/-1; grid-row:2; }
+    .xm-find .ov-find-chip-set:not([data-set="true"]), .xm-find .ov-find-presets { display:none; }
+    .xm-find .ov-find-chips:not(:has(.ov-find-chip-set[data-set="true"])) { display:none; }
+    .xm-find .ov-find-clear { grid-column:1/-1; grid-row:3; justify-self:end; }
+    .xm-find .ov-find-suggestions { grid-column:1/-1; }
 }
-@media (pointer: coarse) { .xp .ex-chip, .xr .xr-tab { min-height: 44px; } }
+@media (pointer:coarse) { .xp .ex-chip, .xr .xr-tab { min-height:44px; } }
 
 /* ── The registry under /models (Opus, 2026-11-11): providers as folds, a model as one line ──
    A fold's summary is the provider, its note, how many and from what price; open, its models are rows with the name
