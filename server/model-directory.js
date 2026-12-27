@@ -62,8 +62,7 @@ const tokens = (n) => {
 };
 /** "$3/M out": the output price per million tokens, short. */
 const amount = v => (typeof v !== 'number' && typeof v !== 'string') || String(v).trim() === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v);
-const priceFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
-const dollars = v => `$${priceFormat.format(v)}`;
+const { dollars } = require('./render/price');
 // Raw provider ids some registry rows carry instead of a name.
 const PROVIDER_NAMES = { gemini: 'Google Gemini', google: 'Google', huggingface: 'Hugging Face', openai: 'OpenAI', anthropic: 'Anthropic',
     openrouter: 'OpenRouter', deepseek: 'DeepSeek', mistral: 'Mistral', xai: 'xAI', meta: 'Meta', arena: 'LMArena' };
@@ -134,7 +133,7 @@ function directoryList(models, query = {}, activeSlugs = []) {
     const narrowed = Boolean(query.q || query.provider) || (rows.length <= 40 && list.length <= 12);
     const letters = new Set(), stacks = new Map();
     const row = (m, unpriced) => {
-        const ctx = tokens(m.context_window), [input, output] = pricesOf(m), use = callable(m);
+        const ctx = tokens(m.context_window), [input, output] = pricesOf(m);
         const shown = modelKinds(m).slice(0, 3);
         const sid = shown.map(([key]) => CAPABILITIES.findIndex(([id]) => id === key)).join('');
         if (shown.length && !stacks.has(sid)) stacks.set(sid, shown);
@@ -143,7 +142,9 @@ function directoryList(models, query = {}, activeSlugs = []) {
             : `<span class="xr-price">In ${input == null ? '–' : dollars(input)} · Out ${output == null ? '–' : dollars(output)}</span>`;
         return `<li class="xr-row${m.status === 'retired' ? ' is-retired' : ''}"><a href="${href(m.id)}"><span class="xr-model"><b>${esc(m.name)}</b><small>${esc(m.model || String(m.id).split('/').slice(1).join('/') || m.id)}</small></span>`
             + `<span class="xr-meta">${m.status !== 'available' ? `<span class="xr-status is-${esc(m.status)}">${esc(STATUS_LABEL[m.status] || m.status)}</span>` : ''}${signs}${ctx ? `<span>${esc(ctx)} ctx</span>` : ''}${price}</span>`
-            + `<span class="xr-use">${use?'Use':'Details'}</span></a></li>`;
+            // Every row here is outside the live catalogue (activeSlugs), so its link opens the registry's detail page,
+            // which has no call: it says Details, never Use, even when the registry marks it available and routed.
+            + '<span class="xr-use">Details</span></a></li>';
     };
     const fold = g => {
         const letter=makerLetter(g.name), jump=letters.has(letter)?'':` id="xr-letter-${letter === '#' ? 'other':letter.toLowerCase()}"`;
@@ -158,7 +159,7 @@ function directoryList(models, query = {}, activeSlugs = []) {
         const rates = positiveOut.length ? positiveOut : outs.length ? outs : ins;
         const minimum = rates.length ? Math.min(...rates) : null;
         const figure = (free ? `<span class="xr-free">${free === values.length ? 'free' : free + ' free'}</span>` : '')
-            + (minimum != null ? `<span>from ${esc(minimum > 0 && dollars(minimum) === '$0' ? '$' + minimum : dollars(minimum))}/M ${outs.length ? 'out' : 'in'}</span>` : unpriced ? '<span>Not priced</span>' : '');
+            + (minimum != null ? `<span>from ${esc(dollars(minimum))}/M ${outs.length ? 'out' : 'in'}</span>` : unpriced ? '<span>Not priced</span>' : '');
         const kinds=CAPABILITIES.filter(([k])=>g.kinds.has(k)).map(([,label])=>label.toLowerCase());
         const summary=kinds.length?kinds.join(', '):'Capabilities not listed';
         const sorted=[...g.rows].sort((a,b)=>order(a)-order(b)||String(a.name).localeCompare(String(b.name),'en',{numeric:true,sensitivity:'base'}));

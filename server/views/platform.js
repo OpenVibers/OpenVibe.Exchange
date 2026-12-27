@@ -61,7 +61,7 @@ const code = (m) =>
         code: `curl https://api.openvibe.exchange/v1/chat/completions \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model: m || 'openvibe/auto', messages: [{ role: 'user', content: 'Hello' }] })}'`,
     });
 /** "$0.05" / "$0.40": prices per million tokens in a person's terms (free shows as Free). */
-const perM = (v) => (v == null ? '–' : Number(v) === 0 ? 'Free' : `$${Number(v).toLocaleString('en-US', { maximumFractionDigits: 4 })}`);
+const perM = (v) => (v == null ? '–' : Number(v) === 0 ? 'Free' : require('../render/price').dollars(v));
 const dash = (v, unit = '') => (v == null ? '–' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`);
 /**
  * The models as rows (home's popular models and /models): the name and its maker with badges, in / out per million,

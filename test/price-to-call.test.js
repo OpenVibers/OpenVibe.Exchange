@@ -17,8 +17,28 @@ const STEPS = [
 ];
 
 (async () => {
-    const t = await boot({ ai: createFakeAi() });
+    // One registry row the live catalogue does not carry: available, routing on, a rate card below four decimals.
+    const ai = createFakeAi();
+    const listed = ai.directory.bind(ai);
+    const routed = { id: 'parasail/fixture-0', provider: 'parasail', provider_name: 'Parasail', model: 'fixture-0', name: 'Parasail fixture 0',
+        status: 'available', routing_enabled: true, price: { input_per_million: 0.00001, output_per_million: 0.00002 } };
+    ai.directory = async () => { const d = await listed(); return { ...d, models: [...d.models, routed] }; };
+    const t = await boot({ ai });
     try {
+        await check('/models: a row that says Use lands on a call; a registry-only row says Details, with its real price', async () => {
+            const r = await t.get('/models');
+            assert.strictEqual(r.status, 200);
+            const rows = [...r.text.matchAll(/<li class="xr-row[^"]*"><a href="([^"]+)">[\s\S]*?<span class="xr-use">([^<]+)<\/span><\/a><\/li>/g)];
+            const mine = rows.find(([html]) => html.includes('Parasail fixture 0'));
+            assert.ok(mine, 'the registry-only row is listed');
+            assert.ok(mine[0].includes('In $0.00001 · Out $0.00002'), 'its positive prices are not shown as $0');
+            for (const [, href, label] of rows) {
+                const landed = await t.get(href);
+                assert.strictEqual(landed.status, 200, href);
+                if (label === 'Use') assert.ok(landed.text.includes('openvibe.chat/vibe?models='), `${href}: Use lands on a call action`);
+            }
+            assert.strictEqual(mine[2], 'Details', 'the row outside the live catalogue promises no call');
+        });
         for (const path of ['/pricing', '/models']) {
             await check(`${path} links each step with its cap and its approval`, async () => {
                 const r = await t.get(path);
