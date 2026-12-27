@@ -63,6 +63,13 @@
         if (data.get('answer')) u.set('answer', '1');
         if (data.get('free_only')) u.set('free', '1');
         if (data.get('time_limit')) u.set('time', String(data.get('time_limit')));
+        // Preserve both locale limits, including malformed duplicate values: a refresh
+        // must not turn a refused constrained request into a different valid search.
+        for (const key of ['region', 'language']) {
+            const values = typeof data.getAll === 'function' ? data.getAll(key) : [data.get(key)];
+            if (values.length > 1) values.forEach(value => u.append(key, String(value)));
+            else if (values[0] != null && values[0] !== '') u.set(key, String(values[0]));
+        }
         for (const k of ['rewrites', 'second_round', 'pages']) if (data.get(k) != null && data.get(k) !== '') u.set(k, String(data.get(k)));
         u.set('run', '1');
         try { history.replaceState(null, '', `${location.pathname}?${u.toString()}`); } catch { /* the address stays */ }

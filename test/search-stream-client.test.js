@@ -116,6 +116,13 @@ const ev = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
     assert.strictEqual(linked.requests.length, 1, 'a linked search runs once, by itself');
     assert.deepStrictEqual(linked.urls, ['/search?q=lanterns&depth=standard&answer=1&run=1']);
     assert.ok(linked.writes.every((w) => w.startsWith('<p class="xs-note is-ok">Watching</p>')), 'the success line stays above every step');
+    const local = harness({ fields: { q: 'lanterns', kind: 'web', region: 'jp', language: 'ja' }, chunks: [stream] });
+    await local.submit();
+    assert.equal(new URLSearchParams(local.requests[0].body).get('region'), 'jp', 'the real posted form carries the region');
+    assert.deepStrictEqual(local.urls, ['/search?q=lanterns&region=jp&language=ja&run=1'], 'a linked search keeps both limits');
+    const any = harness({ fields: { q: 'lanterns', kind: 'web', region: '', language: '' }, chunks: [stream] });
+    await any.submit();
+    assert.deepStrictEqual(any.urls, ['/search?q=lanterns&run=1'], 'clearing both removes them from the link');
     const quiet = harness({ fields: { q: 'lanterns', kind: 'web' }, chunks: [] });
     await quiet.settle();
     assert.strictEqual(quiet.requests.length, 0, 'without data-autorun nothing runs by itself');
