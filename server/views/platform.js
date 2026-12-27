@@ -141,7 +141,7 @@ const REASONS = [
 ];
 function reasons() {
     return `<section class="xp-features" aria-label="Why OpenVibe.Exchange">${REASONS.map(([icon, title, text, href, label]) =>
-        `<article class="xp-feature" data-ov-reveal><span class="xp-feature-ic" aria-hidden="true">${glyph(icon)}</span><h3>${esc(title)}</h3><p>${esc(text)}</p><a class="xp-feature-a" href="${href}">${esc(label)}<span aria-hidden="true">${glyph('arrow-right')}</span></a></article>`).join('')}</section>`;
+        `<article class="xp-feature" data-ov-reveal><span class="xp-feature-ic" aria-hidden="true">${glyph(icon)}</span><h3>${esc(title)}</h3><p>${esc(text)}</p><a class="xp-feature-a" href="${href}"><span class="xp-link-label">${esc(label)}</span><span aria-hidden="true">${glyph('arrow-right')}</span></a></article>`).join('')}</section>`;
 }
 const QUESTIONS = [
     ['code', 'Can I use my existing client?', 'Yes. Point any OpenAI-compatible client at the Exchange endpoint with your Exchange key; Anthropic-style clients work through /v1/messages.', '/docs', 'Read the docs'],
@@ -254,7 +254,7 @@ const compact = (n) => {
 const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 function homeSection(title, body, more = null) {
     const idOf = `xh-${slug(title)}`;
-    const link = more ? `<a class="xh-more" href="${esc(more.href)}">${esc(more.label)}<span aria-hidden="true">${glyph('arrow-right')}</span></a>` : '';
+    const link = more ? `<a class="xh-more" href="${esc(more.href)}"><span class="xp-link-label">${esc(more.label)}</span><span aria-hidden="true">${glyph('arrow-right')}</span></a>` : '';
     return `<section class="xh-sec" aria-labelledby="${idOf}" data-ov-reveal><header class="xh-sec-h"><h2 id="${idOf}">${esc(title)}</h2>${link}</header>${body}</section>`;
 }
 // The copy button is the bar's own (kit.js copies any [data-ovk-copy]; it shows once copying works), centred in the bar.
