@@ -97,6 +97,7 @@ function renderPage(o) {
     // which paints the bare saved theme: the last painted look (a season, the device's half on Auto) wins over it.
     // theme-loader.js still loads eagerly from shell.page and finishes the look.
     return shell.page({
+        firstPaint: true,
         name: siteName,
         lang: 'en',
         title: o.title || `${siteName}: ${siteTagline}`,
