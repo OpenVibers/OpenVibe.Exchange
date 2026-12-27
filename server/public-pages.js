@@ -26,6 +26,7 @@ const SEARCH_KEYS = ['q', 'capability', 'provider', 'max_price', 'min_price', 'm
  * Throws InvalidSearch for a filter out of range.
  */
 async function modelsPage({ catalog, directory, bench, query = {} }) {
+    const status = String(query.status || 'available').toLowerCase();
     const q = typeof query.q === 'string' ? query.q.slice(0, 120) : '';
     let searchResults = null;
     if (SEARCH_KEYS.some((k) => query[k])) {
@@ -41,7 +42,7 @@ async function modelsPage({ catalog, directory, bench, query = {} }) {
     return {
         title: q ? `AI models: ${q}` : 'AI Models & LLM Prices',
         description: 'Compare every AI model and LLM API price per million tokens: live offers, measured speed, uptime, context length and data policy.',
-        body: raw(platform.modelsPage({ catalog: query.status && query.status !== 'available' ? { ...catalog, models: [] } : catalog, query, searchResults })
+        body: raw(platform.modelsPage({ catalog: ['preview', 'spotted', 'retired'].includes(status) ? { ...catalog, models: [] } : catalog, query, searchResults })
             + require('./model-directory').directoryList((directory && directory.models) || [], query, (catalog.models || []).map((m) => m.slug))),
     };
 }
