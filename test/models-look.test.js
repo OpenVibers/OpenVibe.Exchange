@@ -70,5 +70,5 @@ assert.ok(directoryList(rows,{status:'retired'}).includes('Retired cedar'));asse
 // tiny-positive-price, the twin: the live catalogue's cards above the registry format the same rate card.
 (async()=>{const catalog={models:[{slug:'tiny/one',name:'Tiny one',family:'Tiny',offers:[{provider:'tiny',status:'up',kind:'chat',price:{in:0.00001,out:0.00002}}]}]};
     const page=render((await modelsPage({catalog,directory:{models:[]},query:{}})).body);
-    assert.match(page,/In \/ out per M<\/dt><dd>\$0\.00001 \/ \$0\.00002<\/dd>/,'the catalogue card shows the positive prices, not $0');
+    assert.match(page,/Price in \/ out<\/dt><dd[^>]*>\$0\.00001 \/ \$0\.00002<\/dd>/,'the catalogue card shows the positive prices, not $0');
     console.log('models look: tiny positive prices on catalogue cards passed');})().catch(e=>{console.error(e);process.exit(1)});

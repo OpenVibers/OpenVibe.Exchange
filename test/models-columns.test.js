@@ -1,0 +1,26 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { modelsPage } = require('../server/public-pages');
+const { render } = require('../server/render/html');
+const { catalog, directory } = require('./helpers/models-columns-fixture');
+const platform = require('../server/views/platform');
+const expected = ['Price in / out', 'Uptime', 'Speed', 'Context', 'Can do', 'Provider'];
+const html = async (query = {}) => render((await modelsPage({ catalog, directory, query })).body);
+const row = (body, slug) => (body.match(/<li class="xm-row">[\s\S]*?<\/li>/g) || []).find(x => x.includes('/models/fixture%2F' + slug));
+const facts = r => [...r.matchAll(/<dt>([^<]+)<\/dt><dd(?: [^>]*)?>([^<]*)<\/dd>/g)].map(m => [m[1],m[2].replace(/&amp;/g,'&')]);
+(async () => {
+    const page = await html();
+    assert.equal((page.match(/class="xm-column-head"/g) || []).length, 1, 'one fixed-column header on the catalogue');
+    const a = row(page, 'alpha'), b = row(page, 'beta'), c = row(page, 'gamma'), d = row(page, 'delta');
+    for (const r of [a,b,c,d]) assert.deepEqual(facts(r).map(x => x[0]), expected, 'the six cells are always present, including unknowns');
+    assert.deepEqual(facts(a), [['Price in / out','$0.15 / $0.62'],['Uptime','97.8%'],['Speed','1.7 s'],['Context','262K'],['Can do','Vision · Tools · Open weights'],['Provider','Google AI Studio']]);
+    assert.deepEqual(facts(b).slice(0,4), [['Price in / out','Free / Free'],['Uptime','0%'],['Speed','0 ms'],['Context','1M']], 'real zeros are not unknown');
+    assert.deepEqual(facts(c).slice(0,5), [['Price in / out','– / $1.23e-12'],['Uptime','–'],['Speed','–'],['Context','–'],['Can do','–']], 'positive tiny prices never become free; missing facts are quiet dashes');
+    assert.deepEqual(facts(d).slice(0,5).map(x=>x[1]), ['–','–','–','–','–']);
+    assert.match(a, /class="xm-phone-provider"[^>]*>Google AI Studio<\/span>/);
+    assert.match(page, /class="ov-find-native"/);
+    const narrowed = row(await html({ provider:'other', q:'Alpha' }), 'alpha');
+    assert.deepEqual(facts(narrowed).slice(0,3), [['Price in / out','$2 / $3'],['Uptime','55%'],['Speed','800 ms']], 'the selected offer supplies every measurable fact');
+    assert.doesNotMatch(platform.table([catalog.models[0]]), /xm-column-head|xm-phone-provider/, 'the home list keeps its existing presentation');
+    console.log('models-columns: fixed headers, all six facts, compact units, zero/unknown/tiny and selected offer passed');
+})().catch(e => { console.error(e); process.exitCode=1; });

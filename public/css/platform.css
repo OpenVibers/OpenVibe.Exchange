@@ -994,3 +994,44 @@ html[data-ov-motion="off"] #xs-live .xs-hit.is-new, html[data-ov-motion="off"] .
 
 /* Task 133 (12-16): Models search fills the 1088px page column (#1940). */
 .xm-page .ovk-find { max-width: none; width: 100%; }
+
+/* Catalogue only: a single column grid for headings and every callable row. Home's shorter list is unchanged. */
+.xm-callable { --xm-row-columns: minmax(174px, 1fr) minmax(0, 4fr) 94px; --xm-fact-columns: minmax(0, 1.42fr) minmax(0, .68fr) minmax(0, .82fr) minmax(0, .78fr) minmax(0, 1.75fr) minmax(0, 1.55fr); }
+.xm-callable .xm-column-head { display: none; }
+.xm-callable .xm-phone-provider { display: none; color: var(--ovk-muted); font-size: .84rem; min-width: 0; overflow-wrap: anywhere; }
+.xm-callable .xm-unknown { color: var(--ovk-muted); font-weight: 400; }
+@media (min-width: 1100px) {
+    .xm-callable .xm-column-head, .xm-callable .xm-row {
+        display: grid; grid-template-columns: var(--xm-row-columns); grid-template-areas: "name facts acts";
+        align-items: center; gap: 10px; padding-inline: 14px 12px; box-sizing: border-box;
+    }
+    .xm-callable .xm-column-head { min-height: 24px; border: 1px solid transparent; color: var(--ovk-muted); font-size: .75rem; }
+    .xm-callable .xm-column-facts, .xm-callable .xm-facts {
+        grid-area: facts; display: grid; grid-template-columns: var(--xm-fact-columns); align-items: center; gap: 8px; min-width: 0;
+    }
+    .xm-callable .xm-column-facts > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .xm-callable .xm-row { height: 56px; min-height: 56px; padding-block: 5px; }
+    .xm-callable .xm-name { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
+    .xm-callable .xm-name > a {
+        flex: 1 1 auto; display: block; min-width: 0; min-height: 44px; line-height: 44px;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .xm-callable .xm-maker { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .xm-callable .xm-badges { flex: 0 1 auto; max-width: 84px; min-width: 0; gap: 2px; }
+    .xm-callable .xm-badges > * { font-size: .68rem; }
+    .xm-callable .xm-facts dt { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .xm-callable .xm-facts dd { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .xm-callable .xm-acts { gap: 6px; }
+}
+@media (max-width: 1099px) {
+    .xm-callable .xm-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name acts" "facts facts"; gap: 6px 10px; padding: 10px 12px; }
+    .xm-callable .xm-name { align-items: center; }
+    .xm-callable .xm-name > a { display: inline-flex; align-items: center; min-width: 0; }
+    .xm-callable .xm-maker { display: none; }
+    .xm-callable .xm-phone-provider { display: inline; }
+    .xm-callable .xm-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .xm-callable .xm-fact-caps { grid-column: span 2; }
+    .xm-callable .xm-fact-provider { display: none; }
+}
+.xm-callable .xm-acts .ovk-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 999px; }
+.xm-callable .xm-acts .ovk-btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
