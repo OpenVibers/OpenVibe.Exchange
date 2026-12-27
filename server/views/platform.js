@@ -68,6 +68,44 @@ const code = (m) =>
 /** "$0.05" / "$0.40": prices per million tokens in a person's terms (free shows as Free). */
 const perM = (v) => (v == null ? '–' : Number(v) === 0 ? 'Free' : require('../render/price').dollars(v));
 const dash = (v, unit = '') => (v == null ? '–' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`);
+// Catalogue rows use short, measured facts without rounding a positive rate to free.
+const compactNumber = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
+const measured = v => (typeof v === 'number' || typeof v === 'string') && String(v).trim() !== ''
+    && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+const compactPrice = value => {
+    const n = measured(value);
+    if (n == null) return '–';
+    if (n === 0) return 'Free';
+    // Keep very small positive prices readable in a single cell, never round them to zero.
+    return '$' + (n < 1e-8 ? n.toPrecision(3).replace(/(\.\d*?[1-9])0+e/, '$1e').replace(/\.0+e/, 'e') : compactNumber.format(n));
+};
+const compactContext = value => {
+    const n = measured(value);
+    if (n == null || n === 0) return null;
+    if (n >= 1e6) return compactNumber.format(n % 1048576 === 0 ? n / 1048576 : n / 1e6) + 'M';
+    if (n >= 1000) return Math.round(n / 1000) + 'K';
+    return String(n);
+};
+const compactSpeed = speed => {
+    const ms = measured(speed?.p50_ms), tokens = measured(speed?.tokens_per_second);
+    if (ms != null) return compactNumber.format(ms >= 1000 ? ms / 1000 : ms) + (ms >= 1000 ? ' s' : ' ms');
+    return tokens == null ? null : compactNumber.format(tokens) + ' tok/s';
+};
+const compactProvider = value => String(value || '').replace(/^Google AI Studio\s*\(Gemini API\)$/i, 'Google AI Studio') || null;
+const MODEL_COLUMNS = [['price', 'Price in / out'], ['uptime', 'Uptime'], ['speed', 'Speed'], ['context', 'Context'], ['caps', 'Can do'], ['provider', 'Provider']];
+function modelColumns(m, o, provider) {
+    const uptime = measured(o.uptime), input = measured(o.price?.in), output = measured(o.price?.out);
+    const can = key => m.capabilities?.[key] === true || (m.modalities || []).some(v => String(v).toLowerCase() === key);
+    const caps = [can('vision') && 'Vision', can('tools') && 'Tools',
+        (m.open_weights === true || can('open_weights')) && 'Open weights',
+        (can('coder') || can('code') || can('coding')) && 'Code', can('json') && 'JSON'].filter(Boolean).join(' · ');
+    return [input == null && output == null ? null : compactPrice(input) + ' / ' + compactPrice(output),
+        uptime == null ? null : dash(uptime * 100) + '%', compactSpeed(o.speed),
+        compactContext(m.context ?? m.context_window), caps || null, provider];
+}
+const columnHead = () => '<li class="xm-column-head" aria-hidden="true"><span>Model</span><div class="xm-column-facts">'
+    + MODEL_COLUMNS.map(([, label]) => '<span>' + esc(label) + '</span>').join('') + '</div><span></span></li>';
+
 /**
  * The models as rows (home's popular models and /models): the name and its maker with badges, in / out per million,
  * uptime and speed with their labels, and Try in Chat / How it ranks as small quiet buttons. Opus, 11-09.
@@ -76,7 +114,7 @@ function table(models, searchMeta = null, options = {}) {
     if (!models.length) return kit.empty({ icon: 'search', title: 'Nothing you can call now matches',
         text: 'The registry below lists every model a provider names, routed or not.',
         action: { href: '/models#directory-more', label: 'See the registry', kind: 'quiet' } });
-    return `<ul class="xm-list">${models.map((m) => {
+    return `<ul class="xm-list">${options.context ? columnHead() : ''}${models.map((m) => {
         const offers = available(m);
         const match = searchMeta && searchMeta.get(id(m));
         // A search row shows the offer the search matched, never a stand-in: the cheapest other offer could be outside
@@ -94,11 +132,19 @@ function table(models, searchMeta = null, options = {}) {
             ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
-        ].filter(Boolean).join(' ');
+        ].filter(Boolean);
         // Only what was measured: a fact with no value is left out, never a dash (the owner, 11-16).
         const fact = (label, value) => (value == null || value === '–' || value === '– / –' ? '' : `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`);
-        return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}">${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${badges ? `<span class="xm-badges">${badges}</span>` : ''}</div>`
-            + `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${options.context && m.context != null && Number.isFinite(Number(m.context)) ? fact('Context', Number(m.context).toLocaleString('en-US')+' tokens') : ''}${options.context ? fact('Can do', [m.capabilities?.vision===true?'Vision':null,m.capabilities?.tools===true?'Tools':null,m.open_weights===true||m.capabilities?.open_weights===true?'Open weights':null].filter(Boolean).join(' · ')||null) : ''}${found?.quality ? fact('Quality', `${dash(found.quality.elo)} Elo · ${found.quality.games} games`) : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`
+        const provider = compactProvider(found ? found.provider : stale ? null : legacy.providerLabel(quote));
+        const columnValues = options.context ? modelColumns(m, o, provider) : null;
+        const facts = options.context ? MODEL_COLUMNS.map(([key, label], i) => {
+            const value = columnValues[i];
+            return `<div class="xm-fact-${key}"><dt>${esc(label)}</dt><dd${value == null ? ' class="xm-unknown" aria-label="Not measured"' : ` title="${esc(value)}"`}>${esc(value ?? '–')}</dd></div>`;
+        }).join('') : null;
+        // The measured quality / task hint remains attached to the model link, without shifting the six fixed cells.
+        const nameHint = options.context ? [m.name, legacy.familyLabel(m), found?.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : '', found?.task_match].filter(Boolean).join(' · ') : null;
+        return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}"${nameHint ? ` title="${esc(nameHint)}"` : ''}>${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${options.context ? `<span class="xm-phone-provider" title="${esc(provider || 'Not measured')}">${esc(provider || '–')}</span>` : ''}${badges.length ? `<span class="xm-badges${badges.length > 3 ? ' xm-badges--wide' : ''}">${badges.join(' ')}</span>` : ''}</div>`
+            + (options.context ? `<dl class="xm-facts">${facts}</dl>` : `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${options.context && m.context != null && Number.isFinite(Number(m.context)) ? fact('Context', Number(m.context).toLocaleString('en-US')+' tokens') : ''}${options.context ? fact('Can do', [m.capabilities?.vision===true?'Vision':null,m.capabilities?.tools===true?'Tools':null,m.open_weights===true||m.capabilities?.open_weights===true?'Open weights':null].filter(Boolean).join(' · ')||null) : ''}${found?.quality ? fact('Quality', `${dash(found.quality.elo)} Elo · ${found.quality.games} games`) : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`)
             + `<p class="xm-acts">${sold(m) ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
     }).join('')}</ul>`;
 }

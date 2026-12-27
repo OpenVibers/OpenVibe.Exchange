@@ -41,7 +41,7 @@ const body=async(query={})=>render((await modelsPage({catalog,directory,query}))
  const q={q:'Alpha',provider:['ACME','Other'],context:'128k',capability:['vision','tools','open_weights'],max_price:'.6',max_speed_ms:'500',status:'available',sort:'speed'};
  const s=pick(q);assert.equal(s.count,1);const encoded=Find.write(s.spec,s.values).toString();assert.deepEqual(pick(Object.fromEntries(new URLSearchParams(encoded))).values,s.values);
  const native=await body(q);assert.match(native,/name="q" value="Alpha"/);assert.match(native,/value="acme" selected>Acme/);assert.match(native,/value="vision" selected>Vision/);assert.match(native,/value="speed" selected>Fastest/);assert.match(native,/value="available" selected>Callable now/);
- assert.match(native,/In \/ out per M<\/dt><dd>\$0\.1 \/ \$0\.1<\/dd>/,'fastest qualifying offer is the displayed quote');
+ assert.match(native,/Price in \/ out<\/dt><dd[^>]*>\$0\.1 \/ \$0\.1<\/dd>/,'fastest qualifying offer is the displayed quote');
  assert.doesNotMatch(native,/Dead route|Pending model|Retired model/);
  const large={models:Array.from({length:104},(_,i)=>({id:'fixture/p'+i,name:'Offline fixture '+i,provider:'acme',status:'preview'}))};const preview=render((await modelsPage({catalog:{models:[]},directory:large})).body);assert.match(preview,/Unavailable to call now <span>104<\/span>/);assert.match(preview,/See all 104 unavailable models/);assert.equal((preview.match(/class="xr-row/g)||[]).length,100);const all=render((await modelsPage({catalog:{models:[]},directory:large,query:{status:'unavailable',sort:'name'}})).body);assert.equal((all.match(/class="xr-row/g)||[]).length,104);assert.doesNotMatch(all,/See all 104/);
  await assert.rejects(()=>body({max_price:'-1'}),/Invalid|between/);await assert.rejects(()=>body({capability:'<script>'}),/Invalid/);
@@ -49,9 +49,9 @@ const body=async(query={})=>render((await modelsPage({catalog,directory,query}))
  const upCat={models:[row('fixture/up','Uptime fixture',131072,[offer('Cheap','Cheap',.2,.5,300,{uptime:.98}),offer('Slow','Slow',.2,.9,800,{uptime:.55})]),row('fixture/nouptime','No uptime fixture',131072,[offer('Cheap','Cheap',.2,.5,300)])]};
  const rowOf=(html,name)=>{const at=html.indexOf('>'+name+'</a>');assert.ok(at>0,name+' is listed');return html.slice(at,html.indexOf('</li>',at));};
  const upPage=async q=>render((await modelsPage({catalog:upCat,directory:{models:[]},query:q})).body);
- const def=await upPage({});assert.match(rowOf(def,'Uptime fixture'),/Uptime<\/dt><dd>98%<\/dd>/,'default page keeps the cheapest offer\'s uptime');
- const slow=await upPage({provider:'slow'});assert.match(rowOf(slow,'Uptime fixture'),/Uptime<\/dt><dd>55%<\/dd>/,'a filtered row shows the selected offer\'s uptime, not the default offer\'s');assert.doesNotMatch(rowOf(slow,'Uptime fixture'),/98%/);
- assert.doesNotMatch(rowOf(def,'No uptime fixture'),/Uptime<\/dt>/,'an unmeasured uptime is left out, never borrowed');
+ const def=await upPage({});assert.match(rowOf(def,'Uptime fixture'),/Uptime<\/dt><dd[^>]*>98%<\/dd>/,'default page keeps the cheapest offer\'s uptime');
+ const slow=await upPage({provider:'slow'});assert.match(rowOf(slow,'Uptime fixture'),/Uptime<\/dt><dd[^>]*>55%<\/dd>/,'a filtered row shows the selected offer\'s uptime, not the default offer\'s');assert.doesNotMatch(rowOf(slow,'Uptime fixture'),/98%/);
+ assert.match(rowOf(def,'No uptime fixture'),/Uptime<\/dt><dd class="xm-unknown"[^>]*>–<\/dd>/,'an unmeasured uptime is a quiet dash, never borrowed');
  // provider-spelling-order: a supplied display spelling wins over an id-only fallback in both orders.
  const bare={provider:'claude',status:'up',access:'AUTHORIZED_WHOLESALE',price:{in:1,out:1}},named={provider:'claude',provider_name:'Claude',status:'up',access:'AUTHORIZED_WHOLESALE',price:{in:2,out:2}};
  for(const offers of [[bare,named],[named,bare]]){const sp=selection({models:[row('fixture/c','C fixture',null,offers)]},{models:[]},{});

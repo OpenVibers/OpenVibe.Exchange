@@ -68,8 +68,9 @@ assert.ok(!/\$0\.10/.test(front), 'the home page never prints the unsold price a
 // 3b. The live / and /models rows (server/views/platform.js, the pages people open): the price is the cheapest sold
 // one, and a model with no sold offer says so, with no price and no Try in Chat.
 const livePlus = model([offer('dashscope', 'UNVERIFIED', 0.01), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5)], 'qwen/qwen3-plus', 'Qwen3 Plus');
+// The name link may carry a title (the /models fixed columns put the quality hint there).
 const liveRows = (html) => Object.fromEntries((html.match(/<li class="xm-row">[\s\S]*?<\/li>/g) || [])
-    .map((li) => [(li.match(/<a href="\/models\/[^"]*">([^<]*)<\/a>/) || [])[1], li]));
+    .map((li) => [(li.match(/<a href="\/models\/[^"]*"[^>]*>([^<]*)<\/a>/) || [])[1], li]));
 for (const [where, html] of [['/', platform.home({ catalog: { models: [unsold, livePlus] }, usage: null, viewer: null })],
     ['/models', platform.modelsPage({ catalog: { models: [unsold, livePlus] } })]]) {
     const rows = liveRows(html);
