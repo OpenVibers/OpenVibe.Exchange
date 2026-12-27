@@ -11,6 +11,15 @@ const catalog = { models: [
     ], { requests_7d: 20000, capabilities: { json: true } }),
     model('gamma', 'Gamma tiny price', null, [offer('other', 'Other Cloud', { in: null, out: .00000000000123456 }, { p50_ms: null })], { requests_7d: 10000 }),
     model('delta', 'Delta unknowns', null, [offer('other', 'Other Cloud', null, null)]),
+    // Three badges: the selected offer is fixed-price, AI says its free tier is paused, the other offer is not free-tier, 18+.
+    model('epsilon', 'Epsilon three badges', 32768, [
+        { ...offer('fixed', 'Fixed Cloud', { in: .1, out: .2 }, { p50_ms: 900 }, .99), fixed_price: true, free_tier: true, free_now: false },
+        { ...offer('other', 'Other Cloud', { in: 1, out: 2 }, { p50_ms: 700 }, .9), free_tier: false },
+    ], { uncensored: true }),
+    // Four badges, the most a row can carry: no price, free tier paused, 18+ and fixed price.
+    model('zeta', 'Zeta four badges', null, [
+        { ...offer('fixed', 'Fixed Cloud', null, null), fixed_price: true, free_tier: true, free_now: false },
+    ], { uncensored: true }),
 ] };
 const directory = { models: [{ id: 'fixture/offline', name: 'Offline example', provider: 'other', provider_name: 'Other Cloud', status: 'preview' }] };
 module.exports = { catalog, directory };

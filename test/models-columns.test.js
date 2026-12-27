@@ -18,6 +18,14 @@ const facts = r => [...r.matchAll(/<dt>([^<]+)<\/dt><dd(?: [^>]*)?>([^<]*)<\/dd>
     assert.deepEqual(facts(c).slice(0,5), [['Price in / out','– / $1.23e-12'],['Uptime','–'],['Speed','–'],['Context','–'],['Can do','–']], 'positive tiny prices never become free; missing facts are quiet dashes');
     assert.deepEqual(facts(d).slice(0,5).map(x=>x[1]), ['–','–','–','–','–']);
     assert.match(a, /class="xm-phone-provider"[^>]*>Google AI Studio<\/span>/);
+    // Three badges stack inside the 56px row; the rare fourth (no price, paused, 18+, fixed) gets a second column.
+    const badgeBox = r => (r.match(/<span class="(xm-badges[^"]*)">/) || [])[1], badgeText = r => [...r.matchAll(/class="ovk-badge[^"]*"[^>]*>([^<]+)</g)].map(x => x[1]);
+    const e = row(page, 'epsilon'), z = row(page, 'zeta');
+    assert.deepEqual(badgeText(e), ['Free paused', '18+', 'Fixed price'], 'selected fixed offer, paused free tier beside a non-free offer, 18+');
+    assert.equal(badgeBox(e), 'xm-badges');
+    assert.deepEqual(badgeText(z), ['Price unknown', 'Free paused', '18+', 'Fixed price']);
+    assert.equal(badgeBox(z), 'xm-badges xm-badges--wide', 'four badges switch to a second column instead of a fourth line');
+    assert.equal(badgeBox(d), 'xm-badges');
     assert.match(page, /class="ov-find-native"/);
     const narrowed = row(await html({ provider:'other', q:'Alpha' }), 'alpha');
     assert.deepEqual(facts(narrowed).slice(0,3), [['Price in / out','$2 / $3'],['Uptime','55%'],['Speed','800 ms']], 'the selected offer supplies every measurable fact');

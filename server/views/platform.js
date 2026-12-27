@@ -126,7 +126,7 @@ function table(models, searchMeta = null, options = {}) {
             ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
-        ].filter(Boolean).join(' ');
+        ].filter(Boolean);
         // Only what was measured: a fact with no value is left out, never a dash (the owner, 11-16).
         const fact = (label, value) => (value == null || value === '–' || value === '– / –' ? '' : `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`);
         const provider = compactProvider(found ? found.provider : stale ? null : legacy.providerLabel(quote));
@@ -137,7 +137,7 @@ function table(models, searchMeta = null, options = {}) {
         }).join('') : null;
         // The measured quality / task hint remains attached to the model link, without shifting the six fixed cells.
         const nameHint = options.context ? [m.name, legacy.familyLabel(m), found?.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : '', found?.task_match].filter(Boolean).join(' · ') : null;
-        return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}"${nameHint ? ` title="${esc(nameHint)}"` : ''}>${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${options.context ? `<span class="xm-phone-provider" title="${esc(provider || 'Not measured')}">${esc(provider || '–')}</span>` : ''}${badges ? `<span class="xm-badges">${badges}</span>` : ''}</div>`
+        return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}"${nameHint ? ` title="${esc(nameHint)}"` : ''}>${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${options.context ? `<span class="xm-phone-provider" title="${esc(provider || 'Not measured')}">${esc(provider || '–')}</span>` : ''}${badges.length ? `<span class="xm-badges${badges.length > 3 ? ' xm-badges--wide' : ''}">${badges.join(' ')}</span>` : ''}</div>`
             + (options.context ? `<dl class="xm-facts">${facts}</dl>` : `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${options.context && m.context != null && Number.isFinite(Number(m.context)) ? fact('Context', Number(m.context).toLocaleString('en-US')+' tokens') : ''}${options.context ? fact('Can do', [m.capabilities?.vision===true?'Vision':null,m.capabilities?.tools===true?'Tools':null,m.open_weights===true||m.capabilities?.open_weights===true?'Open weights':null].filter(Boolean).join(' · ')||null) : ''}${found?.quality ? fact('Quality', `${dash(found.quality.elo)} Elo · ${found.quality.games} games`) : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`)
             + `<p class="xm-acts">${offers.length ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
     }).join('')}</ul>`;

@@ -1017,8 +1017,10 @@ html[data-ov-motion="off"] #xs-live .xs-hit.is-new, html[data-ov-motion="off"] .
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .xm-callable .xm-maker { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .xm-callable .xm-badges { flex: 0 1 auto; max-width: 84px; min-width: 0; gap: 2px; }
-    .xm-callable .xm-badges > * { font-size: .68rem; }
+    /* Up to three badges stack in 13px lines (41px) inside the 44px name line; a fourth starts a second column. */
+    .xm-callable .xm-badges { flex: none; display: grid; grid-auto-rows: 13px; justify-items: start; align-content: center; gap: 1px 3px; max-height: 44px; }
+    .xm-callable .xm-badges--wide { grid-template-rows: repeat(3, 13px); grid-auto-flow: column; }
+    .xm-callable .xm-badges > * { box-sizing: border-box; height: 13px; padding: 0 5px; font-size: .6rem; line-height: 11px; letter-spacing: .02em; }
     .xm-callable .xm-facts dt { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .xm-callable .xm-facts dd { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .xm-callable .xm-acts { gap: 6px; }

@@ -24,7 +24,9 @@ const measure = `(() => {
     const rows=[...document.querySelectorAll('.xm-callable .xm-row')].map(r => {
         const cells=[...r.querySelectorAll('.xm-facts>div')].map(c=>({...rect(c),label:c.querySelector('dt').textContent,value:c.querySelector('dd').textContent,visible:visible(c),overflow:c.querySelector('dd').scrollWidth>c.querySelector('dd').clientWidth,title:c.querySelector('dd').getAttribute('title')}));
         const link=r.querySelector('.xm-name>a'), provider=r.querySelector('.xm-phone-provider'), maker=r.querySelector('.xm-maker');
-        return {h:rect(r).h,cells,link:rect(link),provider:provider.textContent,providerVisible:visible(provider),makerVisible:getComputedStyle(maker).display!=='none',
+        const box=r.getBoundingClientRect(), name=r.querySelector('.xm-name').getBoundingClientRect();
+        const badges=[...r.querySelectorAll('.xm-badges>*')].map(b=>{const q=b.getBoundingClientRect();return {text:b.textContent,top:q.top,bottom:q.bottom,left:q.left,right:q.right,visible:visible(b)}});
+        return {h:rect(r).h,top:box.top,bottom:box.bottom,nameRight:name.right,badges,cells,link:rect(link),provider:provider.textContent,providerVisible:visible(provider),makerVisible:getComputedStyle(maker).display!=='none',
             actions:[...r.querySelectorAll('.xm-acts>a')].map(rect)};
     });
     return {theme:document.documentElement.dataset.themeMode,overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,headerVisible:visible(head),headers:heads.map(n=>({...rect(n),value:n.textContent})),rows,
@@ -43,7 +45,7 @@ const measure = `(() => {
                 await h.eventually(async()=>assert.ok(await p.evaluate("!!document.querySelector('.xm-find .ov-find')")));
                 await p.evaluate('document.fonts.ready.then(()=>true)');
                 const m = await p.evaluate(measure);
-                assert.equal(m.theme, theme); assert.ok(m.overflow <= 1); assert.equal(m.rows.length, 4); assert.equal(m.fold, false); assert.ok(m.form <= 60);
+                assert.equal(m.theme, theme); assert.ok(m.overflow <= 1); assert.equal(m.rows.length, 6); assert.equal(m.fold, false); assert.ok(m.form <= 60);
                 assert.equal(m.headerVisible, width === 1280);
                 assert.deepEqual(m.headers.map(x => x.value), expected);
                 for (const r of m.rows) {
@@ -54,6 +56,10 @@ const measure = `(() => {
                         assert.equal(r.providerVisible, false);
                         assert.ok(r.cells.every((c,i)=>c.visible&&Math.abs(c.x-m.headers[i].x)<1&&Math.abs(c.w-m.headers[i].w)<1),'values align with the common heading grid');
                         assert.ok(r.cells.every(c=>!c.overflow||!!c.title),'ellipsised facts retain their full title');
+                        // three-badges-stay-in-row: every badge, however many, sits inside its 56px row and its name cell.
+                        assert.ok(r.badges.every(b=>b.visible&&b.top>=r.top-0.5&&b.bottom<=r.bottom+0.5),'three-badges-stay-in-row: every badge.bottom <= row.bottom '+JSON.stringify({row:[r.top,r.bottom],badges:r.badges}));
+                        assert.ok(r.badges.every(b=>b.right<=r.nameRight+0.5&&b.right<=r.cells[0].x+0.5),'badges stay left of the first fact column');
+                        assert.ok(r.badges.every((b,i)=>r.badges.every((c,j)=>i===j||b.bottom<=c.top+0.5||c.bottom<=b.top+0.5||b.right<=c.left+0.5||c.right<=b.left+0.5)),'badges never overlap one another');
                     } else {
                         assert.equal(r.providerVisible, true); assert.equal(r.makerVisible, false);
                         assert.deepEqual(r.cells.map(c=>c.visible),[true,true,true,true,true,false]);
@@ -61,6 +67,9 @@ const measure = `(() => {
                         assert.ok(Math.abs(r.cells[0].x-r.cells[3].x)<1&&Math.abs(r.cells[1].x-r.cells[4].x)<1);
                     }
                 }
+                const badgeTexts = m.rows.map(r=>r.badges.map(b=>b.text.trim()));
+                assert.ok(badgeTexts.some(t=>t.length===3&&['Free paused','18+','Fixed price'].every(x=>t.includes(x))),'the three-badge row is rendered with its full text');
+                assert.ok(badgeTexts.some(t=>t.length===4),'the four-badge row is rendered');
                 console.log(width,theme,'row heights',m.rows.map(r=>r.h),'bar',m.form,'header',m.headerVisible,'overflow',m.overflow,'providers',m.rows.map(r=>r.provider));
                 if (process.env.OV_MODELS_COLUMNS_SHOTS && ((width===390&&theme==='dark')||(width===1280&&theme==='light'))) {
                     fs.mkdirSync(process.env.OV_MODELS_COLUMNS_SHOTS, { recursive:true });
@@ -69,6 +78,6 @@ const measure = `(() => {
                 }
             } finally { await p.close(); await context.dispose(); }
         }
-        console.log('models-columns-chrome: fixed 56px columns, phone 3-column facts, 44px actions, Paper/Vibe, no overflow');
+        console.log('models-columns-chrome: fixed 56px columns, up to four badges inside the row, phone 3-column facts, 44px actions, Paper/Vibe, no overflow');
     } finally { if(browser) await browser.close(); await new Promise(r=>server.close(r)); fs.rmSync(tmp,{recursive:true,force:true}); }
 })().catch(e=>{console.error(e);process.exitCode=1});
