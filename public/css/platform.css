@@ -652,7 +652,7 @@ html[data-ov-motion="off"] .xs-out { animation: none; }
 .xh { gap: 32px; }
 /* The classless Shared base limits prose list items to 68ch. Structured rows must use their container, not that measure. */
 .ex :is(.xm-list,.xr-list,.xpr-list,.xpr-steps)>li { max-inline-size:none; margin-block-start:0; }
-.xh .ovk-list li, .xm-facts dd { max-width: none; }
+.xh .ovk-list li, .xm-row, .xm-facts dd { max-width: none; }
 .xh .xp-hero { display: grid; gap: 18px; max-width: none; }
 .xh-hero-main { display: grid; gap: 16px; min-width: 0; }
 .xh .xp-hero h1 { margin: 0; font-size: clamp(2.05rem, 7.4vw, 3.4rem); text-wrap: balance; }
