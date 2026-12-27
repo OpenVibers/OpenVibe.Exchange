@@ -263,8 +263,9 @@ function pageOf(provider, list, data) {
     const links = pages > 1 ? `<nav class="exc-chips" aria-label="Pages of ${esc(provider)}">${pageLinks(page, pages).map((p) => (p === '…' ? '<span class="exc-gap" aria-hidden="true">…</span>'
         : `<a class="exc-chip${p === page ? ' is-on' : ''}" href="${href(p)}"${p === page ? ' aria-current="page"' : ''}>${p}</a>`)).join('')}</nav>` : '';
     const search = `<form class="exc-search" method="get" action="/console/models" role="search"><input type="hidden" name="provider" value="${esc(provider)}"><label><span>Find a model</span><input name="q" type="search" value="${esc(q)}" placeholder="Name or id" maxlength="80"></label><button class="ovk-btn ovk-btn--quiet" type="submit">Find</button></form>`;
-    const unknown = data.models_cut && data.pending_known === false ? ' Some waiting prices could not be counted, so they may not come first.' : '';
-    const words = `<p class="exc-note">${found === total ? `${total} models` : `${found} of ${total} models`}${pages > 1 ? `, ${per} a page (page ${page} of ${pages})` : ''}; prices waiting for you come first.${unknown}</p>`;
+    const order = data.models_cut && data.pending_known === false
+        ? '. Some waiting prices could not be counted, so they may not come first.' : '; prices waiting for you come first.';
+    const words = `<p class="exc-note">${found === total ? `${total} models` : `${found} of ${total} models`}${pages > 1 ? `, ${per} a page (page ${page} of ${pages})` : ''}${order}</p>`;
     return Object.assign(shown, { nav: search + words + links, total: found });
 }
 function modelsSection(data = {}) {
@@ -274,11 +275,11 @@ function modelsSection(data = {}) {
     const providerKeys = [...byProvider.keys()];
     let shownKeys = providerKeys;
     let chips = '';
-    const chipRow = (list, pick) => `<nav class="exc-chips" aria-label="Providers">${list.map(({ key, count, waiting }) => `<a class="exc-chip${key === pick ? ' is-on' : ''}" href="/console/models?provider=${encodeURIComponent(key)}"${key === pick ? ' aria-current="page"' : ''}>${esc(key)} <small>${count}${waiting ? ' · prices waiting' : ''}</small></a>`).join('')}</nav>`;
+    const chipRow = (list, pick) => `<nav class="exc-chips" aria-label="Providers">${list.map(({ key, count, waiting }) => `<a class="exc-chip${key === pick ? ' is-on' : ''}" href="/console/models?provider=${encodeURIComponent(key)}"${key === pick ? ' aria-current="page"' : ''}>${esc(key)} <small>${count}${waiting === true ? ' · prices waiting' : waiting === null ? ' · waiting prices unknown' : ''}</small></a>`).join('')}</nav>`;
     if (Array.isArray(data.providers) && data.pages != null && data.provider) {
         // AI cut the page (?per_page=, plan 239): one provider's page, and every provider's count for the chips, so the
         // page never needs the whole catalogue.
-        const list = data.providers.filter((p) => p && typeof p.key === 'string').map((p) => ({ key: p.key, count: whole(p.count, 0), waiting: p.waiting === true }));
+        const list = data.providers.filter((p) => p && typeof p.key === 'string').map((p) => ({ key: p.key, count: whole(p.count, 0), waiting: p.waiting === null ? null : p.waiting === true }));
         const pick = String(data.provider);
         if (!byProvider.has(pick)) byProvider.set(pick, []);
         shownKeys = [pick];
@@ -287,7 +288,11 @@ function modelsSection(data = {}) {
 <p class="exc-note">${list.reduce((n, p) => n + p.count, 0)} models from ${list.length} provider${list.length === 1 ? '' : 's'}, one provider at a time.</p>`;
     } else if (models.length > MODELS_ALL_MAX) {
         // The provider asked for (?provider=), else the first with prices waiting for an owner, else the first.
-        const waiting = (k) => byProvider.get(k).some((m) => m.route && (m.route.pending_prices || 0) > 0);
+        const waiting = (k) => {
+            const rows = byProvider.get(k);
+            if (rows.some((m) => m.route && m.route.pending_prices > 0)) return true;
+            return rows.some((m) => m.route && m.route.pending_prices === null) ? null : false;
+        };
         const pick = byProvider.has(data.selected_provider) ? data.selected_provider : (providerKeys.find(waiting) || providerKeys[0]);
         shownKeys = [pick];
         data = { ...data, models_paged: true, models_pick: pick };
@@ -314,7 +319,7 @@ function modelsSection(data = {}) {
             : `<button class="ovk-btn ovk-btn--quiet" type="submit" disabled>${keyFirst ? 'Add the provider key first' : priceFirst ? 'Approve a price first' : 'Resolve the gate first'}</button>`}</form>` : '';
         const routeLine = route ? `<p class="exc-route">${live ? tag('Live route', 'ok') : tag('Not routed', 'warn')}<small>${live
             ? 'The catalogue and the router list this offer.'
-            : esc(routeWords(route) || 'not listed')}${route.pending_prices ? ` · ${esc(route.pending_prices)} waiting price${route.pending_prices === 1 ? '' : 's'}` : ''}</small></p>` : '';
+            : esc(routeWords(route) || 'not listed')}${route.pending_prices === null ? ' · waiting prices unknown' : route.pending_prices ? ` · ${esc(route.pending_prices)} waiting price${route.pending_prices === 1 ? '' : 's'}` : ''}</small></p>` : '';
         return `<li class="exc-model">
   <div class="exc-model-head"><b>${esc(m.display_name || id)}</b><small>${esc(id)}</small>
     <form method="post" action="${path}/status" class="exc-quick"><select name="status" aria-label="Status of ${esc(id)}">${['active', 'disabled'].map((s) => `<option value="${s}"${(m.status || 'active') === s ? ' selected' : ''}>${s === 'active' ? 'On' : 'Off'}</option>`).join('')}</select>${btn('Set')}</form></div>

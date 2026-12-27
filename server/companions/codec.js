@@ -98,11 +98,15 @@ function toSpec(card, spec = 'v3') {
         post_history_instructions: '',
         alternate_greetings: [],
         tags: Array.isArray(card.tags) ? card.tags.map(String) : [],
-        creator: String(card.creator || ''),
+        // The card's creator: for a remix, the person who made the character first, never the one who copied it.
+        creator: String(card.creator || card.original_author || card.handle || '').slice(0, 64),
         character_version: String(card.character_version || '1'),
         extensions: {},
     };
-    if (card.rating === 'adult') data.extensions = { ...(data.extensions || {}), openvibe: { rating: 'adult', age: card.age ?? null } };
+    const openvibe = {};
+    if (card.rating === 'adult') Object.assign(openvibe, { rating: 'adult', age: card.age ?? null });
+    if (card.original_author) openvibe.remixed_by = String(card.handle || '').slice(0, 64);
+    if (Object.keys(openvibe).length) data.extensions = { ...(data.extensions || {}), openvibe };
     if (spec === 'v3') {
         data.assets = card.avatar_url ? [{ type: 'image', name: 'avatar', uri: String(card.avatar_url) }] : [];
         data.group_only_greetings = [];

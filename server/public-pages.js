@@ -18,32 +18,19 @@ function pricingPage() {
     };
 }
 
-const SEARCH_KEYS = ['q', 'capability', 'provider', 'max_price', 'min_price', 'max_speed_ms', 'rating_kind'];
-
-/**
- * /models for a query (the request's parsed query object): the same search, filters and status rule on the page and
- * its twin. `bench` reads the ratings a search sorts by; a failing read leaves them out, never the models.
- * Throws InvalidSearch for a filter out of range.
- */
+/** The same descriptor, filter and ordering serve both the HTML and Markdown GET routes. */
 async function modelsPage({ catalog, directory, bench, query = {} }) {
-    const q = typeof query.q === 'string' ? query.q.slice(0, 120) : '';
-    let searchResults = null;
-    if (SEARCH_KEYS.some((k) => query[k])) {
-        const { parseSearch, searchCatalog } = require('./model-search');
-        let params;
-        try { params = parseSearch(query); } catch (err) {
-            if (err instanceof RangeError) throw new InvalidSearch(err.message);
-            throw err;
+    const q = typeof query.q === 'string' ? query.q.slice(0,120) : '';
+    const { selection } = require('./models-find');
+    let picked;
+    try {
+        picked = selection(catalog,directory,query);
+        if(bench && (q || query.rating_kind || query.sort==='quality')) {
+            const board=await bench.board({kind:picked.values.rating_kind||'chat.arena'}).catch(()=>({rows:[]}));
+            picked=selection(catalog,directory,query,board?.rows||[]);
         }
-        const board = bench ? await bench.board({ kind: params.ratingKind }).catch(() => ({ rows: [] })) : { rows: [] };
-        searchResults = searchCatalog(catalog, (board && board.rows) || [], params);
-    }
-    return {
-        title: q ? `AI models: ${q}` : 'AI Models & LLM Prices',
-        description: 'Compare every AI model and LLM API price per million tokens: live offers, measured speed, uptime, context length and data policy.',
-        body: raw(platform.modelsPage({ catalog: query.status && query.status !== 'available' ? { ...catalog, models: [] } : catalog, query, searchResults })
-            + require('./model-directory').directoryList((directory && directory.models) || [], query, (catalog.models || []).map((m) => m.slug))),
-    };
+    } catch(err) { if(err instanceof RangeError)throw new InvalidSearch(err.message);throw err; }
+    return { title:q?`AI models: ${q}`:'AI Models & LLM Prices', description:'Compare AI models: callable offers, measured speed, context length and provider-listed models.', body:raw(platform.modelsPage({catalog,directory,query,selection:picked})) };
 }
 
 module.exports = { InvalidSearch, pricingPage, modelsPage };

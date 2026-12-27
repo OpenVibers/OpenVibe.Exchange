@@ -16,6 +16,7 @@ const { candidatesOf } = require('../server/detect/panel');
 const { withLiveCatalog } = require('../server/model-directory');
 const { rankingsPage } = require('../server/views/arena');
 const platform = require('../server/views/platform');
+const { selection } = require('../server/models-find');
 const { boot } = require('./helpers/boot');
 const { createFakeAi } = require('./helpers/ai');
 const { createFakeBench } = require('./helpers/bench');
@@ -80,8 +81,25 @@ for (const [where, html] of [['/', platform.home({ catalog: { models: [unsold, l
     assert.ok(!/\$0\.1\b/.test(rows['Qwen3 Max']) && !/Try in Chat/.test(rows['Qwen3 Max']), `${where}: with no price and no Try in Chat`);
     assert.ok(!/Not sold here/.test(rows['Qwen3 Plus']), `${where}: the sold model is not marked`);
 }
-const cheapChip = platform.modelsPage({ catalog: { models: [model([offer('dashscope', 'UNVERIFIED', 0.1), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 5)])] }, query: { price: 'cheap' } });
-assert.ok(!(cheapChip.match(/<li class="xm-row">/g) || []).length, '/models?price=cheap: an unsold price does not put a model under $2');
+const cheapChip = platform.modelsPage({ catalog: { models: [model([offer('dashscope', 'UNVERIFIED', 0.1), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 5)])] }, query: { price: 'low' } });
+assert.ok(!(cheapChip.match(/<li class="xm-row">/g) || []).length, '/models?price=low: an unsold price does not put a model under $2');
+// Main's #654 builds /models from one selection (server/models-find.js): its quoted offer, its sort, its provider
+// choices and its filters follow the same rule.
+const picked = selection({ models: [unsold, livePlus] }, null, {});
+assert.deepStrictEqual(picked.up.map((m) => m.name).sort(), ['Qwen3 Max', 'Qwen3 Plus'], 'selection: an up model with no sold offer is still listed');
+assert.strictEqual(picked.searchMeta.get('qwen/qwen3-plus').offer.provider, 'deepinfra', 'selection: the quoted offer is the sold one, not the cheaper unsold one');
+assert.ok(!picked.searchMeta.has('qwen/qwen3-max'), 'selection: a model with no sold offer gets no quote');
+assert.deepStrictEqual(picked.spec.fields[0].options.map((o) => o.value), ['deepinfra'], 'selection: a provider OpenVibe may not sell is no filter choice');
+const byPrice = selection({ models: [model([offer('dashscope', 'UNVERIFIED', 0.01), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 3)], 'qwen/qwen3-a', 'Qwen3 A'),
+    model([offer('together', 'OWN_DEPLOYMENT', 1)], 'qwen/qwen3-b', 'Qwen3 B')] }, null, { sort: 'price' });
+assert.deepStrictEqual(byPrice.up.map((m) => m.name), ['Qwen3 B', 'Qwen3 A'], 'selection: "cheapest" sorts by the sold price, never an unsold one');
+assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { q: 'max' }).up.map((m) => m.name), ['Qwen3 Max'], 'selection: a name search still lists the unsold model');
+assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { provider: 'dashscope' }).up, [], 'selection: an unsold provider matches nothing');
+assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { max_price: '100' }).up.map((m) => m.name), ['Qwen3 Plus'], 'selection: a price filter never matches an unsold price');
+// The row itself never quotes a search match that points at an unsold offer (server/views/platform.js table).
+const unsoldMatch = livePlus.offers[0];
+const quoted = platform.table([livePlus], new Map([['qwen/qwen3-plus', { model: 'qwen/qwen3-plus', offer: unsoldMatch, provider: 'dashscope', price: unsoldMatch.price, speed: unsoldMatch.speed, uptime: 0.99 }]]));
+assert.ok(!/\$0\.01/.test(quoted), 'the row never quotes an unsold matched offer');
 
 // 4. The twin paths: the estimate's price, the judge panel, the directory and the arena take only a sellable offer.
 assert.deepStrictEqual(priceOf('credits', null, mixed), { in: 0.5, out: 1 }, 'the estimate prices the agreed offer, not the unsold one');

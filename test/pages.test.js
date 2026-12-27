@@ -48,8 +48,8 @@ const contracts = require('openvibe-contracts');
         const stale = platform.table([deepseek], new Map([[deepseek.slug, { provider: 'DeepInfra', price: cheapDown.price, speed: cheapDown.speed }]]));
         assert.doesNotMatch(stale, /\$0\.42|\$0\.3\b|DeepInfra/);
         // The GPU chip counts only capacity that answers.
-        const gpuChip = platform.modelsPage({ catalog, query: {} }).match(/On our GPUs <span>(\d+)<\/span>/);
-        assert.equal(gpuChip && gpuChip[1], '0', 'down GPU capacity leaves the chip at 0');
+        const gpuModels = platform.modelsPage({ catalog, query: { gpu: '1' } });
+        assert.match(gpuModels, /Nothing you can call now matches/, 'down GPU capacity leaves no callable result');
         // The agent twin of /models: a down provider is not a hit, and only offers that answer are counted.
         const legacyList = views.modelsPage({ catalog, q: 'deepinfra' });
         assert.match(legacyList, /No model matches that search/);
@@ -76,7 +76,7 @@ const contracts = require('openvibe-contracts');
         assert.match(deadPage, /2 offers · 0 up now/);
     });
 
-    await check('/models keeps both the up-only "to call now" count and the shared scroll strip on its filters', async () => {
+    await check('/models keeps the up-only callable count and the shared Find GET form', async () => {
         // Both sides of the merge with main 03879b25 edited the same line: this branch's count of models that answer
         // now and main's data-ov-scroll strip on the filter row. One render must carry both.
         const { modelsPage } = require('../server/views/platform');
@@ -85,8 +85,8 @@ const contracts = require('openvibe-contracts');
         const qwen = catalog.models.find((x) => x.slug === 'qwen/qwen3-32b');
         for (const o of qwen.offers) o.status = 'down';
         const html = modelsPage({ catalog, query: {} });
-        assert.ok(html.includes(`${listedCount - 1} to call now · live prices, measured speed`), 'a model whose every offer is down is not counted as callable');
-        assert.ok(html.includes('<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">'), 'the model filters stay a shared scroll strip');
+        assert.ok(html.includes(`Callable now <span>${listedCount - 1}</span>`), 'a model whose every offer is down is not counted as callable');
+        assert.ok(html.includes('<form method="get" action="/models" class="ov-find-native"'), 'the model filters use the Shared GET form');
         // The merge with main e630afc (#558) edited the same line again: main's "From price to your first call"
         // section follows the table, and the up-only count stays in the head.
         const tableAt = html.indexOf('<ul class="xm-list">');
@@ -131,9 +131,10 @@ const contracts = require('openvibe-contracts');
             assert.strictEqual(r.status, 200);
             assert.ok(r.text.includes('DeepSeek Chat'));
             assert.ok(r.text.includes('$0.2 / $0.3'), 'the cheapest offer, not the dearest');
-            assert.ok(r.text.includes('class="ovt-c-row"') && r.text.includes('class="ovt-c-tools"'));
-            assert.ok(r.text.includes('Search filters') && r.text.includes('name="provider"') && r.text.includes('Apply filters'));
-            assert.ok(!r.text.includes('<input name="q"'), 'the main search box is the shared composer');
+            assert.ok(r.text.includes('class="ov-find-native"') && r.text.includes('data-ov-find='));
+            assert.ok(r.text.includes('Search models') && r.text.includes('name="provider"') && r.text.includes('name="capability"'));
+            assert.ok(r.text.includes('name="q"'), 'the shared Find search is also a native GET form');
+            assert.ok(!r.text.includes('class="ovt-c-row"'), 'models no longer renders the old composer');
             const filtered = await t.get('/models?q=llama');
             assert.ok(filtered.text.includes('Llama 3 8B abliterated'));
             assert.ok(!filtered.text.includes('DeepSeek Chat'), 'the search filters');

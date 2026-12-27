@@ -9,7 +9,7 @@ const vm = require('vm');
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'search-stream.js'), 'utf8');
 
-function harness({ fields, chunks, contentType = 'text/event-stream; charset=utf-8', ok = true, autorun = false, pinnedNote = null }) {
+function harness({ fields, chunks, contentType = 'text/event-stream; charset=utf-8', ok = true, autorun = false, pinnedNote = null, drop = false }) {
     const listeners = [];
     const writes = [];
     const hits = [];
@@ -56,7 +56,10 @@ function harness({ fields, chunks, contentType = 'text/event-stream; charset=utf
         if (url === '/search/stop') { assert.match(init.headers['Content-Type'], /x-www-form-urlencoded/, 'a form body, as the search routes read'); stops.push(Object.fromEntries(new URLSearchParams(String(init.body)))); return { ok: true, status: 200 }; }
         requests.push({ url, body: String(init.body), accept: init.headers.Accept });
         const enc = new TextEncoder();
-        const body = new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(enc.encode(ch)); c.close(); } });
+        // drop: the connection resets after these chunks (the reader rejects) instead of ending cleanly.
+        const body = drop
+            ? new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(enc.encode(ch)); }, pull(c) { if (c.desiredSize > 0) c.error(new TypeError('network error')); } }, { highWaterMark: 1 })
+            : new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(enc.encode(ch)); c.close(); } });
         return { ok, headers: { get: () => contentType }, body };
     };
     const window = { addEventListener: (type, fn, capture) => listeners.push({ type, fn, capture }) };
@@ -108,6 +111,27 @@ const ev = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
     assert.strictEqual(html.submitted(), 1, 'no stream: the form is posted the plain way');
     ok('a stream that cannot open falls back to the plain form post');
 
+    // admitted-locale-drop-no-retry: with a region or language the server withholds partial results until the final
+    // receipt, so an admitted search shows no result while it runs. A reset then must not post the form again (a second
+    // search, a second charge); it says the connection dropped. Controls: a drop with results on the page keeps them,
+    // also without a second post; a stream that never opened still falls back.
+    const admittedStream = ev('html', { live: '<section class="xs-out"><p>searching</p></section>' }) + ev('started', { id: 'srch_locale0001' });
+    const dropped = harness({ fields: { q: 'lanterns', kind: 'web', mode: 'single', region: 'jp', language: 'ja' }, chunks: [admittedStream], drop: true });
+    await dropped.submit();
+    assert.strictEqual(dropped.requests.length, 1, 'one stream request');
+    assert.strictEqual(dropped.submitted(), 0, 'an admitted locale search that drops is not posted again');
+    assert.match(dropped.writes[dropped.writes.length - 1], /connection dropped before the search finished[^<]*It was not sent again/, 'the interrupted state is said');
+    assert.strictEqual(dropped.working.children.length, 0, 'the Stop row goes');
+    assert.ok(!dropped.live.attrs.has('aria-busy'), 'not busy after the drop');
+    const partial = harness({ fields: { q: 'lanterns', kind: 'web', mode: 'single' }, chunks: [ev('html', { live: first })], drop: true });
+    await partial.submit();
+    assert.strictEqual(partial.submitted(), 0, 'a drop with results on the page is not posted again');
+    assert.strictEqual(partial.writes[partial.writes.length - 1], first, 'the results so far stay');
+    const unopened = harness({ fields: { q: 'lanterns', kind: 'web', mode: 'single', region: 'jp' }, chunks: [], ok: false });
+    await unopened.submit();
+    assert.strictEqual(unopened.submitted(), 1, 'a stream the server refused to open still falls back to one plain post');
+    ok('admitted-locale-drop-no-retry: a dropped admitted stream is said, never posted again; an unopened one falls back');
+
     // Linkable: a search goes into the address; a linked one (data-autorun, set for a signed-in person) runs itself;
     // a success line the page came back with stays above the results of that run.
     assert.deepStrictEqual(h.urls, ['/search?q=lanterns&run=1'], 'the search is in the address, ready to link or refresh');
@@ -116,6 +140,13 @@ const ev = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
     assert.strictEqual(linked.requests.length, 1, 'a linked search runs once, by itself');
     assert.deepStrictEqual(linked.urls, ['/search?q=lanterns&depth=standard&answer=1&run=1']);
     assert.ok(linked.writes.every((w) => w.startsWith('<p class="xs-note is-ok">Watching</p>')), 'the success line stays above every step');
+    const local = harness({ fields: { q: 'lanterns', kind: 'web', region: 'jp', language: 'ja' }, chunks: [stream] });
+    await local.submit();
+    assert.equal(new URLSearchParams(local.requests[0].body).get('region'), 'jp', 'the real posted form carries the region');
+    assert.deepStrictEqual(local.urls, ['/search?q=lanterns&region=jp&language=ja&run=1'], 'a linked search keeps both limits');
+    const any = harness({ fields: { q: 'lanterns', kind: 'web', region: '', language: '' }, chunks: [stream] });
+    await any.submit();
+    assert.deepStrictEqual(any.urls, ['/search?q=lanterns&run=1'], 'clearing both removes them from the link');
     const quiet = harness({ fields: { q: 'lanterns', kind: 'web' }, chunks: [] });
     await quiet.settle();
     assert.strictEqual(quiet.requests.length, 0, 'without data-autorun nothing runs by itself');
