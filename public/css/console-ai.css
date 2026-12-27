@@ -253,7 +253,7 @@
 
 /* Models, one provider at a time above 200 models (12-13) */
 .exc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-.exc-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border, #2b3a55); color: inherit; text-decoration: none; font-size: .88rem; }
+.exc-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border, #2b3a55); color: inherit; text-decoration: none; font-size: .88rem; }
 .exc-chip small { opacity: .7; }
 .exc-chip.is-on { border-color: var(--accent, #3b82f6); background: color-mix(in srgb, var(--accent, #3b82f6) 14%, transparent); }
 /* A gap in the page links (1 … 4 5 6 … 240), and touch-sized chips and search on a phone (44 px, plan 239). */
