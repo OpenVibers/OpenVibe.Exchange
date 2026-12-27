@@ -111,23 +111,24 @@ const pricingRows = () => `<ul class="xpr-list">${PRICING.map(([icon, name, what
 // "No daily limit" is a choice, and AI's day_cap_vibes null means none), Billing's hold and the owner's GPU
 // cap (/own), and a quote that rents nothing while renting stays off until the owner sets a key and a cap.
 const CALL_PATH = [
-    ['key', 'API keys', '/dashboard/keys#new', 'Make a key for the endpoint. It shows once.',
+    ['key', 'Make a key', '/dashboard/keys#new', 'Make a key for the API endpoint. It shows once.', 'Calls stop at the cap you set.',
         'Each key has a monthly cap you set, and calls stop at it. A $0 key calls free models only.',
         'You make each key and can revoke it at any time.'],
-    ['chart', 'Usage', '/dashboard/usage', 'What you spent, by key, model and day, as CSV too.',
+    ['chart', 'See what you spent', '/dashboard/usage', 'See spending by key, model and day, or download CSV.', 'Reading usage spends nothing.',
         'It spends nothing: it shows what your key and service caps let through.',
         'A service pays from your Vibes only after you say yes in Privacy: never more than your cap on one task, and your daily limit if you set one.'],
-    ['server', 'Your own endpoint', '/own', 'A private GPU for one model or your own weights, by the hour.',
+    ['server', 'Rent a GPU of your own', '/own', 'A private GPU for one model or your own weights, by the hour.', 'Nothing starts until you press Start.',
         "Billing holds the worst case before a GPU is rented, the owner's monthly GPU cap is checked first, and it stops after your idle minutes.",
         'Nothing starts until you press Start, and it stays off until the owner turns it on.'],
-    ['gauge', 'GPU quote (dry run)', '/own#quote', 'Price a GPU for a model before you rent one.',
+    ['gauge', 'Price one first', '/own#quote', 'Get a GPU quote (dry run) before you rent one.', 'A quote spends nothing.',
         'A quote spends nothing: no GPU starts and no Vibes are charged.',
         'Renting is off by default. The owner must set a provider key and a monthly cap first.'],
 ];
 function callPath() {
-    const rows = CALL_PATH.map(([icon, name, href, what, cap, yes]) => `<li><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-t"><a class="xpr-go" href="${esc(href)}">${esc(name)}</a>`
-        + `<span>${esc(what)}<span class="xpr-term"><b>Cap:</b> ${esc(cap)}</span><span class="xpr-term"><b>You approve:</b> ${esc(yes)}</span></span></span></li>`).join('');
-    return `<section class="xpr xpr-path" aria-labelledby="xpr-path-h"><h2 id="xpr-path-h">From price to your first call</h2><ul class="xpr-list">${rows}</ul></section>`;
+    const rows = CALL_PATH.map(([icon, name, href, what, short, cap, yes], i) => `<li class="xpr-step"><div class="xpr-step-top"><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-step-num" aria-label="Step ${i + 1}">${i + 1}</span></div>`
+        + `<a class="xpr-go" href="${esc(href)}">${esc(name)}</a><p>${esc(what)}</p><p class="xpr-safe">${esc(short)}</p>`
+        + `<details class="xpr-explain"><summary>How it works<span class="ex-sr">: ${esc(name)}</span></summary><p>${esc(cap)}</p><p>${esc(yes)}</p></details></li>`).join('');
+    return `<section class="xpr xpr-path" aria-labelledby="xpr-path-h"><h2 id="xpr-path-h">From price to your first call</h2><ol class="xpr-steps">${rows}</ol></section>`;
 }
 function pricing() {
     return section('Pricing', pricingRows());

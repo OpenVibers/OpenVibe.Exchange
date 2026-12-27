@@ -10,10 +10,10 @@ const { boot, check, done } = require('./helpers/boot');
 const { createFakeAi } = require('./helpers/ai');
 
 const STEPS = [
-    ['/dashboard/keys#new', 'API keys', 'Each key has a monthly cap you set', 'You make each key and can revoke it'],
-    ['/dashboard/usage', 'Usage', 'It spends nothing', 'only after you say yes in Privacy'],
-    ['/own', 'Your own endpoint', 'Billing holds the worst case before a GPU is rented', 'Nothing starts until you press Start'],
-    ['/own#quote', 'GPU quote (dry run)', 'A quote spends nothing', 'Renting is off by default'],
+    ['/dashboard/keys#new', 'Make a key', 'Each key has a monthly cap you set', 'You make each key and can revoke it'],
+    ['/dashboard/usage', 'See what you spent', 'It spends nothing', 'only after you say yes in Privacy'],
+    ['/own', 'Rent a GPU of your own', 'Billing holds the worst case before a GPU is rented', 'Nothing starts until you press Start'],
+    ['/own#quote', 'Price one first', 'A quote spends nothing', 'Renting is off by default'],
 ];
 
 (async () => {

@@ -1,0 +1,24 @@
+'use strict';
+// Data/status siblings of the mounted models page: no provider calls, only supplied mock catalogue rows.
+const assert=require('node:assert/strict');
+const { directoryList,select }=require('../server/model-directory');
+const { modelsPage }=require('../server/public-pages');
+const { render }=require('../server/render/html');
+const row=(id,provider,name,status,price,more={})=>({id,provider,provider_name:provider,name,status,routing_enabled:status==='available',price,...more});
+const rows=[row('z/1','Zeta','Zeta available one','available',{input_per_million:0,output_per_million:0},{modalities:['text','image'],capabilities:{coder:true}}),row('z/2','Zeta','Zeta available two','available',{input_per_million:1,output_per_million:0}),row('g/1','Google','Google paid input','available',{input_per_million:1,output_per_million:0}),row('q/1','No Quote','Unknown one','available',{}),row('q/2','No Quote','Unknown two','available',{}),row('a/1','Alpha','Preview alpha','preview',{}),row('b/1','Beta','Spotted beta','spotted',{}),row('c/1','Cedar','Retired cedar','retired',{})];
+const html=directoryList(rows,{});
+assert.match(html,/aria-current="true">Available<span>5<\/span>/);
+assert.ok(!html.includes('Preview alpha')&&!html.includes('Spotted beta')&&!html.includes('Retired cedar'));
+assert.match(html,/href="\/models\?status=all#directory-more">All<span>8<\/span>/);
+assert.ok(html.indexOf('Zeta available one')<html.indexOf('Google paid input'),'more callable models first');
+assert.match(html,/<span class="xr-free">free<\/span>/);
+const google=html.match(/<details[^>]*>\s*<summary>[\s\S]*?<\/details>/g).find(x=>x.includes('Google paid input'));
+assert.match(google,/<svg/); assert.ok(google.includes('from $0/M out')&&!google.includes('xr-free'),'zero output with paid input is not called free');
+const unpriced=html.match(/<details[^>]*>\s*<summary>[\s\S]*?<\/details>/g).find(x=>x.includes('Unknown one'));
+assert.equal((unpriced.match(/Not priced/g)||[]).length,1);assert.equal((unpriced.match(/class="xr-price"/g)||[]).length,0);
+assert.match(html,/text, code, pictures/);assert.match(html,/aria-labelledby="xr-l[0-9]+"/);
+const all=directoryList(rows,{status:'all',q:''});
+assert.match(all,/aria-current="true">All<span>8<\/span>/);assert.ok(all.indexOf('Zeta available one')<all.indexOf('Preview alpha'),'available makers before preview/spotted/retired');
+assert.match(all,/Preview alpha[\s\S]*?<span class="xr-use">Details<\/span>/);assert.ok(all.includes('Retired cedar'));
+assert.ok(directoryList(rows,{status:'retired'}).includes('Retired cedar'));assert.equal(select(rows,{}).length,8,'API/feed default remains all');
+(async()=>{const catalog={models:[{slug:'fixture/top',name:'Top catalogue fixture',family:'Fixture',offers:[{provider:'fixture',status:'up',kind:'chat',price:{in:0,out:0}}]}]};for(const query of [{},{status:'all'}])assert.ok(render((await modelsPage({catalog,directory:{models:rows},query})).body).includes('Top catalogue fixture'),'all and available both preserve the catalogue');console.log('models look: counts, explicit statuses, callable priority, known and missing prices, marks, capabilities and catalogue passed');})().catch(e=>{console.error(e);process.exit(1)});
