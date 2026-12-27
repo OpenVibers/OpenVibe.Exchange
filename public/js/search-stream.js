@@ -63,6 +63,13 @@
         if (data.get('answer')) u.set('answer', '1');
         if (data.get('free_only')) u.set('free', '1');
         if (data.get('time_limit')) u.set('time', String(data.get('time_limit')));
+        // Preserve both locale limits, including malformed duplicate values: a refresh
+        // must not turn a refused constrained request into a different valid search.
+        for (const key of ['region', 'language']) {
+            const values = typeof data.getAll === 'function' ? data.getAll(key) : [data.get(key)];
+            if (values.length > 1) values.forEach(value => u.append(key, String(value)));
+            else if (values[0] != null && values[0] !== '') u.set(key, String(values[0]));
+        }
         for (const k of ['rewrites', 'second_round', 'pages']) if (data.get(k) != null && data.get(k) !== '') u.set(k, String(data.get(k)));
         u.set('run', '1');
         try { history.replaceState(null, '', `${location.pathname}?${u.toString()}`); } catch { /* the address stays */ }
@@ -116,6 +123,10 @@
         const working = document.getElementById('xs-working');
         if (working) working.replaceChildren();
         let finished = false;
+        // Admitted: the server answered with the stream, so the search is under way and may be charged. From here a
+        // dropped connection is said, never retried with a second post: a search with a region or language shows no
+        // results until its final receipt, so "no results on the page" does not mean "nothing ran".
+        let admitted = false;
         try {
             const res = await fetch(form.dataset.stream, {
                 method: 'POST', credentials: 'same-origin', signal: ctl.signal,
@@ -123,6 +134,7 @@
                 body: new URLSearchParams(data),
             });
             if (!res.ok || !/^text\/event-stream/.test(res.headers.get('content-type') || '') || !res.body) throw new Error('no stream');
+            admitted = true;
             const reader = res.body.getReader();
             const decoder = new TextDecoder();
             let buffer = '';
@@ -149,7 +161,9 @@
         } catch (err) {
             if (ctl.signal.aborted) return;
             // The stream could not open (an old browser, a proxy, a sign-in that expired): the whole page instead.
-            if (!finished && !live.querySelector('.xs-hit')) { bypass = true; form.requestSubmit ? form.requestSubmit(button || undefined) : form.submit(); return; }
+            if (!admitted) { bypass = true; form.requestSubmit ? form.requestSubmit(button || undefined) : form.submit(); return; }
+            if (finished) return;
+            if (!live.querySelector('.xs-hit')) { put('<section class="xs-out"><p class="xs-note" role="status">The connection dropped before the search finished, so its results could not be shown. It was not sent again.</p></section>', seen()); return; }
             const out = live.querySelector('.xs-out');
             if (out) { const note = document.createElement('p'); note.className = 'xs-note'; note.textContent = 'The connection dropped before the search finished; these are the results so far.'; out.prepend(note); }
         } finally {

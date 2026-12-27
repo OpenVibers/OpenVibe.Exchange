@@ -6,6 +6,17 @@ const searchAccuracy = require('../search-accuracy');
 const { raw, esc } = require('../render/html');
 const { send } = require('../render/layout');
 const { sameOrigin } = require('./principal');
+const { localeOf, searchLimits, confirmsLocale, unconfirmed, watchUnavailable } = require('../search-locale');
+const localeChoice = (source, kind) => {
+    const locale = localeOf(source);
+    if (kind !== 'web' && Object.keys(locale).length) throw new Error('Region and language are for web search.');
+    return locale;
+};
+const localeNotice = (err) => `${err.message} Nothing was searched and nothing was charged.`;
+function checkedLocale(source, kind) {
+    try { return { locale: localeChoice(source, kind), error: '' }; }
+    catch (err) { return { locale: {}, error: localeNotice(err) }; }
+}
 
 const FILTERS = {
     web: ['freshness', 'safe_search'],
@@ -19,7 +30,7 @@ const capOf = (value) => {
     return Number.isFinite(n) && n >= 0 ? Math.round(n * 1e6) / 1e6 : null;
 };
 function filterBody(body, kind) {
-    const out = {};
+    const out = localeChoice(body, kind);
     for (const key of FILTERS[kind] || []) {
         const value = body[key];
         if (value == null || value === '' || value === 'false') continue;
@@ -91,7 +102,7 @@ function v2Body(body, filters) {
     const named = body.engine || body.first;
     const engine = named && named !== 'auto' ? one(named) : null;
     return {
-        q: one(body.q, 500), depth, limit: depth === 'deep' ? 15 : 10,
+        q: one(body.q, 500), depth, ...searchLimits({ ...body, limit: depth === 'deep' ? 15 : 10 }),
         ...(body.answer === 'true' || body.answer === 'on' || body.answer === '1' ? { output: 'answer' } : {}),
         ...(more.length ? { queries: more } : {}), ...(include.length ? { include_domains: include } : {}),
         ...(exclude.length ? { exclude_domains: exclude } : {}), ...(from ? { from } : {}),
@@ -165,6 +176,10 @@ function why(err) {
 async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null }) {
     const chosen = selectedEngines(body, engines, kind);
     const cap = capOf(body.max_cost_usd);
+    const checked = checkedLocale(body, kind);
+    if (checked.error) return { mode: chosen.mode, engines: chosen.engines, cap, spent: 0, results: [], multi: null, note: checked.error, invalidLocale: true };
+    const locale = checked.locale;
+    const limited = Object.keys(locale).length > 0;
     if (chosen.blocked) return { mode: chosen.mode, engines: chosen.engines, cap, spent: 0, results: [], multi: null, note: chosen.notice };
     // Free engines only is search v2's, and AI's v2 is web only: a picture or icon search cannot be held to it. Asked for
     // anyway (the switch stays in the form when the kind changes), nothing runs rather than a search that may charge.
@@ -180,7 +195,9 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
         if (cap != null) payload.max_cost_usd = cap;
         try {
             const multi = await ai.meRequest(token, '/v1/search', { method: 'POST', body: payload, timeoutMs: Math.max(timeoutMs || 0, DEPTH_WAIT_MS[payload.depth]) });
-            return { mode: 'single', engines: chosen.engines, cap, spent: Number(multi.receipt?.cost_usd) || 0, results: [], multi, depth: payload.depth, note: '' };
+            const spent = Number(multi.receipt?.cost_usd) || 0;
+            if (!confirmsLocale(multi.receipt, locale)) return { mode: 'single', engines: chosen.engines, cap, spent, results: [], multi: null, depth: payload.depth, note: unconfirmed };
+            return { mode: 'single', engines: chosen.engines, cap, spent, results: [], multi, depth: payload.depth, note: '' };
         } catch (err) {
             console.warn('[exchange] search v2', payload.depth, err && err.status, err && err.code, (err && err.message) || '');
             return { mode: 'single', engines: chosen.engines, cap, spent: 0, results: [], multi: null, depth: payload.depth, note: why(err) };
@@ -201,15 +218,17 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
         }
         // Free engines only (web) is a search v2 field, so AI answers with its v2 handler, which reads `engines` and runs
         // Auto when that list is absent: each column names its one engine there, or every column would be Auto's.
-        const payload = kind === 'web' && yes(body.free_only)
-            ? { q: one(body.q, 500), engines: [engine], limit: 6, ...filters, free_only: true }
+        // A constrained column uses v2's single-engine depth because its receipt confirms locale.
+        const payload = kind === 'web' && (yes(body.free_only) || limited)
+            ? { q: one(body.q, 500), engines: [engine], limit: 6, ...filters, ...(limited ? { depth: 'instant' } : {}), ...(yes(body.free_only) ? { free_only: true } : {}) }
             : { q: one(body.q, 500), engine, limit: 6, ...filters };
         if (remaining != null) payload.max_cost_usd = remaining;
         try {
             const out = await ai.meRequest(token, '/v1/search' + (kind === 'web' ? '' : '/' + kind), { method: 'POST', body: payload, ...(timeoutMs ? { timeoutMs } : {}) });
+            spent = Math.round((spent + (Number(out.receipt?.cost_usd) || 0)) * 1e6) / 1e6;
+            if (!confirmsLocale(out.receipt, locale)) { results.push({ engine, error: unconfirmed }); continue; }
             const actual = out.receipt?.engine || engine;
             results.push({ engine, meta: engines.find((e) => e.id === actual) || engines.find((e) => e.id === engine) || null, ...out });
-            spent = Math.round((spent + (Number(out.receipt?.cost_usd) || 0)) * 1e6) / 1e6;
         } catch (err) {
             console.warn('[exchange] search', engine, kind, err && err.status, err && err.code, (err && err.message) || '');
             results.push({ engine, meta: engines.find((e) => e.id === engine) || null, error: why(err) });
@@ -228,6 +247,10 @@ async function runSearch({ ai, token, body, kind, engines = [], timeoutMs = null
  * as before.
  */
 async function streamSearch({ ai, token, body, engines, apiBase, dive, write, signal = null }) {
+    const checked = checkedLocale(body, body.kind || 'web');
+    if (checked.error) { write('failed', { live: views.liveBlock({ q: one(body.q, 500), kind: 'web', dive, out: `<p class="xs-note">${esc(checked.error)}</p>` }) }); return; }
+    const locale = checked.locale;
+    const limited = Object.keys(locale).length > 0;
     const filters = filterBody(body, 'web');
     const chosen = selectedEngines(body, engines, 'web');
     // A pick that cannot be honoured (unknown, not set up, or AI's list unreadable) is said, and nothing runs.
@@ -238,7 +261,7 @@ async function streamSearch({ ai, token, body, engines, apiBase, dive, write, si
     const wantsAnswer = payload.output === 'answer';
     const reads = payload.depth === 'standard' || payload.depth === 'deep';
     const live = (out) => views.liveBlock({ q: payload.q, kind: 'web', dive, out });
-    const code = views.codeCard(payload.q, payload.depth === 'instant' ? 'fast' : payload.depth, wantsAnswer, apiBase);
+    const code = views.codeCard(payload.q, payload.depth === 'instant' ? 'fast' : payload.depth, wantsAnswer, apiBase, locale);
     const state = { results: [], answer: undefined, queries: {} };
     const asked = String(body.decide || '');
     const pendingWords = (stage) => {
@@ -256,6 +279,9 @@ async function streamSearch({ ai, token, body, engines, apiBase, dive, write, si
                 if (event === 'started' && data && typeof data.id === 'string') {
                     // The search's id, so the page's Stop ends it (POST /search/stop) and still gets what it found.
                     write('started', { id: data.id });
+                } else if (limited && ['results', 'answer', 'decisions'].includes(event)) {
+                    // The final receipt is the first evidence that the upstream honoured these limits.
+                    return;
                 } else if (event === 'results' && data && Array.isArray(data.results)) {
                     state.results = data.results;
                     if (data.queries) state.queries = { ...state.queries, ...data.queries };
@@ -272,9 +298,14 @@ async function streamSearch({ ai, token, body, engines, apiBase, dive, write, si
                     ended = true;
                     const stopped = data.receipt && data.receipt.stopped;
                     const spent = Number(data.receipt && data.receipt.cost_usd) || 0;
+                    if (!confirmsLocale(data.receipt, locale)) {
+                        const reported = data.receipt && data.receipt.cost_usd;
+                        const costNote = Number.isFinite(reported) && reported >= 0 ? ` Search reported $${reported.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} spent.` : '';
+                        write('failed', { live: live(`<p class="xs-note">${esc(unconfirmed + costNote)}</p>`), spent }); return;
+                    }
                     // What it cost is on the receipt line just below, exactly; the note says why the list is short.
                     const note = stopped ? `<p class="xs-note is-ok" role="status">${esc(stopped === 'time' ? 'Stopped at your time limit' : 'Stopped early')}: these are the results so far, and only what ran was charged.</p>` : '';
-                    write('done', { live: live(note + views.multiResults(data, engines, { asked })), spent });
+                    write('done', { live: live(note + views.multiResults(data, engines, { asked, locale })), spent });
                 } else if (event === 'error') {
                     ended = true;
                     const note = why({ status: data && data.status, message: data && data.detail });
@@ -294,7 +325,11 @@ async function streamSearch({ ai, token, body, engines, apiBase, dive, write, si
  * person's own Network session (never a service token). Search runs it once a day and notifies them of results not
  * shown before. Answers { ok, text }: whether it is watching, and the line the page shows.
  */
-async function saveWebWatch({ config, token, q, fetchImpl = globalThis.fetch }) {
+async function saveWebWatch({ config, token, q, locale = {}, fetchImpl = globalThis.fetch }) {
+    // The legacy saved-search endpoint accepts q/scope only. Never silently save a
+    // locale-bound search as a broader watch, or activate a Find feed in its place.
+    const checked = checkedLocale(locale, 'web');
+    if (checked.error || Object.keys(checked.locale).length) return { ok: false, text: watchUnavailable };
     const svc = config.searchService || { url: 'https://search.openvibe.network', timeoutMs: 10_000 };
     try {
         const r = await fetchImpl(`${svc.url}/api/v1/saved-searches`, {
@@ -344,19 +379,20 @@ function createSearchRoutes({ config, ai }) {
     });
     r.get('/search', (req, res) => {
         const kind = ['web', 'images', 'icons'].includes(req.query.kind) ? req.query.kind : 'web';
+        const checked = checkedLocale(req.query, kind);
         return render(req, res, [], {
-            q: one(req.query.q, 500), kind, mode: req.query.mode === 'compare' ? 'compare' : 'single',
+            q: one(req.query.q, 500), kind, ...checked.locale, mode: req.query.mode === 'compare' ? 'compare' : 'single',
             depth: DEPTHS.includes(req.query.depth) ? req.query.depth : 'fast', answer: req.query.answer === '1',
             engine: one(req.query.engine), first: one(req.query.first), second: one(req.query.second), third: one(req.query.third),
             max_cost_usd: req.query.max_cost_usd == null ? '' : one(req.query.max_cost_usd, 30),
             free_only: kind === 'web' && req.query.free === '1', time_limit: TIME_LIMITS.includes(Number(req.query.time)) ? Number(req.query.time) : null,
             steps: stepsOf(req.query),
-            note: req.query.chosen === '1' ? 'The Unsplash download event was recorded once for that picture.' : one(req.query.note, 240),
-            noteOk: req.query.ok === '1',
+            note: checked.error || (req.query.chosen === '1' ? 'The Unsplash download event was recorded once for that picture.' : one(req.query.note, 240)),
+            noteOk: !checked.error && req.query.ok === '1',
             // A linked web search runs itself for a signed-in person (the stream script reads data-autorun); a crawler
             // or a signed-out visitor gets the form with the words in it and never starts a paid search.
-            autorun: req.viewer?.kind === 'user' && Boolean(one(req.query.q, 500).trim()) && (req.query.kind || 'web') === 'web' && req.query.mode !== 'compare' && req.query.run === '1',
-        }).catch((err) => res.status(500).end(String((err && err.message) || err)));
+            autorun: !checked.error && req.viewer?.kind === 'user' && Boolean(one(req.query.q, 500).trim()) && (req.query.kind || 'web') === 'web' && req.query.mode !== 'compare' && req.query.run === '1',
+        }, checked.error ? 422 : 200).catch((err) => res.status(500).end(String((err && err.message) || err)));
     });
     r.post('/search', async (req, res) => {
         if (req.viewer?.kind !== 'user')
@@ -365,6 +401,7 @@ function createSearchRoutes({ config, ai }) {
         const kind = ['web', 'images', 'icons'].includes(req.body.kind) ? req.body.kind : 'web';
         const body = req.body || {};
         const out = await runSearch({ ai, token: req.viewer.token, body, kind, engines: await ai.searchEngines(), timeoutMs: config.ai.searchTimeoutMs });
+        const checked = checkedLocale(body, kind);
         await render(req, res, out.results, {
             q: one(body.q, 500), kind, mode: out.mode, multi: out.multi || null,
             depth: out.depth || (DEPTHS.includes(body.depth) ? body.depth : 'fast'), answer: body.answer === 'true' || body.answer === 'on' || body.answer === '1',
@@ -377,8 +414,8 @@ function createSearchRoutes({ config, ai }) {
             to: one(body.to, 10), must: String(body.must || '').slice(0, 600), mustnot: String(body.mustnot || '').slice(0, 600),
             similar: one(body.similar, 2000), objective: String(body.objective || '').slice(0, 1000), decide: String(body.decide || '').slice(0, 4000),
             spent: out.spent, note: out.note,
-            ...Object.fromEntries(Object.entries(filterBody(body, kind)).map(([key, value]) => [key, String(value)])),
-        });
+            ...(!checked.error ? Object.fromEntries(Object.entries(filterBody(body, kind)).map(([key, value]) => [key, String(value)])) : {}),
+        }, out.invalidLocale ? 422 : 200);
     });
     r.post('/search/stream', async (req, res) => {
         if (req.viewer?.kind !== 'user') return res.status(401).json({ error: 'Sign in to search' });
@@ -420,8 +457,12 @@ function createSearchRoutes({ config, ai }) {
         if (!sameOrigin(req, config.baseUrl)) return res.sendStatus(403);
         const q = one(req.body && req.body.q, 300).trim();
         if (!q) return res.redirect(303, '/search');
-        const note = await saveWebWatch({ config, token: req.viewer.token, q });
-        res.redirect(303, `/search?q=${encodeURIComponent(q)}&run=1&note=${encodeURIComponent(note.text)}${note.ok ? '&ok=1' : ''}`);
+        const checked = checkedLocale(req.body || {}, 'web');
+        const note = await saveWebWatch({ config, token: req.viewer.token, q, locale: req.body || {} });
+        const next = new URLSearchParams({ q, ...checked.locale, note: note.text });
+        if (!checked.error && !Object.keys(checked.locale).length) next.set('run', '1');
+        if (note.ok) next.set('ok', '1');
+        res.redirect(303, `/search?${next}`);
     });
     // A person choosing an Unsplash picture is the moment for its required download event, not search.
     r.post('/search/unsplash', async (req, res) => {
