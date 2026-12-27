@@ -26,14 +26,15 @@ function createCharacterStore(s) {
             if (!taken) break;
             slug = slugify(rest.slug || name) + '-' + n;
         }
-        await db.prepare('INSERT INTO exchange_characters (id, owner, handle, slug, name, description, personality, scenario, first_message, example_dialogue, avatar_url, rating, age, model, voice, audience, allow_remix, share_id, remix_of, original_author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        await db.prepare('INSERT INTO exchange_characters (id, owner, handle, slug, name, description, personality, scenario, first_message, example_dialogue, avatar_url, rating, age, model, voice, audience, allow_remix, share_id, remix_of, original_author, creator) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
             .run(id, owner, String(handle || '').slice(0, 64), slug, String(name).slice(0, 80),
                 text(rest.description), text(rest.personality), text(rest.scenario), text(rest.first_message),
                 text(rest.example_dialogue), rest.avatar_url ? String(rest.avatar_url) : null,
                 rest.rating === 'adult' ? 'adult' : 'everyone', ageOf(rest.age), rest.model ? String(rest.model).slice(0, 120) : null,
                 rest.voice ? String(rest.voice).slice(0, 120) : null, rest.audience || 'private', rest.allow_remix === false ? false : true,
                 rest.share_id ? String(rest.share_id) : null, rest.remix_of ? String(rest.remix_of) : null,
-                rest.original_author ? String(rest.original_author).slice(0, 64) : null);
+                rest.original_author ? String(rest.original_author).slice(0, 64) : null,
+                rest.creator ? String(rest.creator).slice(0, 64) : null);
         await setTags(id, rest.tags);
         return get(owner, id);
     }
@@ -51,8 +52,10 @@ function createCharacterStore(s) {
     }
 
     async function update(owner, id, rest) {
+        // Somebody else's card id finds nothing here, and nothing of it changes: not its fields, not its tags.
+        if (!(await get(owner, id))) return null;
         const fields = ['name', 'description', 'personality', 'scenario', 'first_message', 'example_dialogue',
-            'avatar_url', 'rating', 'age', 'model', 'voice', 'audience', 'allow_remix', 'remix_of', 'original_author'];
+            'avatar_url', 'rating', 'age', 'model', 'voice', 'audience', 'allow_remix', 'remix_of', 'original_author', 'creator'];
         const sets = [];
         const values = [];
         for (const f of fields) {
@@ -66,7 +69,7 @@ function createCharacterStore(s) {
             else if (f === 'avatar_url') values.push(rest[f] ? String(rest[f]) : null);
             else if (f === 'model' || f === 'voice') values.push(rest[f] ? String(rest[f]).slice(0, 120) : null);
             else if (f === 'remix_of') values.push(rest[f] ? String(rest[f]) : null);
-            else if (f === 'original_author') values.push(rest[f] ? String(rest[f]).slice(0, 64) : null);
+            else if (f === 'original_author' || f === 'creator') values.push(rest[f] ? String(rest[f]).slice(0, 64) : null);
             else values.push(text(rest[f]));
         }
         if (sets.length) {
@@ -86,13 +89,65 @@ function createCharacterStore(s) {
         }
     }
 
+    /**
+     * A card by its id alone, whoever owns it. Never an answer by itself: the caller decides, through the sharing
+     * system and the 18+ gate, whether this reader may see it.
+     */
+    async function byId(id) {
+        const row = await db.prepare('SELECT * FROM exchange_characters WHERE id = ?').get(String(id || ''));
+        return shape(row);
+    }
+
+    /**
+     * Who a card credits: `handle` the OpenVibe account that made the character first, `creator` the name the card
+     * carries (an imported card's own creator, else that handle).
+     *
+     * A card that is not a remix credits itself. A remix credits what was captured when it was copied (its
+     * original_author and creator): never what the cards it came from say now, since their creator may have withdrawn
+     * them and edited them in private since. Only a remix made before migration 0015 (creator NULL; its original_author
+     * named the immediate parent, not the first creator) walks back through remix_of, and then reads account handles
+     * alone: the name such a copy credited when it was made, not a card's text written after.
+     */
+    async function creditOf(card) {
+        if (!card) return { handle: '', creator: '' };
+        if (!card.remix_of) {
+            const handle = String(card.handle || '');
+            return { handle, creator: String(card.creator || handle) };
+        }
+        if (card.creator != null && card.creator !== '') {
+            const creator = String(card.creator);
+            return { handle: String(card.original_author || creator), creator };
+        }
+        let at = card;
+        const seen = new Set([String(card.id)]);
+        for (let hops = 0; at.remix_of && hops < 64; hops++) {
+            const parent = await db.prepare('SELECT id, handle, remix_of, original_author, creator FROM exchange_characters WHERE id = ?').get(String(at.remix_of));
+            if (!parent || seen.has(String(parent.id))) break;
+            seen.add(String(parent.id));
+            // A remix copied after 0015 already carries the credit it was copied with.
+            if (parent.remix_of && parent.creator != null && parent.creator !== '') {
+                const handle = String(parent.original_author || parent.creator);
+                return { handle, creator: handle };
+            }
+            at = parent;
+        }
+        const handle = String((at.remix_of ? at.original_author : null) || at.handle || card.original_author || '');
+        return { handle, creator: handle };
+    }
+
     async function listByOwner(owner) {
         const rows = await db.prepare('SELECT * FROM exchange_characters WHERE owner = ? ORDER BY updated_at DESC').all(owner);
         return rows.map(shape);
     }
 
-    async function allTags(limit = 40) {
-        const rows = await db.prepare('SELECT tag, COUNT(*) AS n FROM exchange_character_tags GROUP BY tag ORDER BY n DESC, tag LIMIT ?').all(limit);
+    /**
+     * The gallery's tags and their counts, over the cards the gallery itself may show: public ones, and 18+ ones only
+     * for a reader with the 18+ confirmation. A private card's tags are its own text and never counted here.
+     */
+    async function allTags(limit = 40, { allowAdult = false } = {}) {
+        const rows = await db.prepare('SELECT t.tag, COUNT(*) AS n FROM exchange_character_tags t JOIN exchange_characters c ON c.id = t.character_id'
+            + " WHERE c.audience = 'public'" + (allowAdult ? '' : " AND c.rating = 'everyone'")
+            + ' GROUP BY t.tag ORDER BY n DESC, t.tag LIMIT ?').all(limit);
         return rows.map((r) => ({ tag: r.tag, n: Number(r.n) || 0 }));
     }
 
@@ -138,7 +193,7 @@ function createCharacterStore(s) {
         return rows.map((r) => r.tag);
     }
 
-    return { create, get, bySlug, update, listByOwner, gallery, allTags, addView, countRemixes, tagsOf, setTags, SORTS };
+    return { create, get, bySlug, byId, creditOf, update, listByOwner, gallery, allTags, addView, countRemixes, tagsOf, setTags, SORTS };
 }
 
 /**
@@ -166,7 +221,9 @@ function createCompanionChatStore(s) {
     }
 
     async function list(owner, limit = 60) {
-        const rows = await db.prepare('SELECT c.*, ch.name AS character_name FROM exchange_companion_chats c JOIN exchange_characters ch ON ch.id = c.character_id WHERE c.owner = ? ORDER BY c.updated_at DESC LIMIT ?').all(owner, Math.max(1, Math.min(200, limit)));
+        // The card's own name only on the reader's own card. Somebody else's card is named by the chat's title, the
+        // name it had when it was open to this reader: its creator may since have withdrawn it and renamed it.
+        const rows = await db.prepare('SELECT c.*, CASE WHEN ch.owner = c.owner THEN ch.name ELSE NULL END AS character_name FROM exchange_companion_chats c JOIN exchange_characters ch ON ch.id = c.character_id WHERE c.owner = ? ORDER BY c.updated_at DESC LIMIT ?').all(owner, Math.max(1, Math.min(200, limit)));
         return rows;
     }
 
