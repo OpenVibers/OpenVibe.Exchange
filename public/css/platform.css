@@ -691,6 +691,7 @@ html[data-ov-motion="off"] .xs-out { animation: none; }
 .xh .xh-code pre { margin: 0; padding: 14px 16px 16px; border: 0; border-radius: 0; background: none; font-size: .84rem; line-height: 1.6; }
 /* The call's rules under the code: free, one at a time, 429 when busy, the list and the 404, in the muted small type. */
 .xh-code-notes { padding: 10px 16px 14px; border-top: 1px solid var(--ovk-line); }
+.xh-codes { display: grid; gap: 12px; min-width: 0; }
 .xh-code-note { margin: 0; color: var(--ovk-muted); font-size: .82rem; line-height: 1.5; }
 .xh-code-note + .xh-code-note { margin-top: 6px; }
 /* The counts: an even grid (two by two on a phone), each one a link where it has a page. */

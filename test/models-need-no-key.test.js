@@ -45,6 +45,19 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
             assert.ok(start.text.includes('<li><strong>See the models</strong>, no key needed'), 'the four steps start with the list');
         });
 
+        await check('home-list-first-when-populated: with a model free now, the home shows the list, no key needed, before the call', async () => {
+            const r = await t.get('/');
+            assert.equal(r.status, 200, r.text);
+            assert.equal(snippet(r.text, 'platform-list'), LIST, 'the list is one line that works pasted');
+            assert.ok(r.text.includes('The models, no key needed'), 'the list says it needs no key');
+            assert.ok(r.text.includes('The list of models needs no key.'), 'and what free: true marks');
+            assert.ok(snippet(r.text, 'platform-curl').includes(`"model":"${FREE}"`), 'the call names the model the list marks free');
+            const list = r.text.indexOf('id="platform-list"');
+            const call = r.text.indexOf('id="platform-curl"');
+            assert.ok(list > 0 && list < call, 'the list comes before the call');
+            assert.ok(!r.text.includes(firstCall.NONE_SENTENCE) && !r.text.includes(firstCall.UNKNOWN_SENTENCE), 'a free model: no none-free sentence');
+        });
+
         await check('llms.txt: the list without a key, then a key, then the free call', async () => {
             const r = await t.get('/llms.txt');
             const list = r.text.indexOf(`First, the list of models, no key needed: ${LIST}`);

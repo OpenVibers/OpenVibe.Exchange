@@ -304,15 +304,19 @@ function homeSection(title, body, more = null) {
     return `<section class="xh-sec" aria-labelledby="${idOf}" data-ov-reveal><header class="xh-sec-h"><h2 id="${idOf}">${esc(title)}</h2>${link}</header>${body}</section>`;
 }
 // The copy button is the bar's own (kit.js copies any [data-ovk-copy]; it shows once copying works), centred in the bar.
-// With no model free now (or the list not read), the card is the list itself, which needs no key, and says why.
+// The list comes first on the home as on every other page: it needs no key, so it is shown whether or not a model is
+// free now. Beside a free model it says what free: true means and the call follows; with none free (or the list not
+// read) it says why and no call is shown.
+const listCard = (note) => `<div class="xh-code xh-code-list"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">The models, no key needed</span>`
+    + `<button type="button" class="xh-copy" data-ovk-copy="#platform-list" aria-label="Copy the command" title="Copy" hidden>${glyph('copy')}</button></div>${kit.snippet({ id: 'platform-list', code: firstCall.LIST_CURL })}`
+    + `<div class="xh-code-notes"><p class="xh-code-note">${note}</p></div></div>`;
 const codeCard = (free, list) => (free
-    ? `<div class="xh-code"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">Your first call, free</span><code>${esc(free)}</code>`
+    ? `<div class="xh-codes">${listCard(esc(firstCall.LIST_SENTENCE).replace('free: true', '<code>free: true</code>'))}`
+        + `<div class="xh-code"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">Your first call, free</span><code>${esc(free)}</code>`
         + `<button type="button" class="xh-copy" data-ovk-copy="#platform-curl" aria-label="Copy the call" title="Copy" hidden>${glyph('copy')}</button></div>${code(free)}`
         // The same rules every other page shows beside this call: free, one at a time, 429 when busy, the list, the 404.
-        + `<div class="xh-code-notes">${firstCall.notes(free, 'xh-code-note').join('')}</div></div>`
-    : `<div class="xh-code"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">The models, no key needed</span>`
-        + `<button type="button" class="xh-copy" data-ovk-copy="#platform-list" aria-label="Copy the command" title="Copy" hidden>${glyph('copy')}</button></div>${kit.snippet({ id: 'platform-list', code: firstCall.LIST_CURL })}`
-        + `<div class="xh-code-notes"><p class="xh-code-note">${esc(firstCall.noFreeSentence(list))}</p></div></div>`);
+        + `<div class="xh-code-notes">${firstCall.notes(free, 'xh-code-note').join('')}</div></div></div>`
+    : listCard(esc(firstCall.noFreeSentence(list))));
 function home({ catalog, usage, viewer, fresh = [], directory = null, free = firstCall.UNKNOWN }) {
     const models = listed(catalog);
     const tracked = Array.isArray(directory?.models) ? directory.models : [];
