@@ -224,7 +224,7 @@ function createPageRoutes(ctx) {
                 { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: model.name,
                 url: `${config.baseUrl}${modelPath(model)}`, description: claims.app,
                 applicationCategory: 'DeveloperApplication', featureList: claims.featureList }], head: metricsView.HEAD,
-            body: raw(views.modelPage({ model, viewer: req.viewer, result, problem, text, adult: isAdult, community, analysis, measured, window, path: modelPath(model) })),
+            body: raw(views.modelPage({ model, viewer: req.viewer, result, problem, text, adult: isAdult, community, analysis, measured, window, path: modelPath(model), catalog })),
         }, status);
     }
 

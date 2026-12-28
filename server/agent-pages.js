@@ -58,7 +58,7 @@ function createAgentPages(ctx) {
             const catalog = await ai.catalog();
             const model = (catalog.models || []).find((x) => x.slug === `${m[1].toLowerCase()}/${m[2].toLowerCase()}`);
             if (!model) return null;
-            return page(p, { index: true, title: model.name, description: require('./http/discovery').modelClaims(model).meta, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false })) });
+            return page(p, { index: true, title: model.name, description: require('./http/discovery').modelClaims(model).meta, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false, catalog })) });
         }
         if (p === '/api') {
             const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);

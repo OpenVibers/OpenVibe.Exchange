@@ -8,6 +8,7 @@
 const kit = require('openvibe-shared/kit');
 const { esc } = require('../render/html');
 const metrics = require('./metrics');
+const firstCall = require('./first-call');
 const f = metrics.format;
 
 const TABS = [['keys', 'Keys'], ['usage', 'Usage'], ['credits', 'Credits'], ['deployments', 'Deployments'], ['settings', 'Settings']];
@@ -69,9 +70,19 @@ function keysPage(keys = []) {
         + `${kit.button({ label: 'Make the key', type: 'submit' })}</form></section>`);
 }
 
-function newKeyPage(secret, key = null) {
+/**
+ * A new key's page: its secret once, then the first call to make with it, on the free model of the live catalog
+ * (first-call.js), so the first thing a person copies answers 200 rather than 402.
+ */
+function newKeyPage(secret, key = null, catalog = null) {
+    const free = firstCall.freeModel(catalog);
+    const allowed = key && Array.isArray(key.allowed_models) ? key.allowed_models : [];
+    const blocked = allowed.length && !allowed.includes(free)
+        ? `<p class="xd-note">This key may call only the models you named, so it cannot make this call. A key with no model list, or one that names ${esc(free)}, can.</p>` : '';
     return shell('keys', `<section class="xd-card xd-secret"><h2>Copy your key now</h2><p class="xd-note">${key && key.name ? `<strong>${esc(key.name)}</strong>: ` : ''}this is the only time it shows. Keep it in your app's secrets; anyone with it can spend up to its cap.</p>`
-        + `${kit.snippet({ code: secret, id: 'new-key' })}<p class="xd-actions">${kit.button({ href: '/dashboard/keys', label: 'Done' })}</p></section>`);
+        + `${kit.snippet({ code: secret, id: 'new-key' })}</section>`
+        + `<section class="xd-card" id="first-call"><h2>Your first call</h2><p class="xd-note">Put the key in <code>OPENVIBE_KEY</code>, then send this.</p>${blocked}`
+        + `${firstCall.firstCallHtml({ id: free, prefix: 'key' })}<p class="xd-actions">${kit.button({ href: '/dashboard/keys', label: 'Done' })}</p></section>`);
 }
 
 /**
