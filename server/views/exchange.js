@@ -515,10 +515,16 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
     const bestOffer = up.find((o) => o.id) || offers.find((o) => o.id) || offers[0];
     const modelId = (bestOffer && bestOffer.id) || model.canonical;
     // A key calls only our own nodes' free models today: every other model's example would end in 402 (first-call.js).
+    // Its call is said free now only when AI's live list names it, as on every other page (#680): the catalog's price 0
+    // says our node serves it, not that a key can call it now.
     const ownFree = firstCall.freeIdOfModel(model);
-    const codeBody = ownFree
+    const listed = Boolean(ownFree && free && free.known && Array.isArray(free.ids) && free.ids.includes(ownFree));
+    const codeBody = listed
         ? firstCall.firstCallHtml({ id: ownFree, prefix: 'model' })
-        : `<p class="ex-prose"><b>${esc(firstCall.PAID_SENTENCE)}</b> Its id is <code>${esc(modelId)}</code>. Start here instead:</p>
+        : ownFree
+            ? `<p class="ex-prose">Its id is <code>${esc(ownFree)}</code>. Start here instead:</p>
+${firstCall.firstCallHtml({ list: free, prefix: 'model' })}`
+            : `<p class="ex-prose"><b>${esc(firstCall.PAID_SENTENCE)}</b> Its id is <code>${esc(modelId)}</code>. Start here instead:</p>
 ${firstCall.firstCallHtml({ list: free, prefix: 'model' })}`;
 
     return `<div class="ex-wrap ex-page">

@@ -8,6 +8,8 @@
 function createBilling({ config, fetchImpl = globalThis.fetch, now = () => Date.now() }) {
     let hit = { at: 0, value: null };
     let inflight = null;
+    // A failed or hung read is tried again after a minute, not on every dashboard view (#680).
+    let failedAt = -Infinity;
     async function load() {
         try {
             const res = await fetchImpl(`${config.billing.url}/api/v1/rates`, {
@@ -18,7 +20,9 @@ function createBilling({ config, fetchImpl = globalThis.fetch, now = () => Date.
             if (!p || typeof p.open !== 'boolean') throw new Error(`rates: HTTP ${res.status}`);
             const words = (v) => (typeof v === 'string' ? v.trim().slice(0, 400) : '');
             hit = { at: now(), value: p.open ? { open: true } : { open: false, title: words(p.title), message: words(p.message) } };
+            failedAt = -Infinity;
         } catch {
+            failedAt = now();
             if (hit.value && now() - hit.at > 5 * 60_000) hit = { at: 0, value: null };
         }
         return hit.value;
@@ -26,6 +30,7 @@ function createBilling({ config, fetchImpl = globalThis.fetch, now = () => Date.
     /** { open: true } | { open: false, title, message } as Billing says it, or null when it is not known. */
     async function payments() {
         if (hit.value && now() - hit.at < 5 * 60_000) return hit.value;
+        if (!inflight && now() - failedAt < 60_000) return hit.value;
         if (!inflight) inflight = load().finally(() => { inflight = null; });
         return inflight;
     }
