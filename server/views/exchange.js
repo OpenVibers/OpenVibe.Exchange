@@ -13,6 +13,7 @@ const { esc } = require('../render/html');
 const { mark, product, productMark } = require('./marks');
 const metrics = require('./metrics');
 const { NOT_MEASURED } = require('../report');
+const firstCall = require('./first-call');
 
 const ENDPOINT = 'https://api.openvibe.exchange/v1/chat/completions';
 const CHAT = 'https://openvibe.chat/vibe';
@@ -458,7 +459,7 @@ function windowSwitch(path, current, hash) {
 /** An offer's real attempts in the window: requests on every window, requests_7d from an AI before ?window=. */
 const requestsOf = (o) => (o.requests != null ? o.requests : o.requests_7d);
 
-function modelPage({ model, viewer, result = null, problem = null, text = '', adult = false, community = null, analysis = null, measured = null, window = '7d', path = '' }) {
+function modelPage({ model, viewer, result = null, problem = null, text = '', adult = false, community = null, analysis = null, measured = null, window = '7d', path = '', catalog = null }) {
     const offers = model.offers || [];
     const up = offers.filter(availableOffer);
     const best = cheapest(model);
@@ -497,7 +498,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
             // A down offer's price is what it last charged, not a price on offer now: said apart, never in bold.
             price: (!availableOffer(o)
                 ? `<span class="ex-muted">${unpricedLabel(o)}</span>${o.price ? `<br><small class="ex-muted">Last price ${money(o.price.in)} / ${money(o.price.out)}</small>` : ''}`
-                : (o.price ? `<b>${money(o.price.in)}</b> / ${money(o.price.out)}${o.fixed_price ? ` ${kit.badge('Fixed price')}` : ''}` : `<span class="ex-muted">${unpricedLabel(o)}</span>`)
+                : (o.price ? (firstCall.isZeroPrice(o.price) ? '<b>Free</b>' : `<b>${money(o.price.in)}</b> / ${money(o.price.out)}`) + (o.fixed_price ? ` ${kit.badge('Fixed price')}` : '') : `<span class="ex-muted">${unpricedLabel(o)}</span>`)
                     + (tierOf(o) ? `<br>${kit.badge(tierOf(o), 'accent')}` : '')
                     + (freeAllowanceOf(o) ? `<br><small>${esc(freeAllowanceOf(o))}</small>` : '')),
             speed: `${ms(o.speed.p50_ms)} <small>p50</small> · ${ms(o.speed.p95_ms)} <small>p95</small>`,
@@ -513,8 +514,12 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
 
     const bestOffer = up.find((o) => o.id) || offers.find((o) => o.id) || offers[0];
     const modelId = (bestOffer && bestOffer.id) || model.canonical;
-    const code = `curl ${ENDPOINT} \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${modelId}","messages":[{"role":"user","content":"Hello"}]}'`;
-    const sdk = `import OpenAI from 'openai';\nconst ai = new OpenAI({ baseURL: 'https://api.openvibe.exchange/v1', apiKey: process.env.OPENVIBE_KEY });\nconst r = await ai.chat.completions.create({ model: '${modelId}', messages: [{ role: 'user', content: 'Hello' }] });`;
+    // A key calls only our own nodes' free models today: every other model's example would end in 402 (first-call.js).
+    const ownFree = firstCall.freeIdOfModel(model);
+    const codeBody = ownFree
+        ? firstCall.firstCallHtml({ id: ownFree, prefix: 'model' })
+        : `<p class="ex-prose"><b>${esc(firstCall.PAID_SENTENCE)}</b> Its id is <code>${esc(modelId)}</code>. Start with the small model that is free for every key:</p>
+${firstCall.firstCallHtml({ catalog, prefix: 'model' })}`;
 
     return `<div class="ex-wrap ex-page">
 ${kit.head({ title: model.name, sub: `${familyLabel(model)}${model.variant ? ` · ${model.variant}` : ''} · ${offers.length} offer${offers.length === 1 ? '' : 's'}${up.length < offers.length ? ` · ${up.length} up now` : ''}`, back: { href: '/models', label: 'Models' }, actions: badges ? [badges] : [] })}
@@ -530,8 +535,7 @@ ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
 ${panel({ title: 'Presets', note: 'A preset fixes the router’s floor, ceiling and policy, and you name it as the model.', id: 'presets', body: presetsBox() })}
 ${panel({ title: 'Try it', id: 'try', body: `${tryIt(model)}<p class="ex-actions">${up.length ? `${kit.button({ href: chatModel(model), label: `Chat with ${model.name}` })} ` : ''}${kit.button({ href: `https://openvibe.report/ai/models/${encodeURIComponent(model.slug || model.canonical)}`, label: 'How it ranks', kind: 'quiet' })}</p>` })}
-${panel({ title: 'Use it from code', id: 'code', body: `${kit.snippet({ code, id: 'model-curl' })}
-${kit.snippet({ code: sdk, id: 'model-sdk' })}
+${panel({ title: 'Use it from code', id: 'code', body: `${codeBody}
 <p class="ex-more">The endpoint, keys and usage: <a href="/api">the API</a>.</p>` })}
 </div>`;
 }
@@ -749,7 +753,7 @@ ${panel({ title: 'Compute prices', id: 'compute', body: `
 ${panel({ title: 'One endpoint', body: `
 <p class="ex-prose"><code>${ENDPOINT}</code> speaks OpenAI's Chat Completions; <code>https://api.openvibe.exchange/v1/messages</code> speaks Anthropic's Messages API, so Claude Code works by pointing <code>ANTHROPIC_BASE_URL</code> at it.</p>
 <p class="ex-prose">Coming from OpenRouter or a provider's own API? <a href="/docs/migrate">Move your application to Exchange</a>: the first request, the gateway settings, routing checks and limited keys, step by step.</p>
-${kit.snippet({ code: `curl ${ENDPOINT} \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"openvibe/auto","messages":[{"role":"user","content":"Hello"}]}'`, id: 'api-curl' })}
+${firstCall.firstCallHtml({ catalog, prefix: 'api' })}
 <h3 class="ex-h3">Keys</h3>
 <p class="ex-prose">Make a key in your <a href="/dashboard/keys">dashboard</a>: give it a monthly cap and, if you like, the models it may call; revoke it any time. It shows once, when you make it. Manage your own provider API keys and browser session cookies on <a href="/privacy/keys">Your keys and accounts</a>; saved values stay sealed on OpenVibe.AI and are never shown again.</p>
 <p>${kit.button({ href: '/dashboard/keys#new', label: 'Make a key' })} ${kit.button({ href: '/privacy/keys', label: 'Your keys and accounts', kind: 'quiet' })}</p>
@@ -1292,30 +1296,7 @@ ${panel({ title: 'Your endpoints', id: 'mine', body: signedIn ? list : kit.empty
  */
 function startPage({ catalog = null } = {}) {
     const models = chatModels(catalog || {});
-    const python = [
-        '# pip install openai',
-        'import os',
-        'from openai import OpenAI',
-        '',
-        "client = OpenAI(base_url='https://api.openvibe.exchange/v1',",
-        "                api_key=os.environ['OPENVIBE_KEY'])",
-        'reply = client.chat.completions.create(',
-        "    model='openvibe/auto',          # the router picks; reply.model names the one that ran",
-        "    messages=[{'role': 'user', 'content': 'Name three uses for a paperclip.'}],",
-        ')',
-        'print(reply.model, reply.choices[0].message.content)',
-    ].join('\n');
-    const node = [
-        '// npm i openai',
-        "import OpenAI from 'openai';",
-        '',
-        "const client = new OpenAI({ baseURL: 'https://api.openvibe.exchange/v1', apiKey: process.env.OPENVIBE_KEY });",
-        'const stream = await client.chat.completions.create({',
-        "    model: 'openvibe/auto', stream: true,",
-        "    messages: [{ role: 'user', content: 'Name three uses for a paperclip.' }],",
-        '});',
-        "for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.content ?? '');",
-    ].join('\n');
+    const free = firstCall.freeModel(catalog);
     const anthropic = [
         'export ANTHROPIC_BASE_URL=https://api.openvibe.exchange',
         'export ANTHROPIC_AUTH_TOKEN=$OPENVIBE_KEY',
@@ -1336,18 +1317,18 @@ function startPage({ catalog = null } = {}) {
     return `<div class="ex-wrap ex-page">
 ${kit.head({ title: 'Start building', sub: 'One endpoint, a key, and every answer says which model ran and why.', actions: [kit.button({ href: '/api', label: 'Keys and the API', kind: 'quiet' })] })}
 ${panel({ title: 'The endpoint', id: 'endpoint', body: `<p class="ex-prose"><code>${ENDPOINT}</code> speaks OpenAI's Chat Completions, and <code>https://api.openvibe.exchange/v1/messages</code> speaks Anthropic's Messages API. Point an OpenAI client at <code>https://api.openvibe.exchange/v1</code>; the model's page has its own curl and SDK sample.</p>
-${kit.snippet({ code: `curl ${ENDPOINT} \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"openvibe/auto","messages":[{"role":"user","content":"Hello"}]}'`, id: 'start-curl' })}
+${firstCall.firstCallHtml({ id: free, prefix: 'start', all: false })}
 <p class="ex-prose">Make a key in your dashboard with a monthly cap: calls stop when the cap is reached, and you can revoke it any time. It shows once, when you make it.</p>
 <p>${kit.button({ href: '/dashboard/keys#new', label: 'Make a key' })} ${kit.button({ href: '/own', label: 'Your own endpoint', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Four steps', id: 'steps', body: `<ol class="ex-list">
 <li><strong>Make a key</strong> in your <a href="/dashboard/keys#new">dashboard</a>. It begins with <code>ovx_</code> and shows once.</li>
 <li><strong>Point a client at the endpoint</strong>: <code>https://api.openvibe.exchange/v1</code> for OpenAI, or <code>https://api.openvibe.exchange</code> for Anthropic's <code>/v1/messages</code>.</li>
-<li><strong>Send one request</strong> with <code>model: "openvibe/auto"</code>, or an exact model id from <a href="/models">Models</a> to pin one artifact.</li>
+<li><strong>Send one request</strong> with <code>model: "${esc(free)}"</code>, the small model that is free for every key, or another id that <code>GET /v1/models?available=1</code> lists.</li>
 <li><strong>Read the receipt</strong>: every answer names the model that ran, its tokens, its exact cost, and why the router chose it. <a href="/why">Why this model</a> shows how to read it; a run's own page is <code>https://ai.openvibe.services/runs/&lt;id&gt;</code> after you sign in with OpenVibe.</li>
 </ol>` })}
-${panel({ title: 'Use the OpenAI SDK you already have', id: 'sdk', body: `<p class="ex-prose">The same request in Python, in Node with streaming, or from an Anthropic client. The answer's <code>model</code> names the model that ran.</p>
-${kit.snippet({ code: python, id: 'start-python' })}
-${kit.snippet({ code: node, id: 'start-node' })}
+${panel({ title: 'Use the OpenAI SDK you already have', id: 'sdk', body: `<p class="ex-prose">The same request in Python and in JavaScript, or from an Anthropic client. The answer's <code>model</code> names the model that ran.</p>
+${kit.snippet({ code: firstCall.examples(free).python, id: 'start-python' })}
+${kit.snippet({ code: firstCall.examples(free).node, id: 'start-node' })}
 ${kit.snippet({ code: anthropic, id: 'start-anthropic' })}` })}
 ${panel({ title: 'The six operations, for OpenVibe.AI apps', id: 'ai-apps', body: `<p class="ex-prose">OpenVibe.AI's own operations stay at <code>https://ai.openvibe.services</code> for developer apps: chat, generate, summarize, classify, extract and embed, with JSON output on a schema. They authenticate with an app token from OpenVibe.Network for the audience <code>openvibe.ai</code>.</p>
 ${kit.snippet({ code: token, id: 'start-token' })}

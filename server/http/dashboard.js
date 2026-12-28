@@ -61,7 +61,9 @@ function createDashboardRoutes({ config, ai, report }) {
                         .filter(Boolean),
                 },
             });
-            render(req, res, 'Keys', views.newKeyPage(data.secret, data.key));
+            // The first call names the catalog's free model; a catalog that cannot be read leaves the fallback.
+            const catalog = typeof ai.catalog === 'function' ? await ai.catalog().catch(() => null) : null;
+            render(req, res, 'Keys', views.newKeyPage(data.secret, data.key, catalog));
         }),
     );
     r.post(
