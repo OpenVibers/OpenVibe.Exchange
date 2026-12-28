@@ -230,7 +230,7 @@ function hourlySection() {
         + `<p class="xc-note">OpenVibe picks the cheapest place that can run it right now: our own and shared machines first, then TierHive, Hetzner, OVH, Daytona, E2B and the rest. Billed by the second or the hour, as each provider bills.</p>`
         + `<ul class="xc-hourly">${HOURLY.map(card).join('')}</ul>`
         + `<pre class="xc-code"><code>await run.compute.offers({ kind: 'linux' })</code></pre>`
-        + `<p class="xc-note">From code: <a href="https://openvibe.network/developers">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
+        + `<p class="xc-note">From code: <a href="https://github.com/OpenVibers/OpenVibe.SDK">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
 }
 function computePage({ prices = [], checked_at, now = Date.now() }) {
     const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: two cores and a few GB of memory.'],
