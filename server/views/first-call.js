@@ -87,11 +87,21 @@ function examples(id) {
 function firstCallHtml({ catalog = null, id = null, prefix = 'first', all = true } = {}) {
     const model = id || freeModel(catalog);
     const ex = examples(model);
-    return `<p class="ex-prose">${esc(freeSentence(model))}</p>
+    const [free, find] = notes(model);
+    return `${free}
 ${kit.snippet({ code: ex.curl, id: `${prefix}-curl` })}
 ${all ? `${kit.snippet({ code: ex.python, id: `${prefix}-python` })}
 ${kit.snippet({ code: ex.node, id: `${prefix}-node` })}` : ''}
-<p class="ex-prose">${esc(FIND_SENTENCE)}</p>`;
+${find}`;
 }
 
-module.exports = { FALLBACK, ENDPOINT, FIND_SENTENCE, PAID_SENTENCE, OTHERS_SENTENCE, isZeroPrice, freeIdOf, freeIdOfModel, freeModel, freeSentence, examples, firstCallHtml };
+/**
+ * What every first call says beside its example, as two paragraphs: the free sentence (small, free, one call at a
+ * time, 429 with Retry-After when busy) and where to see what answers (GET /v1/models?available=1, 404
+ * model_not_found). One source, so no page that shows the call leaves its rules out.
+ */
+function notes(id, cls = 'ex-prose') {
+    return [`<p class="${cls}">${esc(freeSentence(id))}</p>`, `<p class="${cls}">${esc(FIND_SENTENCE)}</p>`];
+}
+
+module.exports = { FALLBACK, ENDPOINT, FIND_SENTENCE, PAID_SENTENCE, OTHERS_SENTENCE, isZeroPrice, freeIdOf, freeIdOfModel, freeModel, freeSentence, examples, notes, firstCallHtml };

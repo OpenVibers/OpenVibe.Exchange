@@ -92,6 +92,14 @@ function saysTheFreeRules(text, id) {
             assert.ok(snippetText(home.text, 'platform-curl').includes(`"model":"${firstCall.FALLBACK}"`));
         });
 
+        await check('home-shows-first-call-notices: the home card says the same rules as every other page that shows the call', async () => {
+            const home = await t.get('/');
+            assert.equal(home.status, 200, home.text);
+            const card = home.text.match(/<div class="xh-code">[\s\S]*?<div class="xh-code-notes">([\s\S]*?)<\/div><\/div>/);
+            assert.ok(card, 'the notes sit inside the first-call card');
+            saysTheFreeRules(card[1], firstCall.FALLBACK);
+        });
+
         await check('a paid model’s page says paying is not open yet, and its example is the free one', async () => {
             const r = await t.get('/m/deepseek/deepseek-chat');
             assert.equal(r.status, 200, r.text);

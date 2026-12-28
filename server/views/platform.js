@@ -305,7 +305,9 @@ function homeSection(title, body, more = null) {
 }
 // The copy button is the bar's own (kit.js copies any [data-ovk-copy]; it shows once copying works), centred in the bar.
 const codeCard = (free) => `<div class="xh-code"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">Your first call, free</span><code>${esc(free)}</code>`
-    + `<button type="button" class="xh-copy" data-ovk-copy="#platform-curl" aria-label="Copy the call" title="Copy" hidden>${glyph('copy')}</button></div>${code(free)}</div>`;
+    + `<button type="button" class="xh-copy" data-ovk-copy="#platform-curl" aria-label="Copy the call" title="Copy" hidden>${glyph('copy')}</button></div>${code(free)}`
+    // The same rules every other page shows beside this call: free, one at a time, 429 when busy, the list, the 404.
+    + `<div class="xh-code-notes">${firstCall.notes(free, 'xh-code-note').join('')}</div></div>`;
 function home({ catalog, usage, viewer, fresh = [], directory = null }) {
     const models = listed(catalog);
     const tracked = Array.isArray(directory?.models) ? directory.models : [];
