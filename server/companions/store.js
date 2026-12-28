@@ -26,7 +26,7 @@ function createCharacterStore(s) {
             if (!taken) break;
             slug = slugify(rest.slug || name) + '-' + n;
         }
-        await db.prepare('INSERT INTO exchange_characters (id, owner, handle, slug, name, description, personality, scenario, first_message, example_dialogue, avatar_url, rating, age, model, voice, audience, allow_remix, share_id, remix_of, original_author, creator) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        await db.prepare('INSERT INTO exchange_characters (id, owner, handle, slug, name, description, personality, scenario, first_message, example_dialogue, avatar_url, rating, age, model, voice, audience, allow_remix, share_id, remix_of, original_author, creator, original_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
             .run(id, owner, String(handle || '').slice(0, 64), slug, String(name).slice(0, 80),
                 text(rest.description), text(rest.personality), text(rest.scenario), text(rest.first_message),
                 text(rest.example_dialogue), rest.avatar_url ? String(rest.avatar_url) : null,
@@ -34,7 +34,9 @@ function createCharacterStore(s) {
                 rest.voice ? String(rest.voice).slice(0, 120) : null, rest.audience || 'private', rest.allow_remix === false ? false : true,
                 rest.share_id ? String(rest.share_id) : null, rest.remix_of ? String(rest.remix_of) : null,
                 rest.original_author ? String(rest.original_author).slice(0, 64) : null,
-                rest.creator ? String(rest.creator).slice(0, 64) : null);
+                rest.creator ? String(rest.creator).slice(0, 64) : null,
+                // Whose account the credit names, so an erase of that account finds it (migration 0016).
+                rest.original_author && rest.original_owner ? String(rest.original_owner) : null);
         await setTags(id, rest.tags);
         return get(owner, id);
     }
@@ -106,33 +108,51 @@ function createCharacterStore(s) {
      * original_author and creator): never what the cards it came from say now, since their creator may have withdrawn
      * them and edited them in private since. Only a remix made before migration 0015 (creator NULL; its original_author
      * named the immediate parent, not the first creator) walks back through remix_of, and then reads account handles
-     * alone: the name such a copy credited when it was made, not a card's text written after.
+     * alone: the name such a copy credited when it was made, not a card's text written after. `owner` is the account
+     * that credit names (null when it names nobody any more), kept on a copy so that account's erase blanks it.
      */
     async function creditOf(card) {
         if (!card) return { handle: '', creator: '' };
         if (!card.remix_of) {
             const handle = String(card.handle || '');
-            return { handle, creator: String(card.creator || handle) };
+            return { handle, creator: String(card.creator || handle), owner: card.owner || null };
         }
         if (card.creator != null && card.creator !== '') {
             const creator = String(card.creator);
-            return { handle: String(card.original_author || creator), creator };
+            return { handle: String(card.original_author || creator), creator, owner: card.original_owner || null };
         }
         let at = card;
         const seen = new Set([String(card.id)]);
         for (let hops = 0; at.remix_of && hops < 64; hops++) {
-            const parent = await db.prepare('SELECT id, handle, remix_of, original_author, creator FROM exchange_characters WHERE id = ?').get(String(at.remix_of));
+            const parent = await db.prepare('SELECT id, owner, handle, remix_of, original_author, creator, original_owner FROM exchange_characters WHERE id = ?').get(String(at.remix_of));
             if (!parent || seen.has(String(parent.id))) break;
             seen.add(String(parent.id));
             // A remix copied after 0015 already carries the credit it was copied with.
             if (parent.remix_of && parent.creator != null && parent.creator !== '') {
                 const handle = String(parent.original_author || parent.creator);
-                return { handle, creator: handle };
+                return { handle, creator: handle, owner: parent.original_owner || null };
             }
             at = parent;
         }
-        const handle = String((at.remix_of ? at.original_author : null) || at.handle || card.original_author || '');
-        return { handle, creator: handle };
+        const credited = at.remix_of && at.original_author;
+        const handle = String((credited ? at.original_author : null) || at.handle || card.original_author || '');
+        const by = credited ? at.original_owner : at.handle ? at.owner : card.original_owner;
+        return { handle, creator: handle, owner: by || null };
+    }
+
+    /**
+     * A remix: `copy` (the new card's fields) made from the card `sourceId`, crediting what that card credits. The
+     * source row is read again under FOR SHARE, in the same transaction as the insert: an account erase that deletes
+     * it or blanks its credit either waits for this copy (and then blanks it too) or goes first, and the copy then
+     * reads what it left. Null when the source is gone.
+     */
+    async function remix(sourceId, copy) {
+        return db.tx(async () => {
+            const source = shape(await db.prepare('SELECT * FROM exchange_characters WHERE id = ? FOR SHARE').get(String(sourceId || '')));
+            if (!source) return null;
+            const credit = await creditOf(source);
+            return create({ ...copy, remix_of: source.id, original_author: credit.handle, creator: credit.creator, original_owner: credit.owner });
+        });
     }
 
     async function listByOwner(owner) {
@@ -193,7 +213,7 @@ function createCharacterStore(s) {
         return rows.map((r) => r.tag);
     }
 
-    return { create, get, bySlug, byId, creditOf, update, listByOwner, gallery, allTags, addView, countRemixes, tagsOf, setTags, SORTS };
+    return { create, remix, get, bySlug, byId, creditOf, update, listByOwner, gallery, allTags, addView, countRemixes, tagsOf, setTags, SORTS };
 }
 
 /**

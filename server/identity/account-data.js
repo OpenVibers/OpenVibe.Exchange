@@ -38,6 +38,10 @@ const TABLES = [
     { table: 'exchange_companion_messages', subject: 'owner', value: (usr) => usr, file: 'companion-messages.json', erase: 'delete' },
     { table: 'exchange_companion_chats', subject: 'owner', value: (usr) => usr, file: 'companion-chats.json', erase: 'delete' },
     { table: 'exchange_characters', subject: 'owner', value: (usr) => usr, file: 'characters.json', erase: 'delete' },
+    // A remix of their character stays with the person who made the remix; only the credit naming the erased person
+    // goes (plan 156). After the delete above, so a remix written meanwhile is waited for and blanked too. Not in the
+    // export: those cards are other people's.
+    { table: 'exchange_characters', subject: 'original_owner', value: (usr) => usr, file: null, kind: 'companion_remix_credits', erase: { anonymize: { original_author: 'a deleted account', creator: 'a deleted account' } } },
     // Memory notes and lorebooks (stages 3 and 4, 2026-11-06). The note TEXT lives in the person's own
     // OpenVibe memory (the M2 store, OpenVibe.AI), which its own account export and deletion carry; Exchange
     // exports and erases the index (kind, pin, who wrote it) and every lorebook entry, which are ours.
@@ -103,7 +107,7 @@ function create({ db, log = console } = {}) {
         service: 'exchange',
         tables: TABLES,
         extraErase,
-        note: 'Chats, messages, the characters and their companion chats and messages, the group chats with their messages and the sound of their answers read aloud, the memory-note index, the lorebooks and the Locker rows, and the 18+ confirmation are erased; v1 listings are anonymised and closed (or deleted when still drafts). The text of a memory note is in the person’s own OpenVibe memory and is exported and erased there.',
+        note: 'Chats, messages, the characters and their companion chats and messages, the group chats with their messages and the sound of their answers read aloud, the memory-note index, the lorebooks and the Locker rows, and the 18+ confirmation are erased; the credit on other people’s remixes of the person’s characters names a deleted account; v1 listings are anonymised and closed (or deleted when still drafts). The text of a memory note is in the person’s own OpenVibe memory and is exported and erased there.',
         log,
     });
 }

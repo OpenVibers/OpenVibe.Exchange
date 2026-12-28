@@ -422,18 +422,17 @@ function createCompanionRoutes(ctx) {
         const original = await cardFor(req, res);
         if (!original) return undefined;
         if (!original.allow_remix) return page(req, res, { title: original.name, index: false, body: raw(views.characterPage({ card: await credited(original), allowRemix: false, problem: 'The creator has switched remixing off for this character.' })) }, 403);
-        // The credit the card being copied carries now, read from the card this reader was just allowed to open, and
+        // The credit goes to the person who made the character first (a remix of a remix still names them), read again
+        // from the card being copied as the copy is written (an erase of that account may have run since the gate), and
         // kept on the copy from here on.
-        const credit = await characters.creditOf(original);
-        const copy = await characters.create({
+        const copy = await characters.remix(original.id, {
             owner: owner(req), handle: handle(req), name: original.name, slug: original.slug,
             description: original.description, personality: original.personality, scenario: original.scenario,
             first_message: original.first_message, example_dialogue: original.example_dialogue,
             avatar_url: original.avatar_url, rating: original.rating, age: original.age, model: original.model,
-            // The credit goes to the person who made the character first: a remix of a remix still names them, and so
-            // does a remix of a remix made before the credit was kept this way.
-            tags: original.tags, remix_of: original.id, original_author: credit.handle, creator: credit.creator,
+            tags: original.tags,
         });
+        if (!copy) return page(req, res, { title: 'Not found', index: false, body: raw('<div class="ex-wrap ex-narrow">' + kit.empty({ icon: 'search', title: 'No such character', text: 'There is no card at this address.' }) + '</div>') }, 404);
         try {
             await sharing.register({ subject: owner(req) }, 'character', copy.id, await sharing.defaultOf(owner(req), 'character').catch(() => 'private'));
         } catch (err) {
