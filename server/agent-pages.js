@@ -11,6 +11,8 @@ const { raw } = require('./render/html');
 const escapeHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const { renderPage } = require('./render/layout');
 const { homeJsonLd } = require('./http/discovery');
+const platform = require('./views/platform');
+const { elsewhereFor } = require('./elsewhere');
 
 const HOME_DESCRIPTION = 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, one OpenAI-compatible endpoint. Free daily allowance.';
 
@@ -20,11 +22,14 @@ function createAgentPages(ctx) {
     const parseQuery = typeof ctx.parseQuery === 'function' ? ctx.parseQuery : (s) => require('node:querystring').parse(s);
     const page = (path, o) => ({ html: renderPage({ viewer: { kind: 'anonymous' }, config, path, agentLayer: true, ...o }), title: o.title });
 
+    // The twin is the home the HTML route draws (server/http/pages.js), signed out: the same view, the same numbers.
     async function home(path) {
-        const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);
+        const [catalog, usage, directory] = await Promise.all([ai.catalog(), ai.usage(7), typeof ai.directory === 'function' ? ai.directory().catch(() => ({ models: [] })) : { models: [] }]);
+        const fresh = require('./model-directory').select((directory && directory.models) || [], { since_days: '7', sort: 'new' })
+            .filter((m) => m.provider !== 'huggingface').slice(0, 8);
         return page(path, {
             index: true, title: null, description: HOME_DESCRIPTION, jsonLd: homeJsonLd(config),
-            body: raw(views.home({ catalog, usage, viewer: { kind: 'anonymous' } })),
+            body: raw(platform.home({ catalog, usage, viewer: { kind: 'anonymous' }, fresh, directory })),
         });
     }
 
@@ -45,7 +50,8 @@ function createAgentPages(ctx) {
             const directory = await ai.directory?.();
             const model = (directory?.models || []).find(m => m.id.toLowerCase() === id);
             if (model) return page(p, { index: true, title: model.name, description: `${model.name}: AI model status, limits, dated API prices and sources.`,
-                body: raw(require('./model-directory').directoryDetail(model)) });
+                body: raw(require('./model-directory').directoryDetail(model)
+                    + await elsewhereFor(ctx, model.name, `${String(config.baseUrl || 'https://openvibe.exchange').replace(/\/+$/, '')}${require('./model-directory').href(model.id)}`)) });
         }
         const m = p.match(/^\/m\/([A-Za-z0-9._~-]{1,80})\/([A-Za-z0-9._~:-]{1,120})$/);
         if (m) {

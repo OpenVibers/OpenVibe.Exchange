@@ -33,6 +33,7 @@ const platform = require('../views/platform');
 const decisionsView = require('../views/decisions');
 const credentialViews = require('../views/credentials');
 const creationViews = require('../views/creations');
+const { elsewhereFor } = require('../elsewhere');
 
 const PUBLIC_CACHE = cache.htmlHeaders({ maxAge: 60 });
 const COMPOSER_HEAD = raw(`<link rel="stylesheet" href="${ovServe.url('thread.css')}"><script src="${ovServe.url('ov-composer.js')}" defer></script>`);
@@ -141,7 +142,7 @@ function createPageRoutes(ctx) {
             title: null,
             description: 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, one OpenAI-compatible endpoint. Free daily allowance.',
             jsonLd: homeJsonLd(config),
-            head: COMPOSER_HEAD,
+            head: raw(COMPOSER_HEAD + seo.feedLinkTags({ rss: `${config.baseUrl}/feed.xml`, atom: `${config.baseUrl}/feed.atom`, title: 'OpenVibe.Exchange: newest models' })),
             body: raw(platform.home({ catalog, usage, viewer: req.viewer, q, config, fresh, directory })),
         });
     });
@@ -179,12 +180,17 @@ function createPageRoutes(ctx) {
             const directory = await directoryOf();
             const id = `${req.params.org}/${req.params.model}`.toLowerCase();
             const listed = (directory.models || []).find(m => m.id.toLowerCase() === id);
-            if (listed) return page(req, res, { index: true, cache: PUBLIC_CACHE, title: listed.name,
-                description: `${listed.name}: AI model status, limits, dated API prices and sources.`,
-                jsonLd: [breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }, { name: listed.name, path: require('../model-directory').href(listed.id) }]),
-                    { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: listed.name,
-                    url: `${config.baseUrl}${require('../model-directory').href(listed.id)}` }],
-                body: raw(require('../model-directory').directoryDetail(listed)) });
+            if (listed) {
+                const path = require('../model-directory').href(listed.id);
+                const elsewhere = await elsewhereFor(ctx, listed.name, `${config.baseUrl}${path}`);
+                return page(req, res, { index: true, cache: PUBLIC_CACHE, agentLayer: true, title: listed.name,
+                    description: `${listed.name}: AI model status, limits, dated API prices and sources.`,
+                    head: raw(seo.feedLinkTags({ rss: `${config.baseUrl}/feed.xml`, atom: `${config.baseUrl}/feed.atom`, title: 'OpenVibe.Exchange: newest models' })),
+                    jsonLd: [breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }, { name: listed.name, path }]),
+                        { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: listed.name,
+                        url: `${config.baseUrl}${path}`, applicationCategory: 'DeveloperApplication' }],
+                    body: raw(require('../model-directory').directoryDetail(listed) + elsewhere) });
+            }
             if (catalog.unavailable) {
                 return page(req, res, { title: 'Models are not available', index: false, body: raw(`<div class="ex-wrap ex-narrow">${kit.notice({ kind: 'warn', text: 'The live catalog is not reachable right now. Reload in a moment.' })}<p><a href="/models">All models</a></p></div>`) }, 503);
             }
