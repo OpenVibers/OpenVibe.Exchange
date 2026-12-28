@@ -17,9 +17,12 @@
 | Runpod | <https://www.runpod.io/gpu-models/rtx-4090> | RTX 4090 Secure Cloud $0.89/GPU-hour. Community Cloud advertises a lower rate, but stop/interrupt terms were not verified, so it remains excluded. |
 | TierHive | <https://tierhive.com/api/pricing.php> | Public feed expresses rates in platform tokens and returns resource tiers and 20 locations. It does not establish a USD/token conversion or the current minimum top-up in the feed; exclude from USD comparisons pending owner verification. |
 
-### Open owner decision
+### Supplementary public terms check (2026-12-28)
 
-Confirm TierHive's current token-to-USD conversion and top-up terms before publishing its prices as USD. Recommendation: keep TierHive out of USD rankings until the conversion and billing terms are documented from an authoritative, current source. No spend, account, or legal terms were changed by this refresh.
+- [TierHive's public pricing page](https://tierhive.com/) identifies one token as one US dollar and states a $3 minimum top-up. The 2026-12-19 feed observation above remains a historical observation; the newer terms check does not refresh the feed's dated rates.
+- [Daytona's public billing documentation](https://www.daytona.io/docs/billing#balances) excludes GPU sandboxes from free-credit use. Do not describe the previously observed free-compute promotion as covering the GPU rows.
+
+The USD price book remains unchanged in this follow-up: a complete new dated feed/price review and owner decision are separate from confirming these public terms. No spend, account, provider eligibility or operational terms were changed.
 
 ### Weekly checklist
 

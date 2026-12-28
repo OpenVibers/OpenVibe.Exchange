@@ -147,34 +147,43 @@ function hourlySection() {
     const card = ([kind, title, icon, note]) => `<li class="xc-h"><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span><span class="xc-t"><b>${esc(title)}</b><small>${esc(note)}</small></span>`
         + `<a class="xc-h-go" href="https://openvibe.run/api/v1/compute/offers?kind=${kind}" rel="noopener">Cheapest now ${glyph('open')}</a></li>`;
     return `<section class="xc-group" id="hourly"><h2><span class="xc-ic" aria-hidden="true">${glyph('clock')}</span>Run it by the hour</h2>`
-        + `<p class="xc-note">OpenVibe picks the cheapest place that can run it right now: our own and shared machines first, then TierHive, Hetzner, OVH, Daytona, E2B and the rest. Billed by the second or the hour, as each provider bills.</p>`
+        + `<p class="xc-note">Run’s current offer list is separate from this historical price book. Check its available providers and billing units there.</p>`
         + `<ul class="xc-hourly">${HOURLY.map(card).join('')}</ul>`
         + `<pre class="xc-code"><code>await run.compute.offers({ kind: 'linux' })</code></pre>`
         + `<p class="xc-note">From code: <a href="https://openvibe.network/developers">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
 }
 function computePage({ prices = [], checked_at, now = Date.now() }) {
-    const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: two cores and a few GB of memory.'],
-        ['vps', 'Hourly VPS', 'cloud', 'A whole small server by the hour: agents, bots and builds. Shared CPU, NVMe, IPv4 through mapped ports, 20 locations; free tokens on sign-up.']];
-    const stale = prices.some((p) => p.expires_at && now > p.expires_at);
+    const kinds = [['gpu', 'GPUs', 'chip', 'Published graphics-card price readings.'], ['cpu', 'Computers', 'server', 'Published computer and sandbox price readings.'],
+        ['vps', 'Hourly VPS', 'cloud', 'Published small-server price readings; provider terms vary.']];
+    // This page displays dated readings, not spend or provisioning decisions.
+    // At the review deadline (or with no valid deadline), a reading is historical, not a current comparison.
+    const current = (p) => Number.isFinite(p.expires_at) && now < p.expires_at;
+    const stale = prices.some((p) => !current(p));
     const row = (p, cheapest) => {
         const name = PROVIDER[p.provider] || p.provider;
         const what = p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : p.kind === 'vps' ? `${gb(p.ram_mb)} · ${p.disk_gb} GB NVMe` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
-        // A VPS row's locations are in its group's note: the row keeps the specs, never cut off.
+        // A VPS row keeps the recorded specs; do not invent provider locations.
         const where = p.kind === 'vps' ? '' : (REGION[p.region] || p.region || '');
         // Daytona's own price page calls the cheap tier "Preemptible": the machine may be stopped at any time.
         // The tag says the provider's word, so a reader who has seen the page recognises the row.
-        const tags = [cheapest ? '<span class="xc-tag is-best">Cheapest</span>' : '', p.interruptible ? '<span class="xc-tag" title="The provider may stop this machine at any time">Preemptible</span>' : '', p.promotion ? `<span class="xc-tag is-promo" title="${esc(p.promotion)}">Offer</span>` : ''].join('');
+        const tags = [cheapest ? '<span class="xc-tag is-best">Cheapest</span>' : '', !current(p) ? '<span class="xc-tag xc-expired">Past review date</span>' : '', p.interruptible ? '<span class="xc-tag" title="The provider may stop this machine at any time">Preemptible</span>' : '', p.promotion ? `<span class="xc-tag is-promo" title="${esc(p.promotion)}">Offer</span>` : ''].join('');
         return `<li class="xc-row"><span class="xc-mark" aria-hidden="true">${esc(name.charAt(0))}</span><span class="xc-t"><b>${esc(name)}</b><small>${esc([what, where].filter(Boolean).join(' · '))}</small>${tags ? `<span class="xc-tags">${tags}</span>` : ''}</span>`
             + `<span class="xc-p"><b>${perHour(p.hourly)}<small>/hour</small></b><small>$${Number(p.per_second).toFixed(6)}/second</small></span>`
             + `<a class="xc-src" href="${esc(p.source)}" rel="noopener nofollow" target="_blank" aria-label="${esc(name)}'s price page">${glyph('open')}</a></li>`;
     };
-    const groups = kinds.map(([kind, title, icon, note]) => {
-        const list = prices.filter((p) => (p.kind || (p.gpu ? 'gpu' : 'cpu')) === kind).sort((a, b) => a.hourly - b.hourly);
-        if (!list.length) return '';
-        return `<section class="xc-group" id="${kind}"><h2><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span>${esc(title)} <span class="xc-n">${list.length}</span></h2><p class="xc-note">${esc(note)}</p><ul class="xc-list">${list.map((p, i) => row(p, i === 0)).join('')}</ul></section>`;
+    const visibleKinds = kinds.map(([kind, title, icon, note]) => {
+        const readings = prices.filter((p) => (p.kind || (p.gpu ? 'gpu' : 'cpu')) === kind);
+        const fresh = readings.filter(current).sort((a, b) => a.hourly - b.hourly);
+        const expired = readings.filter((p) => !current(p));
+        return { kind, title, icon, note, fresh, expired };
+    }).filter(({ fresh, expired }) => fresh.length || expired.length);
+    const groups = visibleKinds.map(({ kind, title, icon, note, fresh, expired }) => {
+        const list = fresh.map((p, i) => row(p, i === 0)).concat(expired.map((p) => row(p, false)));
+        return `<section class="xc-group" id="${kind}"><h2><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span>${esc(title)} <span class="xc-n">${list.length}</span></h2><p class="xc-note">${esc(note)}</p><ul class="xc-list">${list.join('')}</ul></section>`;
     }).join('');
-    return `<div class="ex-wrap xc">${kit.head({ title: 'Compute prices', sub: `What an hour of a computer or a GPU costs at each provider, checked ${ago(checked_at, now)}.` })}`
-        + `<nav class="xc-jump" aria-label="Kinds"><a href="#gpu">${glyph('chip')}GPUs</a><a href="#cpu">${glyph('server')}Computers</a><a href="#vps">${glyph('cloud')}Hourly VPS</a><a href="#hourly">${glyph('clock')}Run it by the hour</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
+    const jumps = visibleKinds.map(({ kind, title, icon }) => `<a href="#${kind}">${glyph(icon)}${esc(title)}</a>`).join('');
+    return `<div class="ex-wrap xc">${kit.head({ title: 'Compute prices', sub: `Historical base compute price readings, checked ${ago(checked_at, now)}.` })}`
+        + `<nav class="xc-jump" aria-label="Kinds">${jumps}<a href="#hourly">${glyph('clock')}Run it by the hour</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
         + (stale ? '<p class="xc-stale" role="status">Some of these prices are past their review date: check the provider before you rely on one.</p>' : '')
         + hourlySection()
         + groups
