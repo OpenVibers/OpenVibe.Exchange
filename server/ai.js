@@ -191,6 +191,48 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         return withSays(c, companyList());
     }
 
+    // 12-28 (after OpenVibe.AI #1240): the models a key calls at no cost now, as AI's own public list says them
+    // (GET /v1/models?available=1, no key: `free: true` on each). The pages name the first call's model from this,
+    // never from a fixed id. Kept a minute; a failed read, or a copy older than five minutes, is unknown, so no page
+    // calls a model free on an old answer.
+    // The list never holds a page (#680): every page reads it, and a page waits for it FREE_WAIT_MS at most, then says
+    // it was not read while the read lands behind it for the next page (a catalog kept from disk answers at once, and
+    // this must not make the same page wait AI's whole timeout). A failed read is tried again after a minute, not on
+    // every page: AI limits its keyless list per address, and all of Exchange's reads come from one.
+    const FREE_UNKNOWN = Object.freeze({ known: false, ids: [] });
+    const FREE_ID = /^[a-z0-9][a-z0-9._-]*\/[A-Za-z0-9][\w.:@-]*$/;
+    const FREE_WAIT_MS = Number.isFinite(Number(config.ai && config.ai.freeWaitMs)) ? Number(config.ai.freeWaitMs) : 1500;
+    let freeHit = { at: 0, value: null };
+    let freeFailedAt = -Infinity;
+    async function loadFreeModels() {
+        try {
+            const body = await get('/v1/models?available=1', 'models');
+            if (!Array.isArray(body.data)) throw new Error('models: no data list');
+            const ids = body.data.filter((m) => m && m.free === true && m.availability === 'available' && (m.type || 'chat') === 'chat' && FREE_ID.test(String(m.id || ''))).map((m) => m.id);
+            freeHit = { at: now(), value: Object.freeze({ known: true, ids: Object.freeze(ids) }) };
+            freeFailedAt = -Infinity;
+            return freeHit.value;
+        } catch (err) {
+            warned('models', err);
+            freeFailedAt = now();
+            if (freeHit.value) freeHit = { ...freeHit, unconfirmed: true };
+            return FREE_UNKNOWN;
+        }
+    }
+    async function freeModels() {
+        const t = now();
+        const kept = freeHit.value && !freeHit.unconfirmed ? freeHit.value : null;
+        const age = t - freeHit.at;
+        if (kept && age < 60_000) return kept;
+        if (t - freeFailedAt < 60_000) return FREE_UNKNOWN;
+        const read = refresh('free-models', loadFreeModels);
+        // Past its minute but within five, the last good copy answers while the read runs behind it.
+        if (kept && age <= 5 * 60_000) { read.catch(() => {}); return kept; }
+        let timer = null;
+        const late = new Promise((resolve) => { timer = setTimeout(() => resolve(FREE_UNKNOWN), FREE_WAIT_MS); });
+        try { return await Promise.race([read.catch(() => FREE_UNKNOWN), late]); } finally { clearTimeout(timer); }
+    }
+
     /** Reads the company list again when it is due: an hour after the last good read, a minute after a failed one. */
     function refreshCompanies() {
         // A failed read is tried again after a minute, not on every page (an AI without the list answers 404).
@@ -682,7 +724,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         return createCredentialsClient(client, { baseUrl: config.ai.url });
     }
 
-    return { catalog, directory, creations, decisionModels, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
+    return { catalog, freeModels, directory, creations, decisionModels, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
 }
 
 /**

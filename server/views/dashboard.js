@@ -55,12 +55,29 @@ function keyCard(k) {
         + '</li>';
 }
 
-function keysPage(keys = []) {
+/**
+ * Beside the keys (12-28): which models a key calls at no cost now, as AI's live list says it (never a fixed name),
+ * that payments are closed in Billing's own words when Billing says so, and the list's address, which needs no key.
+ * Nothing here sells: no price, no button to pay.
+ */
+function freeNowCard(list = firstCall.UNKNOWN, payments = null) {
+    const ids = list && list.known && Array.isArray(list.ids) ? list.ids : [];
+    const models = ids.length
+        ? `<p class="xd-note">A key calls ${ids.length === 1 ? 'this model' : 'these models'} at no cost now: ${ids.map((id) => `<code>${esc(id)}</code>`).join(', ')}.</p>`
+        : `<p class="xd-note">${esc(firstCall.noFreeSentence(list))}</p>`;
+    const closed = payments && payments.open === false && payments.title
+        ? `<p class="xd-note"><strong>${esc(payments.title)}</strong><br>${esc(payments.message || '')}</p>` : '';
+    return `<section class="xd-card" id="free-now"><h2>Free now</h2>${models}${closed}`
+        + `<p class="xd-note">${esc(firstCall.LIST_SENTENCE).replace('free: true', '<code>free: true</code>')}</p>${kit.snippet({ code: firstCall.LIST_CURL, id: 'free-list' })}</section>`;
+}
+
+function keysPage(keys = [], { free = firstCall.UNKNOWN, payments = null } = {}) {
     const live = keys.filter((k) => !k.revoked_at);
     const list = keys.length
         ? `<ul class="xd-keys">${keys.map(keyCard).join('')}</ul>`
         : kit.empty({ title: 'No keys yet', text: 'Make one below. Its secret shows once, when you make it.' });
     return shell('keys', `<section class="xd-card"><h2>Your keys${live.length ? `<span class="ovk-count">${live.length}</span>` : ''}</h2>${list}</section>`
+        + freeNowCard(free, payments)
         + `<section class="xd-card" id="new"><h2>New key</h2><p class="xd-note">The secret shows once, when you make it. Calls stop when the month's spend reaches the cap.</p>`
         + '<form class="xd-form" method="post" action="/dashboard/keys">'
         + '<label><span>Name</span><input name="name" required maxlength="80" placeholder="My application" autocomplete="off"></label>'
@@ -71,18 +88,18 @@ function keysPage(keys = []) {
 }
 
 /**
- * A new key's page: its secret once, then the first call to make with it, on the free model of the live catalog
- * (first-call.js), so the first thing a person copies answers 200 rather than 402.
+ * A new key's page: its secret once, then the first steps with it (first-call.js): the list, which needs no key, and
+ * the first call on the model AI's live list marks free now, so the first thing a person copies answers 200, not 402.
  */
-function newKeyPage(secret, key = null, catalog = null) {
-    const free = firstCall.freeModel(catalog);
+function newKeyPage(secret, key = null, list = firstCall.UNKNOWN) {
+    const free = firstCall.freeModel(list);
     const allowed = key && Array.isArray(key.allowed_models) ? key.allowed_models : [];
-    const blocked = allowed.length && !allowed.includes(free)
+    const blocked = free && allowed.length && !allowed.includes(free)
         ? `<p class="xd-note">This key may call only the models you named, so it cannot make this call. A key with no model list, or one that names ${esc(free)}, can.</p>` : '';
     return shell('keys', `<section class="xd-card xd-secret"><h2>Copy your key now</h2><p class="xd-note">${key && key.name ? `<strong>${esc(key.name)}</strong>: ` : ''}this is the only time it shows. Keep it in your app's secrets; anyone with it can spend up to its cap.</p>`
         + `${kit.snippet({ code: secret, id: 'new-key' })}</section>`
         + `<section class="xd-card" id="first-call"><h2>Your first call</h2><p class="xd-note">Put the key in <code>OPENVIBE_KEY</code>, then send this.</p>${blocked}`
-        + `${firstCall.firstCallHtml({ id: free, prefix: 'key' })}<p class="xd-actions">${kit.button({ href: '/dashboard/keys', label: 'Done' })}</p></section>`);
+        + `${firstCall.firstCallHtml({ list, prefix: 'key', key: false })}<p class="xd-actions">${kit.button({ href: '/dashboard/keys', label: 'Done' })}</p></section>`);
 }
 
 /**

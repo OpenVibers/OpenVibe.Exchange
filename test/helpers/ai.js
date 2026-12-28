@@ -5,6 +5,7 @@
  */
 function createFakeAi({ chat = null, community = [] } = {}) {
     const calls = [];
+    const freeData = { known: true, ids: ['local2/llama-3.2-1b-instruct'] };
     const catalog = {
         generated_at: '2026-11-06T09:00:00.000Z', window_days: 7, count: 3, free_available: true,
         families: [{ name: 'DeepSeek', models: 1, offers: 2 }, { name: 'Qwen', models: 1, offers: 1 }, { name: 'Llama', models: 1, offers: 1 }],
@@ -130,6 +131,8 @@ function createFakeAi({ chat = null, community = [] } = {}) {
             return { ...catalog, window, models: catalog.models.map((m) => ({ ...m, requests: (m.requests_7d || 0) * 4, requests_7d: undefined,
                 offers: m.offers.map((o) => ({ ...o, uptime: 0.5, requests: (o.requests_7d || 0) * 4, requests_7d: undefined })) })) };
         },
+        // AI's public GET /v1/models?available=1, as Exchange keeps it (server/ai.js freeModels): the models marked free.
+        async freeModels() { return freeData; },
         async usage() { return usage; },
         async communityOffers() { return communityData; },
         async ownStatus() { return { enabled: false, reason: 'The owner has not added a GPU provider key yet, so no endpoint can start.', models: [], idle_minutes: 10, public_base: 'https://ai.openvibe.services/api/v1/own-endpoints' }; },
@@ -153,6 +156,7 @@ function createFakeAi({ chat = null, community = [] } = {}) {
             };
         },
         catalogData: catalog,
+        freeData,
         usageData: usage,
         communityData,
     };
