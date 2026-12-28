@@ -45,7 +45,7 @@ app.use(createConsoleRoutes({ config: { baseUrl: 'https://openvibe.exchange' }, 
         const html = await get('/console/models?provider=alpha&page=5');
         assert.strictEqual(chipsOf(html, 'Providers'), 3, 'a chip per provider AI counted, even one with no model yet');
         assert.ok(html.includes('aria-current="page">alpha <small>12000 · prices waiting</small>'), 'the shown provider, its count and its waiting prices');
-        assert.ok(html.includes('href="/console/models?provider=beta">beta <small>40</small>') && html.includes('>empty <small>0</small>'), 'the others, without a waiting mark');
+        assert.ok(html.includes('href="/console/models?provider=beta">beta <small>40</small>') && html.includes('>empty <small>0 · waiting prices unknown</small>'), 'known none and unknown waiting prices stay distinct');
         assert.ok(html.includes('12040 models from 3 providers, one provider at a time.'), 'the catalogue size comes from the counts');
         assert.strictEqual(rows(html), 60, 'the page AI sent, as it is');
         assert.ok(html.indexOf('alpha-m240') < html.indexOf('alpha-m299'), 'in AI\'s order');

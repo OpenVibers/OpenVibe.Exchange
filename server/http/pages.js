@@ -161,7 +161,7 @@ function createPageRoutes(ctx) {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
             ...listing,
             jsonLd: [breadcrumbs(config, [{ name: 'AI models & LLM prices', path: '/models' }])],
-            head: raw(String(COMPOSER_HEAD) + seo.feedLinkTags({ rss: `${config.baseUrl}/feed.xml`, atom: `${config.baseUrl}/feed.atom`, title: 'OpenVibe.Exchange: newest models' })),
+            head: raw(`<link id="ov-find-css" rel="stylesheet" href="${ovServe.url('ov-find.css')}"><script src="${ovServe.url('ov-find.js')}" defer></script>` + seo.feedLinkTags({ rss: `${config.baseUrl}/feed.xml`, atom: `${config.baseUrl}/feed.atom`, title: 'OpenVibe.Exchange: newest models' })),
         });
     });
 

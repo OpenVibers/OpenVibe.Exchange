@@ -61,25 +61,64 @@ const code = (m) =>
         code: `curl https://api.openvibe.exchange/v1/chat/completions \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model: m || 'openvibe/auto', messages: [{ role: 'user', content: 'Hello' }] })}'`,
     });
 /** "$0.05" / "$0.40": prices per million tokens in a person's terms (free shows as Free). */
-const perM = (v) => (v == null ? '–' : Number(v) === 0 ? 'Free' : `$${Number(v).toLocaleString('en-US', { maximumFractionDigits: 4 })}`);
+const perM = (v) => (v == null ? '–' : Number(v) === 0 ? 'Free' : require('../render/price').dollars(v));
 const dash = (v, unit = '') => (v == null ? '–' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`);
+// Catalogue rows use short, measured facts without rounding a positive rate to free.
+const compactNumber = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
+const measured = v => (typeof v === 'number' || typeof v === 'string') && String(v).trim() !== ''
+    && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+const compactPrice = value => {
+    const n = measured(value);
+    if (n == null) return '–';
+    if (n === 0) return 'Free';
+    // Keep very small positive prices readable in a single cell, never round them to zero.
+    return '$' + (n < 1e-8 ? n.toPrecision(3).replace(/(\.\d*?[1-9])0+e/, '$1e').replace(/\.0+e/, 'e') : compactNumber.format(n));
+};
+const compactContext = value => {
+    const n = measured(value);
+    if (n == null || n === 0) return null;
+    if (n >= 1e6) return compactNumber.format(n % 1048576 === 0 ? n / 1048576 : n / 1e6) + 'M';
+    if (n >= 1000) return Math.round(n / 1000) + 'K';
+    return String(n);
+};
+const compactSpeed = speed => {
+    const ms = measured(speed?.p50_ms), tokens = measured(speed?.tokens_per_second);
+    if (ms != null) return compactNumber.format(ms >= 1000 ? ms / 1000 : ms) + (ms >= 1000 ? ' s' : ' ms');
+    return tokens == null ? null : compactNumber.format(tokens) + ' tok/s';
+};
+const compactProvider = value => String(value || '').replace(/^Google AI Studio\s*\(Gemini API\)$/i, 'Google AI Studio') || null;
+const MODEL_COLUMNS = [['price', 'Price in / out'], ['uptime', 'Uptime'], ['speed', 'Speed'], ['context', 'Context'], ['caps', 'Can do'], ['provider', 'Provider']];
+function modelColumns(m, o, provider) {
+    const uptime = measured(o.uptime), input = measured(o.price?.in), output = measured(o.price?.out);
+    const can = key => m.capabilities?.[key] === true || (m.modalities || []).some(v => String(v).toLowerCase() === key);
+    const caps = [can('vision') && 'Vision', can('tools') && 'Tools',
+        (m.open_weights === true || can('open_weights')) && 'Open weights',
+        (can('coder') || can('code') || can('coding')) && 'Code', can('json') && 'JSON'].filter(Boolean).join(' · ');
+    return [input == null && output == null ? null : compactPrice(input) + ' / ' + compactPrice(output),
+        uptime == null ? null : dash(uptime * 100) + '%', compactSpeed(o.speed),
+        compactContext(m.context ?? m.context_window), caps || null, provider];
+}
+const columnHead = () => '<li class="xm-column-head" aria-hidden="true"><span>Model</span><div class="xm-column-facts">'
+    + MODEL_COLUMNS.map(([, label]) => '<span>' + esc(label) + '</span>').join('') + '</div><span></span></li>';
+
 /**
  * The models as rows (home's popular models and /models): the name and its maker with badges, in / out per million,
  * uptime and speed with their labels, and Try in Chat / How it ranks as small quiet buttons. Opus, 11-09.
  */
-function table(models, searchMeta = null) {
+function table(models, searchMeta = null, options = {}) {
     if (!models.length) return kit.empty({ icon: 'search', title: 'Nothing you can call now matches',
         text: 'The registry below lists every model a provider names, routed or not.',
         action: { href: '/models#directory-more', label: 'See the registry', kind: 'quiet' } });
-    return `<ul class="xm-list">${models.map((m) => {
+    return `<ul class="xm-list">${options.context ? columnHead() : ''}${models.map((m) => {
         const offers = available(m);
         const match = searchMeta && searchMeta.get(id(m));
         // A search row shows the offer the search matched, never a stand-in: the cheapest other offer could be outside
         // the provider, price or speed asked for. A match whose offer is no longer up shows no quote at all.
-        const matchedOffer = match && offers.find((a) => a.provider === match.provider || a.provider_name === match.provider);
+        const matchedOffer = match && (offers.includes(match.offer) ? match.offer : offers.find((a) => a.provider === match.provider || a.provider_name === match.provider));
         const found = matchedOffer ? match : null;
         const stale = Boolean(match && !matchedOffer);
-        const o = found ? { price: found.price, speed: found.speed, provider_name: found.provider, fixed_price: matchedOffer.fixed_price } : stale ? {} : best(m);
+        // Its uptime is the matched offer's own measurement (unknown stays unknown, never another offer's figure).
+        const o = found ? { price: found.price, speed: found.speed, uptime: matchedOffer === match.offer && found.uptime !== undefined ? found.uptime : matchedOffer.uptime, provider_name: found.provider, fixed_price: matchedOffer.fixed_price } : stale ? {} : best(m);
         const quote = found ? matchedOffer : o;
         const badges = [
             !offers.length ? kit.badge('Unavailable') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
@@ -87,11 +126,19 @@ function table(models, searchMeta = null) {
             ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
             o.fixed_price ? kit.badge('Fixed price') : '',
-        ].filter(Boolean).join(' ');
+        ].filter(Boolean);
         // Only what was measured: a fact with no value is left out, never a dash (the owner, 11-16).
         const fact = (label, value) => (value == null || value === '–' || value === '– / –' ? '' : `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`);
-        return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}">${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${badges ? `<span class="xm-badges">${badges}</span>` : ''}</div>`
-            + `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${found ? fact('Quality', found.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : 'Not measured') : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`
+        const provider = compactProvider(found ? found.provider : stale ? null : legacy.providerLabel(quote));
+        const columnValues = options.context ? modelColumns(m, o, provider) : null;
+        const facts = options.context ? MODEL_COLUMNS.map(([key, label], i) => {
+            const value = columnValues[i];
+            return `<div class="xm-fact-${key}"><dt>${esc(label)}</dt><dd${value == null ? ' class="xm-unknown" aria-label="Not measured"' : ` title="${esc(value)}"`}>${esc(value ?? '–')}</dd></div>`;
+        }).join('') : null;
+        // The measured quality / task hint remains attached to the model link, without shifting the six fixed cells.
+        const nameHint = options.context ? [m.name, legacy.familyLabel(m), found?.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : '', found?.task_match].filter(Boolean).join(' · ') : null;
+        return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}"${nameHint ? ` title="${esc(nameHint)}"` : ''}>${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${options.context ? `<span class="xm-phone-provider" title="${esc(provider || 'Not measured')}">${esc(provider || '–')}</span>` : ''}${badges.length ? `<span class="xm-badges${badges.length > 3 ? ' xm-badges--wide' : ''}">${badges.join(' ')}</span>` : ''}</div>`
+            + (options.context ? `<dl class="xm-facts">${facts}</dl>` : `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${options.context && m.context != null && Number.isFinite(Number(m.context)) ? fact('Context', Number(m.context).toLocaleString('en-US')+' tokens') : ''}${options.context ? fact('Can do', [m.capabilities?.vision===true?'Vision':null,m.capabilities?.tools===true?'Tools':null,m.open_weights===true||m.capabilities?.open_weights===true?'Open weights':null].filter(Boolean).join(' · ')||null) : ''}${found?.quality ? fact('Quality', `${dash(found.quality.elo)} Elo · ${found.quality.games} games`) : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`)
             + `<p class="xm-acts">${offers.length ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
     }).join('')}</ul>`;
 }
@@ -111,23 +158,24 @@ const pricingRows = () => `<ul class="xpr-list">${PRICING.map(([icon, name, what
 // "No daily limit" is a choice, and AI's day_cap_vibes null means none), Billing's hold and the owner's GPU
 // cap (/own), and a quote that rents nothing while renting stays off until the owner sets a key and a cap.
 const CALL_PATH = [
-    ['key', 'API keys', '/dashboard/keys#new', 'Make a key for the endpoint. It shows once.',
+    ['key', 'Make a key', '/dashboard/keys#new', 'Make a key for the API endpoint. It shows once.', 'Calls stop at the cap you set.',
         'Each key has a monthly cap you set, and calls stop at it. A $0 key calls free models only.',
         'You make each key and can revoke it at any time.'],
-    ['chart', 'Usage', '/dashboard/usage', 'What you spent, by key, model and day, as CSV too.',
+    ['chart', 'See what you spent', '/dashboard/usage', 'See spending by key, model and day, or download CSV.', 'Reading usage spends nothing.',
         'It spends nothing: it shows what your key and service caps let through.',
         'A service pays from your Vibes only after you say yes in Privacy: never more than your cap on one task, and your daily limit if you set one.'],
-    ['server', 'Your own endpoint', '/own', 'A private GPU for one model or your own weights, by the hour.',
+    ['server', 'Rent a GPU of your own', '/own', 'A private GPU for one model or your own weights, by the hour.', 'Nothing starts until you press Start.',
         "Billing holds the worst case before a GPU is rented, the owner's monthly GPU cap is checked first, and it stops after your idle minutes.",
         'Nothing starts until you press Start, and it stays off until the owner turns it on.'],
-    ['gauge', 'GPU quote (dry run)', '/own#quote', 'Price a GPU for a model before you rent one.',
+    ['gauge', 'Price one first', '/own#quote', 'Get a GPU quote (dry run) before you rent one.', 'A quote spends nothing.',
         'A quote spends nothing: no GPU starts and no Vibes are charged.',
         'Renting is off by default. The owner must set a provider key and a monthly cap first.'],
 ];
 function callPath() {
-    const rows = CALL_PATH.map(([icon, name, href, what, cap, yes]) => `<li><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-t"><a class="xpr-go" href="${esc(href)}">${esc(name)}</a>`
-        + `<span>${esc(what)}<span class="xpr-term"><b>Cap:</b> ${esc(cap)}</span><span class="xpr-term"><b>You approve:</b> ${esc(yes)}</span></span></span></li>`).join('');
-    return `<section class="xpr xpr-path" aria-labelledby="xpr-path-h"><h2 id="xpr-path-h">From price to your first call</h2><ul class="xpr-list">${rows}</ul></section>`;
+    const rows = CALL_PATH.map(([icon, name, href, what, short, cap, yes], i) => `<li class="xpr-step"><div class="xpr-step-top"><span class="xpr-ic" aria-hidden="true">${glyph(icon)}</span><span class="xpr-step-num" aria-label="Step ${i + 1}">${i + 1}</span></div>`
+        + `<a class="xpr-go" href="${esc(href)}">${esc(name)}</a><p>${esc(what)}</p><p class="xpr-safe">${esc(short)}</p>`
+        + `<details class="xpr-explain"><summary>How it works<span class="ex-sr">: ${esc(name)}</span></summary><p>${esc(cap)}</p><p>${esc(yes)}</p></details></li>`).join('');
+    return `<section class="xpr xpr-path" aria-labelledby="xpr-path-h"><h2 id="xpr-path-h">From price to your first call</h2><ol class="xpr-steps">${rows}</ol></section>`;
 }
 function pricing() {
     return section('Pricing', pricingRows());
@@ -141,7 +189,7 @@ const REASONS = [
 ];
 function reasons() {
     return `<section class="xp-features" aria-label="Why OpenVibe.Exchange">${REASONS.map(([icon, title, text, href, label]) =>
-        `<article class="xp-feature" data-ov-reveal><span class="xp-feature-ic" aria-hidden="true">${glyph(icon)}</span><h3>${esc(title)}</h3><p>${esc(text)}</p><a class="xp-feature-a" href="${href}">${esc(label)}<span aria-hidden="true">${glyph('arrow-right')}</span></a></article>`).join('')}</section>`;
+        `<article class="xp-feature" data-ov-reveal><span class="xp-feature-ic" aria-hidden="true">${glyph(icon)}</span><h3>${esc(title)}</h3><p>${esc(text)}</p><a class="xp-feature-a" href="${href}"><span class="xp-link-label">${esc(label)}</span><span aria-hidden="true">${glyph('arrow-right')}</span></a></article>`).join('')}</section>`;
 }
 const QUESTIONS = [
     ['code', 'Can I use my existing client?', 'Yes. Point any OpenAI-compatible client at the Exchange endpoint with your Exchange key; Anthropic-style clients work through /v1/messages.', '/docs', 'Read the docs'],
@@ -254,7 +302,7 @@ const compact = (n) => {
 const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 function homeSection(title, body, more = null) {
     const idOf = `xh-${slug(title)}`;
-    const link = more ? `<a class="xh-more" href="${esc(more.href)}">${esc(more.label)}<span aria-hidden="true">${glyph('arrow-right')}</span></a>` : '';
+    const link = more ? `<a class="xh-more" href="${esc(more.href)}"><span class="xp-link-label">${esc(more.label)}</span><span aria-hidden="true">${glyph('arrow-right')}</span></a>` : '';
     return `<section class="xh-sec" aria-labelledby="${idOf}" data-ov-reveal><header class="xh-sec-h"><h2 id="${idOf}">${esc(title)}</h2>${link}</header>${body}</section>`;
 }
 // The copy button is the bar's own (kit.js copies any [data-ovk-copy]; it shows once copying works), centred in the bar.
@@ -289,76 +337,18 @@ function home({ catalog, usage, viewer, fresh = [], directory = null }) {
         + homeSection('Questions', `<div class="xp-faq">${QUESTIONS.map(question).join('')}</div>`)
         + '</div>';
 }
-function modelsPage({ catalog, query = {}, searchResults = null }) {
-    const all = listed(catalog);
-    let rows = all;
-    if (query.family && !query.maker) query = { ...query, maker: query.family };
-    const tests = {
-        maker: (m, v) => m.family === v,
-        weights: (m) => m.open_weights === true,
-        price: (m, v) =>
-            v === 'free'
-                ? best(m).price?.in === 0 && best(m).price?.out === 0
-                : best(m).price && best(m).price.in + best(m).price.out <= 2,
-        context: (m) => m.context >= 128000,
-        uncensored: (m) => m.uncensored,
-        // Down capacity on our GPUs is not capacity: the chip counts only offers that answer now.
-        gpu: (m) => available(m).some((o) => o.on_our_gpus === true),
-    };
-    const chip = (label, key, value, count) => {
-        const q = new URLSearchParams(
-            Object.entries(query).filter(([, v]) => typeof v === 'string'),
-        );
-        if (q.get(key) === value) q.delete(key);
-        else q.set(key, value);
-        if (!count && query[key] !== value) return `<span class="ex-chip is-empty" aria-disabled="true">${esc(label)} <span>0</span></span>`;
-        return `<a class="ex-chip ${query[key] === value ? 'is-on' : ''}" href="/models?${esc(q.toString())}"${query[key] === value ? ' aria-current="true"' : ''}>${esc(label)} <span>${count}</span></a>`;
-    };
-    for (const [key, test] of Object.entries(tests))
-        if (query[key]) rows = rows.filter((m) => test(m, query[key]));
-    if (query.q)
-        rows = rows.filter((m) =>
-            `${m.name} ${id(m)} ${m.family}`
-                .toLowerCase()
-                .includes(String(query.q).toLowerCase()),
-        );
-    if (searchResults) {
-        const byId = new Map(all.map((m) => [id(m), m]));
-        rows = searchResults.map((r) => byId.get(r.model)).filter(Boolean);
-    }
-    const chips = [...new Set(all.map((m) => m.family).filter(Boolean))].map(
-        (v) => chip(v, 'maker', v, all.filter((m) => tests.maker(m, v)).length),
-    );
-    for (const [key, label, value] of [
-        ['weights', 'Open weights', 'open'],
-        ['price', 'Free', 'free'],
-        ['price', 'Under $1/M blended', 'low'],
-        ['context', '128K+ context', '128k'],
-        ['uncensored', 'Uncensored 18+', '1'],
-        ['gpu', 'On our GPUs', '1'],
-    ])
-        chips.push(
-            chip(
-                label,
-                key,
-                value,
-                all.filter((m) => tests[key](m, value)).length,
-            ),
-        );
-    for (const [key, label, value] of [['capability', 'Vision', 'vision'], ['capability', 'Tools', 'tools'], ['max_price', 'Under $1/M out', '1'], ['max_speed_ms', 'Under 500 ms', '500']]) {
-        const params = new URLSearchParams(Object.entries(query).filter(([, v]) => typeof v === 'string'));
-        if (params.get(key) === value) params.delete(key); else params.set(key, value);
-        chips.push(`<a class="ex-chip ${query[key] === value ? 'is-on' : ''}" href="/models?${esc(params.toString())}"${query[key] === value ? ' aria-current="true"' : ''}>${label}</a>`);
-    }
-    const searchMeta = searchResults && new Map(searchResults.map((r) => [r.model, r]));
-    // The box suggests this catalog's own models (UI note #67, Codex 12-09: with none given it rotated the network's
-    // trending searches, "Alucard theme" among them), as the home's box does.
-    const shown = rows.length ? rows : all;   // what the page lists: a filtered page suggests only its matches
-    const suggest = [...new Set([...shown.map((m) => m.name), ...shown.map((m) => legacy.familyLabel(m))].filter(Boolean))].slice(0, 12);
-    const filters = modelSearch(query, true, suggest);
-    // Filters that match nothing go last (still there, still saying 0), so the row starts with what narrows.
-    const ordered = [...chips.filter((c) => !c.includes('is-empty')), ...chips.filter((c) => c.includes('is-empty'))];
-    const sub = rows.length ? `${rows.filter((m) => available(m).length).length} to call now · live prices, measured speed` : 'None to call now match · the registry is below';
-    return `<div class="ex-wrap xp xm-page">${kit.head({ title: 'Models', sub })}${unavailable(catalog)}<div class="xm-find">${filters}<nav class="ex-chips" data-ov-scroll="strip" aria-label="Model filters">${ordered.join('')}</nav></div>${table(rows, searchMeta)}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
+function modelsPage({ catalog, directory, query = {}, selection = null }) {
+    const { Find, selection: select } = require('../models-find');
+    const picked = selection || select(catalog, directory, query);
+    const { spec, values, up, down, searchMeta, count } = picked;
+    const filtered = Find.form({ ...spec, values, count });
+    const full = values.status !== undefined || Boolean(values.q || values.provider || values.maker || values.price_range || values.capability || values.context || values.max_speed_ms || values.sort);
+    // Don't make a large hidden catalogue the cost of opening the page. The count is complete, and one native GET keeps
+    // every filter and opens the rest. Small or explicitly filtered sets stay wholly in the fold.
+    const shown = full ? down : down.slice(0, 100);
+    const more = down.length > shown.length ? `<p><a class="xm-unavailable-more" href="/models?${esc(Find.write(spec, {...values,status:'unavailable'}).toString())}#directory-more">See all ${down.length.toLocaleString('en-US')} unavailable models</a></p>` : '';
+    const registry = down.length ? `<details class="xm-unavailable" id="directory-more"${values.status && !['all','available'].includes(values.status) ? ' open' : ''}><summary>Unavailable to call now <span>${down.length.toLocaleString('en-US')}</span></summary><p class="xm-note">Provider listings and dated prices; these models have no live call here.</p>${require('../model-directory').directoryList(shown,{status:'all',sort:values.sort},[],{folded:true})}${more}</details>` : '';
+    const live = up.length ? `<section class="xm-callable" aria-label="Callable models"><h2>Callable now <span>${up.length.toLocaleString('en-US')}</span></h2>${table(up,searchMeta,{context:true})}</section>` : '<p class="xm-empty">Nothing you can call now matches.</p>';
+    return `<div class="ex-wrap xp xm-page"><h1 class="xm-heading">Models</h1>${unavailable(catalog)}<div class="xm-find">${filtered}</div>${live}${registry}${!count ? '<p class="xm-note">No models match these filters.</p>' : ''}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
 }
 module.exports = { callPath, computePage, home, modelsPage, pricing, pricingPage, table };
