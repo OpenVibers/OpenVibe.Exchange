@@ -110,12 +110,14 @@ function createCharacterStore(s) {
      * named the immediate parent, not the first creator) walks back through remix_of, and then reads account handles
      * alone: the name such a copy credited when it was made, not a card's text written after. `owner` is the account
      * that credit names (null when it names nobody any more), kept on a copy so that account's erase blanks it.
+     * `lock` reads every card the credit comes from FOR SHARE (a remix, inside its transaction): an erase that would
+     * delete or blank one of them waits for the copy, and then blanks it too.
      */
-    async function creditOf(card) {
+    async function creditOf(card, { lock = false } = {}) {
         if (!card) return { handle: '', creator: '' };
         if (!card.remix_of) {
-            const handle = String(card.handle || '');
-            return { handle, creator: String(card.creator || handle), owner: card.owner || null };
+            const made = madeBy(card);
+            return { handle: made.handle, creator: String(card.creator || made.handle), owner: made.owner };
         }
         if (card.creator != null && card.creator !== '') {
             const creator = String(card.creator);
@@ -124,7 +126,7 @@ function createCharacterStore(s) {
         let at = card;
         const seen = new Set([String(card.id)]);
         for (let hops = 0; at.remix_of && hops < 64; hops++) {
-            const parent = await db.prepare('SELECT id, owner, handle, remix_of, original_author, creator, original_owner FROM exchange_characters WHERE id = ?').get(String(at.remix_of));
+            const parent = await db.prepare('SELECT id, owner, handle, remix_of, original_author, creator, original_owner FROM exchange_characters WHERE id = ?' + (lock ? ' FOR SHARE' : '')).get(String(at.remix_of));
             if (!parent || seen.has(String(parent.id))) break;
             seen.add(String(parent.id));
             // A remix copied after 0015 already carries the credit it was copied with.
@@ -134,23 +136,36 @@ function createCharacterStore(s) {
             }
             at = parent;
         }
-        const credited = at.remix_of && at.original_author;
-        const handle = String((credited ? at.original_author : null) || at.handle || card.original_author || '');
-        const by = credited ? at.original_owner : at.handle ? at.owner : card.original_owner;
-        return { handle, creator: handle, owner: by || null };
+        let made;
+        if (at.remix_of && at.original_author) made = { handle: String(at.original_author), owner: at.original_owner || null };
+        else if (!at.remix_of) made = madeBy(at);
+        else made = { handle: String(at.handle || ''), owner: at.owner || null };
+        if (!made.handle) made = { handle: String(card.original_author || ''), owner: card.original_owner || null };
+        return { handle: made.handle, creator: made.handle, owner: made.owner };
+    }
+
+    /**
+     * Who made a card that is not a remix: its handle, and the account behind it. That is its owner until the card is
+     * given to somebody else (server/sharing.js keeps the maker as original_owner then: the handle stays the maker's).
+     * Once the maker's account is erased the card carries "a deleted account" as its original_author and names nobody.
+     */
+    function madeBy(row) {
+        if (row.original_author) return { handle: String(row.original_author), owner: row.original_owner || null };
+        return { handle: String(row.handle || ''), owner: row.original_owner || row.owner || null };
     }
 
     /**
      * A remix: `copy` (the new card's fields) made from the card `sourceId`, crediting what that card credits. The
-     * source row is read again under FOR SHARE, in the same transaction as the insert: an account erase that deletes
-     * it or blanks its credit either waits for this copy (and then blanks it too) or goes first, and the copy then
-     * reads what it left. Null when the source is gone.
+     * source row (and every older card a remix from before 0015 reads its credit from) is read again under FOR SHARE,
+     * in the same transaction as the insert: an account erase that deletes it or blanks its credit either waits for
+     * this copy (and then blanks it too, server/identity/account-data.js) or goes first, and the copy then reads what
+     * it left. Null when the source is gone.
      */
     async function remix(sourceId, copy) {
         return db.tx(async () => {
             const source = shape(await db.prepare('SELECT * FROM exchange_characters WHERE id = ? FOR SHARE').get(String(sourceId || '')));
             if (!source) return null;
-            const credit = await creditOf(source);
+            const credit = await creditOf(source, { lock: true });
             return create({ ...copy, remix_of: source.id, original_author: credit.handle, creator: credit.creator, original_owner: credit.owner });
         });
     }

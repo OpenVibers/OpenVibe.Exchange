@@ -10,7 +10,10 @@
  */
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { createDb } = require('openvibe-sdk/db');
+const { ids } = require('openvibe-contracts');
 const { boot, check, done } = require('./helpers/boot');
 const { createFakeAi } = require('./helpers/ai');
 const { createFakeActor } = require('./helpers/actor');
@@ -61,6 +64,18 @@ const MIGRATION = path.join(__dirname, '..', 'migrations', '0016_companion_credi
             carols = (await cardsOf(carol))[0];
             assert.strictEqual(carols.original_author, 'alice');
             assert.strictEqual(carols.original_owner, alice.subject, 'the first creator, not bob who copied it');
+        });
+
+        await check("the remixer's account export names the first creator by handle, never by their account", async () => {
+            for (const who of [bob, carol]) {
+                const part = await t.ctx.accountData.exportPart(who.subject);
+                const file = part.files.find((f) => f.name === 'characters.json');
+                assert.ok(file, 'characters.json is exported');
+                const text = JSON.stringify(file.content);
+                assert.ok(text.includes('"original_author":"alice"'), 'the credit, by handle');
+                assert.ok(!text.includes(alice.subject), "alice's account is not in the remixer's export");
+                assert.ok(!text.includes('original_owner'), 'nor the column that holds it');
+            }
         });
 
         await check('a remix made before this change finds its credited account through the migration', async () => {
@@ -158,6 +173,152 @@ const MIGRATION = path.join(__dirname, '..', 'migrations', '0016_companion_credi
             assert.strictEqual(after.original_owner, null);
             const kept = await t.ctx.characters.get(bob.subject, other.id);
             assert.strictEqual(kept.original_author, GONE, 'dave was erased above, so his credit went then');
+        });
+
+        await check('a card given to somebody else keeps crediting its maker: their erase blanks the remix, not the new owner', async () => {
+            const gina = t.network.addUser('gina');
+            const hal = t.network.addUser('hal');
+            const ivan = t.network.addUser('ivan');
+            people.push(gina, hal, ivan);
+            const api = (user, p, json) => t.get('/api/v1/character/' + p, { as: user, method: 'POST', headers: { 'x-requested-with': 'fetch' }, json });
+            assert.strictEqual((await t.get('/companions/new', { as: gina, form: { ...FORM, name: 'Gem' } })).status, 303);
+            const gem = (await cardsOf(gina))[0];
+            await share(gem);
+            const asked = await api(gina, gem.id + '/share/transfer', { to: { type: 'user', id: hal.subject } });
+            assert.strictEqual(asked.status, 201, asked.text);
+            const took = await api(hal, gem.id + '/share/transfer/accept', { transfer_id: asked.json().transfer.id });
+            assert.strictEqual(took.status, 200, took.text);
+            const given = await t.ctx.characters.get(hal.subject, gem.id);
+            assert.ok(given, "the card is hal's now");
+            assert.strictEqual(given.handle, 'gina', "and keeps its maker's handle");
+            assert.strictEqual(given.original_owner, gina.subject, "and its maker's account");
+
+            assert.strictEqual((await remix(ivan, 'gina', 'gem')).status, 303);
+            const copy = (await cardsOf(ivan)).find((c) => c.remix_of === gem.id);
+            assert.strictEqual(copy.original_author, 'gina');
+            assert.strictEqual(copy.original_owner, gina.subject, 'the credit names gina, so it is linked to gina, not to hal');
+
+            await t.ctx.accountData.erase([gina.subject]);
+            const after = await t.ctx.characters.get(ivan.subject, copy.id);
+            assert.strictEqual(after.original_author, GONE, "gina's erase blanks the remix's credit");
+            assert.strictEqual(after.creator, GONE);
+            assert.strictEqual(after.original_owner, null);
+            const kept = await t.ctx.characters.get(hal.subject, gem.id);
+            assert.ok(kept, 'the card stays with hal');
+            assert.strictEqual(kept.original_owner, null);
+            assert.strictEqual((await t.ctx.characters.creditOf(kept)).creator, GONE, "the card hal was given no longer credits gina");
+
+            assert.strictEqual((await t.get('/companions/' + gem.id + '/share', { as: hal, form: { audience: 'public', allow_remix: '1' } })).status < 400, true);
+            assert.strictEqual((await remix(ivan, 'gina', 'gem')).status, 303);
+            const later = (await cardsOf(ivan)).filter((c) => c.remix_of === gem.id).find((c) => c.id !== copy.id);
+            assert.ok(later, 'a second remix of the card hal was given');
+            assert.strictEqual(later.original_author, GONE, 'a remix made after the erase does not name gina');
+            assert.strictEqual(later.original_owner, null, 'nor is it linked to hal, who did not make the character');
+        });
+
+        await check('a remix that commits while the erase is blanking credits (the erase waited for its source) is blanked too', async () => {
+            const jo = t.network.addUser('jo');
+            const kim = t.network.addUser('kim');
+            people.push(jo, kim);
+            assert.strictEqual((await t.get('/companions/new', { as: jo, form: { ...FORM, name: 'Jet' } })).status, 303);
+            const jet = (await cardsOf(jo))[0];
+            await share(jet);
+            assert.strictEqual((await remix(bob, 'jo', 'jet')).status, 303);
+            const bobsJet = (await cardsOf(bob)).find((c) => c.remix_of === jet.id);
+            assert.strictEqual(bobsJet.original_owner, jo.subject);
+            // kim's remix of bob's copy read that copy FOR SHARE before the erase's credit UPDATE began, so the UPDATE
+            // waited for it and kim's row committed after the UPDATE's snapshot: in this one-connection database it is
+            // written right after that statement, inside the erase, exactly as kim's remix computed it.
+            const tx = db.tx;
+            let late = null;
+            db.tx = (fn, opts) => tx.call(db, (h) => fn(new Proxy(h, {
+                get(target, key) {
+                    const v = target[key];
+                    if (key !== 'exec') return typeof v === 'function' ? v.bind(target) : v;
+                    return async (q, params) => {
+                        const out = await v.call(target, q, params);
+                        if (!late && /^UPDATE "exchange_characters" SET "original_owner" = NULL/.test(String(q))) {
+                            late = await t.ctx.characters.create({ owner: kim.subject, handle: 'kim', name: 'Jet', remix_of: bobsJet.id, original_author: 'jo', creator: 'jo', original_owner: jo.subject });
+                        }
+                        return out;
+                    };
+                },
+            })), opts);
+            try { await t.ctx.accountData.erase([jo.subject]); } finally { db.tx = tx; }
+            assert.ok(late, "kim's remix was written during the erase");
+            const after = await t.ctx.characters.get(kim.subject, late.id);
+            assert.strictEqual(after.original_author, GONE, "jo's name is not left on kim's remix");
+            assert.strictEqual(after.creator, GONE);
+            assert.strictEqual(after.original_owner, null);
+        });
+
+        await check('a remix holds every card it reads its credit from, the older ones of a remix from before 0015 too', async () => {
+            const lee = t.network.addUser('lee');
+            const mo = t.network.addUser('mo');
+            people.push(lee, mo);
+            assert.strictEqual((await t.get('/companions/new', { as: lee, form: { ...FORM, name: 'Kit' } })).status, 303);
+            const kit = (await cardsOf(lee))[0];
+            // Two remixes from before 0015 (creator NULL): the credit is read by walking back to lee's card.
+            const one = await t.ctx.characters.create({ owner: mo.subject, handle: 'mo', name: 'Kit', slug: 'kit-one', remix_of: kit.id, original_author: 'lee', original_owner: lee.subject });
+            const two = await t.ctx.characters.create({ owner: mo.subject, handle: 'mo', name: 'Kit', slug: 'kit-two', remix_of: one.id, original_author: 'mo', original_owner: mo.subject });
+            await t.get('/companions/' + two.id + '/share', { as: mo, form: { audience: 'public', allow_remix: '1' } });
+            const prepare = db.prepare;
+            const reads = [];
+            db.prepare = (q) => {
+                if (/FROM exchange_characters WHERE id = \?/.test(q)) reads.push(q);
+                return prepare.call(db, q);
+            };
+            let r;
+            try { r = await remix(carol, 'mo', two.slug); } finally { db.prepare = prepare; }
+            assert.strictEqual(r.status, 303, r.text);
+            const copy = (await cardsOf(carol)).find((c) => c.remix_of === two.id);
+            assert.strictEqual(copy.original_author, 'lee');
+            assert.strictEqual(copy.original_owner, lee.subject);
+            const held = reads.filter((q) => /FOR SHARE/.test(q));
+            // The source, mo's first remix and lee's card: an erase of lee that deletes lee's card waits for this copy.
+            assert.ok(held.length >= 3, 'every card on the way is read FOR SHARE: ' + JSON.stringify(reads));
+        });
+
+        await check('the migration, on a database made by the migrations before it: given-away cards and accounts erased earlier', async () => {
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exchange-0016-'));
+            const own = path.dirname(MIGRATION);
+            for (const f of fs.readdirSync(own).filter((n) => /^\d{4}_.*\.sql$/.test(n) && n < path.basename(MIGRATION))) fs.copyFileSync(path.join(own, f), path.join(dir, f));
+            const old = createDb({ pglite: true, service: 'exchange-0016-test', log: { log() {}, warn() {}, error() {}, info() {} } });
+            try {
+                await old.migrate({ dir, log: { log() {}, warn() {}, error() {}, info() {} } });
+                const usr = () => ids.newId('user');
+                const [maker, given, remixer, gone, keeper, other] = [usr(), usr(), usr(), usr(), usr(), usr()];
+                const card = async (id, owner, handle, slug, extra = {}) => old.exec(
+                    'INSERT INTO exchange_characters (id, owner, handle, slug, name, remix_of, original_author, creator) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+                    [id, owner, handle, slug, 'Card', extra.remix_of || null, extra.original_author || null, extra.creator || null]);
+                const giveAway = async (id, from, to) => {
+                    await old.exec("INSERT INTO shares (service, kind, resource_id, owner_subject, audience) VALUES ('exchange', 'character', $1, $2::jsonb, 'public')", [id, JSON.stringify({ type: 'user', id: to })]);
+                    await old.exec(`INSERT INTO share_transfers (id, service, kind, resource_id, from_subject, to_subject, requested_at, expires_at, state)
+                        VALUES (gen_random_uuid(), 'exchange', 'character', $1, $2::jsonb, $3::jsonb, now() - interval '1 day', now(), 'accepted')`,
+                    [id, JSON.stringify({ type: 'user', id: from }), JSON.stringify({ type: 'user', id: to })]);
+                };
+                // maker's card, given to `given`, remixed by `remixer` before this change.
+                await card('exc_00000000000000000000000001', given, 'maker', 'one');
+                await giveAway('exc_00000000000000000000000001', maker, given);
+                await card('exc_00000000000000000000000002', remixer, 'remixer', 'one', { remix_of: 'exc_00000000000000000000000001', original_author: 'maker', creator: 'maker' });
+                // gone's card, given to `keeper`; gone's account was erased later (its own cards went, the deletion is on record).
+                await card('exc_00000000000000000000000003', keeper, 'gone', 'two');
+                await giveAway('exc_00000000000000000000000003', gone, keeper);
+                await card('exc_00000000000000000000000004', other, 'other', 'two', { remix_of: 'exc_00000000000000000000000003', original_author: 'gone', creator: 'gone' });
+                await old.exec("INSERT INTO account_data_events (id, kind, subject) VALUES ('del_0016_test', 'deletion', $1)", [gone]);
+
+                await old.exec(fs.readFileSync(MIGRATION, 'utf8'));
+                const row = (id) => old.maybe('SELECT original_author, creator, original_owner FROM exchange_characters WHERE id = $1', [id]);
+                assert.strictEqual((await row('exc_00000000000000000000000001')).original_owner, maker, 'a given-away card keeps its maker');
+                assert.deepStrictEqual(await row('exc_00000000000000000000000002'), { original_author: 'maker', creator: 'maker', original_owner: maker }, 'the remix is linked to the maker, not to who holds the card now');
+                assert.deepStrictEqual(await row('exc_00000000000000000000000004'), { original_author: GONE, creator: GONE, original_owner: null }, 'the erased maker of a given-away card is not credited');
+                assert.deepStrictEqual(await row('exc_00000000000000000000000003'), { original_author: GONE, creator: GONE, original_owner: null }, 'nor on the card that was given away');
+                await old.exec(fs.readFileSync(MIGRATION, 'utf8'));
+                assert.strictEqual((await row('exc_00000000000000000000000002')).original_owner, maker, 'safe to run again');
+            } finally {
+                await old.close();
+                fs.rmSync(dir, { recursive: true, force: true });
+            }
         });
     } finally { await t.close(); }
     done();

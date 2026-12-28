@@ -7,9 +7,23 @@
 
 ALTER TABLE exchange_characters ADD COLUMN IF NOT EXISTS original_owner text COLLATE "C";   -- the first creator's usr_…, or null
 
--- Remixes made before this: the credited handle's subject, from the oldest card that handle still has.
+-- A card given to somebody else keeps its maker's handle, so it keeps their account too (server/sharing.js does this
+-- from now on): the account that gave it away the first time.
 UPDATE exchange_characters c
-   SET original_owner = (SELECT p.owner FROM exchange_characters p
+   SET original_owner = (SELECT t.from_subject->>'id' FROM share_transfers t
+                          WHERE t.service = 'exchange' AND t.kind = 'character' AND t.resource_id = c.id
+                            AND t.state = 'accepted' AND t.from_subject->>'type' = 'user'
+                          ORDER BY t.requested_at, t.id LIMIT 1)
+ WHERE c.remix_of IS NULL AND c.original_author IS NULL AND c.original_owner IS NULL;
+
+-- Remixes made before this: the credited handle's account, from the oldest card that handle still has (the account that
+-- made that card, which is not its owner any more when it was given away).
+UPDATE exchange_characters c
+   SET original_owner = (SELECT COALESCE((SELECT t.from_subject->>'id' FROM share_transfers t
+                                           WHERE t.service = 'exchange' AND t.kind = 'character' AND t.resource_id = p.id
+                                             AND t.state = 'accepted' AND t.from_subject->>'type' = 'user'
+                                           ORDER BY t.requested_at, t.id LIMIT 1), p.owner)
+                          FROM exchange_characters p
                           WHERE lower(p.handle) = lower(c.original_author)
                           ORDER BY p.created_at, p.id LIMIT 1)
  WHERE c.original_author IS NOT NULL AND c.original_owner IS NULL;
@@ -20,6 +34,12 @@ UPDATE exchange_characters c
    SET original_author = 'a deleted account', creator = 'a deleted account'
  WHERE c.original_author IS NOT NULL AND c.original_owner IS NULL AND c.original_author <> 'a deleted account'
    AND NOT EXISTS (SELECT 1 FROM exchange_characters p WHERE lower(p.handle) = lower(c.original_author));
+
+-- A credit found above whose account was erased before this ran (its card had been given away, so the handle still
+-- has a card): the deletion is on record, and the name goes now too.
+UPDATE exchange_characters
+   SET original_author = 'a deleted account', creator = 'a deleted account', original_owner = NULL
+ WHERE original_owner IN (SELECT subject FROM account_data_events WHERE kind = 'deletion');
 
 CREATE INDEX IF NOT EXISTS exchange_characters_original_owner ON exchange_characters (original_owner) WHERE original_owner IS NOT NULL;
 
