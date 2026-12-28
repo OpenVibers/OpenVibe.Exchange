@@ -1075,3 +1075,25 @@ html[data-ov-motion="off"] .rs-cite { transition: none; }
 @media (max-width: 640px) { .ex-rules > div { grid-template-columns: minmax(0, 1fr); } .ex-rule-src { white-space: normal; } }
 /* A finger-sized target on touch without moving the line: the padding is taken back by the margin. */
 @media (hover: none), (pointer: coarse) { .ex-rule-src a { display: inline-block; padding: 13px 0; margin: -13px 0; } }
+
+/* The printed Shared bar precedes its width fitter, and keeps the bar for good when Shared's
+   script never loads. More is a second copy of the optional links, so one copy shows until the
+   fitter marks one out: inline where every link fits, else More (with the active place inline).
+   The fitter's own marker then decides: More out, or the inline links out.
+   Widths every link needs, measured in Chrome with navbar.css (test/finished-first-paint-chrome):
+   1383px for a visitor, 1515px with Dashboard, 1644px with the AI console too; about 5% is added
+   for other fonts. Below those, More would otherwise be the only copy of Rankings, Code and Decisions. */
+@media (max-width: 1459.98px) { #navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-links:not(:has(> a[href="/dashboard"])):has(> .ovnav-dd:not(.ovnav-out) > [data-link-id="ovnav-more"]) > .ovnav-mi:not(:has(a.active)) { display: none; } }
+@media (max-width: 1599.98px) { #navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-links:has(> a[href="/dashboard"]):not(:has(> a[href="/console"])):has(> .ovnav-dd:not(.ovnav-out) > [data-link-id="ovnav-more"]) > .ovnav-mi:not(:has(a.active)) { display: none; } }
+@media (max-width: 1729.98px) { #navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-links:has(> a[href="/console"]):has(> .ovnav-dd:not(.ovnav-out) > [data-link-id="ovnav-more"]) > .ovnav-mi:not(:has(a.active)) { display: none; } }
+@media (min-width: 1460px) { #navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-links:not(:has(> a[href="/dashboard"])):not(:has(> .ovnav-mi.ovnav-out)) > .ovnav-dd:has(> [data-link-id="ovnav-more"]) { display: none; } }
+@media (min-width: 1600px) { #navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-links:has(> a[href="/dashboard"]):not(:has(> a[href="/console"])):not(:has(> .ovnav-mi.ovnav-out)) > .ovnav-dd:has(> [data-link-id="ovnav-more"]) { display: none; } }
+@media (min-width: 1730px) { #navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-links:has(> a[href="/console"]):not(:has(> .ovnav-mi.ovnav-out)) > .ovnav-dd:has(> [data-link-id="ovnav-more"]) { display: none; } }
+#navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-links > .ovnav-mi.ovnav-out,
+#navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-links > .ovnav-out { display: none; }
+/* Exchange's long name and the adjacent search button fit with both right-hand targets
+   at phone width. Keep the full brand name and 44px targets; take the slack out of gaps. */
+@media (max-width: 400px) {
+    #navbar-mount > .openvibe-navbar[data-ov-hydrate] .openvibe-navbar-brand { gap: 2px; padding: 0; }
+    #navbar-mount > .openvibe-navbar[data-ov-hydrate] .ovnav-brand { gap: 6px; padding: 0 4px 0 2px; }
+}
