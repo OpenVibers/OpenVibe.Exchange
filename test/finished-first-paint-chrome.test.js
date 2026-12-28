@@ -25,7 +25,8 @@ const server = http.createServer((req, res) => {
     if (!['/models','/rankings','/compare'].includes(p)) { res.writeHead(404); return res.end(); }
     const theme = BUILTIN_THEMES.find(t => t.slug === u.searchParams.get('theme'));
     const vars = Object.entries(theme.variables).map(([k,v])=>k+':'+v).join(';');
-    const html = publicPage(p,p === '/compare').replace('<html ', '<html data-theme="' + theme.slug + '" data-theme-mode="' + theme.mode + '" ')
+    const viewer = u.searchParams.get('as') || undefined;
+    const html = publicPage(p,p === '/compare',viewer).replace('<html ', '<html data-theme="' + theme.slug + '" data-theme-mode="' + theme.mode + '" ')
         .replace('</head>', '<style>:root{color-scheme:' + theme.mode + ';' + vars + '}</style></head>');
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
         'content-security-policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'none'; connect-src 'none'" });
@@ -88,6 +89,36 @@ const inspect = `(() => {
                 assert.ok(m.fallback.bottom<=m.main.top+1 && m.fallback.h>0,label);
                 assert.ok((route==='/compare'?COMPARE_LINKS:EXCHANGE_LINKS).every(x=>m.fallbackLinks.includes(x)),label);
             }
+            await context.dispose();
+        }
+        // No fitter runs here (script-src 'none'): as when Shared's script fails to load. One copy of the optional
+        // links must still be reachable in the bar: inline where they all fit, More where they do not.
+        const optional = ['/rankings','/code','/decisions'];
+        for (const [viewer, inlineFrom] of [['visitor',1460],['member',1600],['owner',1730]]) for (const width of [1440,1460,1600,1730,1920]) {
+            const context=await browser.newContext();
+            const p=await h.openPage(browser,context,{width,height:844,js:true});
+            await p.goto(base+'/models?theme=vibe'+(viewer==='visitor'?'':'&as='+viewer),{maxMs:7000});
+            const read=`(() => {
+                const nav=document.querySelector('nav[data-ov-hydrate]'), links=nav.querySelector('.openvibe-navbar-links');
+                const seen=el=>{const r=el.getBoundingClientRect();return r.width>0 && r.x>=0 && r.right<=innerWidth;};
+                const right=nav.querySelector('#openvibe-login-btn,.openvibe-navbar-avatar');
+                return { more:seen(links.querySelector('[data-link-id="ovnav-more"]')),
+                    inline:[...links.querySelectorAll(':scope > .ovnav-mi > a')].filter(seen).map(a=>a.getAttribute('href')),
+                    own:[...links.querySelectorAll(':scope > a')].filter(seen).map(a=>a.getAttribute('href')),
+                    right:right.getBoundingClientRect().right, scroll:nav.scrollWidth, client:nav.clientWidth };
+            })()`;
+            const m=await p.evaluate(read);
+            const label='no fitter /models '+viewer+' '+width+': '+JSON.stringify(m);
+            console.log('finished-first-paint-chrome: '+label);
+            assert.ok(m.right<=width && m.scroll<=m.client+1,label);
+            assert.equal(m.own.includes('/dashboard'),viewer!=='visitor',label);
+            assert.equal(m.own.includes('/console'),viewer==='owner',label);
+            if(width>=inlineFrom) { assert.equal(m.more,false,label); assert.deepEqual(m.inline,optional,label); }
+            else { assert.equal(m.more,true,label); assert.deepEqual(m.inline,[],label); }
+            // The fitter's marker still wins: More chosen with the inline links out, at any width.
+            const chosen=await p.evaluate(`(() => { document.querySelectorAll('.openvibe-navbar-links > .ovnav-mi').forEach(k=>k.classList.add('ovnav-out')); return ${read}; })()`);
+            assert.equal(chosen.more,true,label+' fitter chose More '+JSON.stringify(chosen));
+            assert.deepEqual(chosen.inline,[],label);
             await context.dispose();
         }
     } finally {
