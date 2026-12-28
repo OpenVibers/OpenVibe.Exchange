@@ -85,7 +85,7 @@ const MIGRATION = path.join(__dirname, '..', 'migrations', '0016_companion_credi
             assert.strictEqual((await t.get('/companions/new', { as: dave, form: { ...FORM, name: 'Dot' } })).status, 303);
             const dot = (await cardsOf(dave))[0];
             other = await t.ctx.characters.create({ owner: bob.subject, handle: 'bob', name: 'Old Dot', remix_of: dot.id, original_author: 'dave' });
-            await db.exec(fs.readFileSync(MIGRATION, 'utf8'));
+            await t.asOwner(fs.readFileSync(MIGRATION, 'utf8'));
             assert.strictEqual((await t.ctx.characters.get(carol.subject, legacy.id)).original_owner, alice.subject);
             assert.strictEqual((await t.ctx.characters.get(bob.subject, other.id)).original_owner, dave.subject);
         });
@@ -167,7 +167,7 @@ const MIGRATION = path.join(__dirname, '..', 'migrations', '0016_companion_credi
 
         await check('a remix whose credited person was erased before this change is blanked by the migration', async () => {
             const orphan = await t.ctx.characters.create({ owner: bob.subject, handle: 'bob', name: 'Older Ada', remix_of: 'exc_00000000000000000000000000', original_author: 'zed' });
-            await db.exec(fs.readFileSync(MIGRATION, 'utf8'));
+            await t.asOwner(fs.readFileSync(MIGRATION, 'utf8'));
             const after = await t.ctx.characters.get(bob.subject, orphan.id);
             assert.strictEqual(after.original_author, GONE, 'no card has that handle any more: the account was erased');
             assert.strictEqual(after.original_owner, null);
