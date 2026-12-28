@@ -28,6 +28,7 @@ const { esc, raw } = require('../render/html');
 const marks = require('../views/marks');
 const { send, asset } = require('../render/layout');
 const views = require('../views/exchange');
+const firstCall = require('../views/first-call');
 const metricsView = require('../views/metrics');
 const platform = require('../views/platform');
 const decisionsView = require('../views/decisions');
@@ -131,7 +132,7 @@ function createPageRoutes(ctx) {
 
     // ── Home ─────────────────────────────────────────────────
     r.get('/', async (req, res) => {
-        const [catalog, usage, directory] = await Promise.all([catalogOf(), ai.usage(7), directoryOf().catch(() => ({ models: [] }))]);
+        const [catalog, usage, directory, free] = await Promise.all([catalogOf(), ai.usage(7), directoryOf().catch(() => ({ models: [] })), firstCall.freeListOf(ai)]);
         const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : '';
         // New this week (plan §AB.37): the models first seen in the last seven days, the providers' own first (Hugging Face's
         // research uploads are on /models?status=spotted), newest first.
@@ -143,7 +144,7 @@ function createPageRoutes(ctx) {
             description: 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, one OpenAI-compatible endpoint. Free daily allowance.',
             jsonLd: homeJsonLd(config),
             head: raw(COMPOSER_HEAD + seo.feedLinkTags({ rss: `${config.baseUrl}/feed.xml`, atom: `${config.baseUrl}/feed.atom`, title: 'OpenVibe.Exchange: newest models' })),
-            body: raw(platform.home({ catalog, usage, viewer: req.viewer, q, config, fresh, directory })),
+            body: raw(platform.home({ catalog, usage, viewer: req.viewer, q, config, fresh, directory, free })),
         });
     });
 
@@ -200,11 +201,12 @@ function createPageRoutes(ctx) {
         // The model's measured row and its Bench analysis are reads beside the page: each failing leaves its panel
         // saying so, never a 500 page. Report's row is cached for five minutes inside server/report.js, and the two
         // reads run together so neither waits on the other.
-        const [analysis, measured] = await Promise.all([
+        const [analysis, measured, free] = await Promise.all([
             ctx.analysis.model(model, { rating_kind: typeof req.query.rating_kind === 'string' ? req.query.rating_kind : 'chat.arena' })
                 .catch((err) => { log.warn('[exchange] model analysis unavailable: ' + String(err.message || err).slice(0, 160)); return null; }),
             (ctx.report ? ctx.report.measuredModel(model) : Promise.resolve(null))
                 .catch((err) => { log.warn('[exchange] Report performance unavailable: ' + String(err.message || err).slice(0, 160)); return null; }),
+            firstCall.freeListOf(ai),
         ]);
         // Each line names a price, a speed or an uptime only for the offers that carry one (discovery.modelClaims).
         const claims = modelClaims(model);
@@ -224,7 +226,7 @@ function createPageRoutes(ctx) {
                 { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: model.name,
                 url: `${config.baseUrl}${modelPath(model)}`, description: claims.app,
                 applicationCategory: 'DeveloperApplication', featureList: claims.featureList }], head: metricsView.HEAD,
-            body: raw(views.modelPage({ model, viewer: req.viewer, result, problem, text, adult: isAdult, community, analysis, measured, window, path: modelPath(model), catalog })),
+            body: raw(views.modelPage({ model, viewer: req.viewer, result, problem, text, adult: isAdult, community, analysis, measured, window, path: modelPath(model), catalog, free })),
         }, status);
     }
 
@@ -511,8 +513,8 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         } catch (err) {
             keyPrivacy = { on: !on, available: true, error: `The switch could not be saved: ${err.message || 'OpenVibe.AI did not answer'}` };
         }
-        const [catalog, usage] = await Promise.all([catalogOf(), ai.usage(30)]);
-        return page(req, res, { title: 'The API', index: false, body: raw(views.apiPage({ catalog, usage, viewer: req.viewer, keyPrivacy, depths: typeof ai.searchDepths === 'function' ? ai.searchDepths() : [] })) });
+        const [catalog, usage, free] = await Promise.all([catalogOf(), ai.usage(30), firstCall.freeListOf(ai)]);
+        return page(req, res, { title: 'The API', index: false, body: raw(views.apiPage({ catalog, usage, free, viewer: req.viewer, keyPrivacy, depths: typeof ai.searchDepths === 'function' ? ai.searchDepths() : [] })) });
     });
 
     r.get('/api/ai/choices', async (req,res) => {
@@ -810,7 +812,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
 
     // ── API ──────────────────────────────────────────────────
     r.get('/api', async (req, res) => {
-        const [catalog, usage] = await Promise.all([catalogOf(), ai.usage(30)]);
+        const [catalog, usage, free] = await Promise.all([catalogOf(), ai.usage(30), firstCall.freeListOf(ai)]);
         // The strict-privacy switch on a person's keys: their account's "default" preset in AI.
         let keyPrivacy = null;
         if (signedIn(req)) {
@@ -823,7 +825,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
             index: true, cache: signedIn(req) ? null : PUBLIC_CACHE, agentLayer: true,
             title: 'OpenAI-Compatible AI API',
             description: 'One OpenAI- and Anthropic-compatible API endpoint for every AI model: one key, model ids, live prices per million tokens and usage.',
-            body: raw(views.apiPage({ catalog, usage, viewer: req.viewer, keyPrivacy, depths: typeof ai.searchDepths === 'function' ? ai.searchDepths() : [] })),
+            body: raw(views.apiPage({ catalog, usage, free, viewer: req.viewer, keyPrivacy, depths: typeof ai.searchDepths === 'function' ? ai.searchDepths() : [] })),
         });
     });
 
@@ -831,12 +833,12 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
     // Moved from ai.openvibe.services when its public pages merged here. The API stays on that address; these
     // routes carry its guide, its routing explainer and its FAQ onto Exchange's own shell.
     r.get('/start', async (req, res) => {
-        const catalog = await catalogOf();
+        const [catalog, free] = await Promise.all([catalogOf(), firstCall.freeListOf(ai)]);
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
             title: 'AI API Quickstart: One Key',
             description: 'Start with one key and one OpenAI-compatible endpoint; every answer says which model ran and why. A small free daily allowance comes with an account.',
-            body: raw(views.startPage({ catalog })),
+            body: raw(views.startPage({ catalog, free })),
         });
     });
 

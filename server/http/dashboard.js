@@ -5,7 +5,8 @@ const { send } = require('../render/layout');
 const { sameOrigin } = require('./principal');
 const views = require('../views/dashboard');
 const metricsView = require('../views/metrics');
-function createDashboardRoutes({ config, ai, report }) {
+function createDashboardRoutes({ config, ai, report, billing }) {
+    const firstCall = require('../views/first-call');
     const r = express.Router();
     r.use(express.urlencoded({ extended: false, limit: '32kb' }));
     const render = (req, res, tab, html, status = 200) =>
@@ -42,8 +43,13 @@ function createDashboardRoutes({ config, ai, report }) {
     r.get(
         ['/dashboard', '/dashboard/keys'],
         safe(async (req, res) => {
-            const data = await call(req, '/api/v1/exchange/keys');
-            render(req, res, 'Keys', views.keysPage(data.keys || []));
+            // Beside the keys: what is free now (AI's live list) and Billing's word on payments; neither stops the page.
+            const [data, free, payments] = await Promise.all([
+                call(req, '/api/v1/exchange/keys'),
+                firstCall.freeListOf(ai),
+                billing && typeof billing.payments === 'function' ? billing.payments().catch(() => null) : null,
+            ]);
+            render(req, res, 'Keys', views.keysPage(data.keys || [], { free, payments }));
         }),
     );
     r.post(
@@ -61,9 +67,8 @@ function createDashboardRoutes({ config, ai, report }) {
                         .filter(Boolean),
                 },
             });
-            // The first call names the catalog's free model; a catalog that cannot be read leaves the fallback.
-            const catalog = typeof ai.catalog === 'function' ? await ai.catalog().catch(() => null) : null;
-            render(req, res, 'Keys', views.newKeyPage(data.secret, data.key, catalog));
+            // The first call names the model AI's live list marks free now; a list that cannot be read is said.
+            render(req, res, 'Keys', views.newKeyPage(data.secret, data.key, await firstCall.freeListOf(ai)));
         }),
     );
     r.post(

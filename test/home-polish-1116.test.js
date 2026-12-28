@@ -19,7 +19,7 @@ const catalog = {
     median_reply_ms: 1840,
 };
 const directory = { models: [{ provider: 'openai' }, { provider: 'google' }, { provider: 'openai' }, { provider: 'xai' }] };
-const html = platform.home({ catalog, usage: { totals: { tokens_in: 15000000, tokens_out: 569721 } }, viewer: { kind: 'anonymous' }, directory });
+const html = platform.home({ catalog, usage: { totals: { tokens_in: 15000000, tokens_out: 569721 } }, viewer: { kind: 'anonymous' }, directory, free: { known: true, ids: ['local2/llama-3.2-1b-instruct'] } });
 
 assert.ok(/tracked · 3 providers/.test(html) && /<b data-ov-ticker="4">4<\/b>/.test(html), 'the tracked count and its providers, counting up when seen');
 assert.ok((html.match(/class="xh-st-ic"/g) || []).length === 4, 'each count has its mark (the owner: "compact … add icons")');

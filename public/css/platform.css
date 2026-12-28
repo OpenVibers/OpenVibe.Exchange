@@ -161,6 +161,7 @@
 .xd-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .xd-title h2 { margin: 0; }
 .xd-note { margin: 0 0 14px; color: var(--ovk-muted); font-size: .92rem; line-height: 1.5; max-width: 60ch; }
+.xd-note code { overflow-wrap: anywhere; }
 .xd-actions { margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 8px; }
 .xd-chip { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: .75rem; color: var(--ovk-muted); background: var(--ovk-panel-2); vertical-align: 1px; }
 

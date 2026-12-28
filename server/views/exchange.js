@@ -459,7 +459,7 @@ function windowSwitch(path, current, hash) {
 /** An offer's real attempts in the window: requests on every window, requests_7d from an AI before ?window=. */
 const requestsOf = (o) => (o.requests != null ? o.requests : o.requests_7d);
 
-function modelPage({ model, viewer, result = null, problem = null, text = '', adult = false, community = null, analysis = null, measured = null, window = '7d', path = '', catalog = null }) {
+function modelPage({ model, viewer, result = null, problem = null, text = '', adult = false, community = null, analysis = null, measured = null, window = '7d', path = '', catalog = null, free = firstCall.UNKNOWN }) {
     const offers = model.offers || [];
     const up = offers.filter(availableOffer);
     const best = cheapest(model);
@@ -518,8 +518,8 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
     const ownFree = firstCall.freeIdOfModel(model);
     const codeBody = ownFree
         ? firstCall.firstCallHtml({ id: ownFree, prefix: 'model' })
-        : `<p class="ex-prose"><b>${esc(firstCall.PAID_SENTENCE)}</b> Its id is <code>${esc(modelId)}</code>. Start with the small model that is free for every key:</p>
-${firstCall.firstCallHtml({ catalog, prefix: 'model' })}`;
+        : `<p class="ex-prose"><b>${esc(firstCall.PAID_SENTENCE)}</b> Its id is <code>${esc(modelId)}</code>. Start here instead:</p>
+${firstCall.firstCallHtml({ list: free, prefix: 'model' })}`;
 
     return `<div class="ex-wrap ex-page">
 ${kit.head({ title: model.name, sub: `${familyLabel(model)}${model.variant ? ` · ${model.variant}` : ''} · ${offers.length} offer${offers.length === 1 ? '' : 's'}${up.length < offers.length ? ` · ${up.length} up now` : ''}`, back: { href: '/models', label: 'Models' }, actions: badges ? [badges] : [] })}
@@ -712,7 +712,7 @@ const BEYOND = [
     { call: '<code>/exa/*</code>', does: 'Code written for Exa works here: give its SDK the base URL https://api.openvibe.exchange/exa and an Exchange key. Search, findSimilar, contents and answer, in Exa\'s shapes, on our engines.' },
 ];
 
-function apiPage({ catalog, usage, viewer = null, keyPrivacy = null, depths = [] }) {
+function apiPage({ catalog, usage, viewer = null, keyPrivacy = null, depths = [], free = firstCall.UNKNOWN }) {
     const models = chatModels(catalog).filter((m) => !m.uncensored).slice(0, 12);
     const rows = models.map((m) => ({ model: `<code>${esc(m.slug)}</code>`, context: m.context || null }));
     const byDay = (usage.by_day || []).slice(-14).reverse();
@@ -753,7 +753,7 @@ ${panel({ title: 'Compute prices', id: 'compute', body: `
 ${panel({ title: 'One endpoint', body: `
 <p class="ex-prose"><code>${ENDPOINT}</code> speaks OpenAI's Chat Completions; <code>https://api.openvibe.exchange/v1/messages</code> speaks Anthropic's Messages API, so Claude Code works by pointing <code>ANTHROPIC_BASE_URL</code> at it.</p>
 <p class="ex-prose">Coming from OpenRouter or a provider's own API? <a href="/docs/migrate">Move your application to Exchange</a>: the first request, the gateway settings, routing checks and limited keys, step by step.</p>
-${firstCall.firstCallHtml({ catalog, prefix: 'api' })}
+${firstCall.firstCallHtml({ list: free, prefix: 'api' })}
 <h3 class="ex-h3">Keys</h3>
 <p class="ex-prose">Make a key in your <a href="/dashboard/keys">dashboard</a>: give it a monthly cap and, if you like, the models it may call; revoke it any time. It shows once, when you make it. Manage your own provider API keys and browser session cookies on <a href="/privacy/keys">Your keys and accounts</a>; saved values stay sealed on OpenVibe.AI and are never shown again.</p>
 <p>${kit.button({ href: '/dashboard/keys#new', label: 'Make a key' })} ${kit.button({ href: '/privacy/keys', label: 'Your keys and accounts', kind: 'quiet' })}</p>
@@ -1294,9 +1294,9 @@ ${panel({ title: 'Your endpoints', id: 'mine', body: signedIn ? list : kit.empty
  * four steps, and the OpenVibe.AI developer-app path that stays on ai.openvibe.services for the six operations.
  * Every URL and limit here is one the products serve; nothing is invented.
  */
-function startPage({ catalog = null } = {}) {
+function startPage({ catalog = null, free: list = firstCall.UNKNOWN } = {}) {
     const models = chatModels(catalog || {});
-    const free = firstCall.freeModel(catalog);
+    const free = firstCall.freeModel(list);
     const anthropic = [
         'export ANTHROPIC_BASE_URL=https://api.openvibe.exchange',
         'export ANTHROPIC_AUTH_TOKEN=$OPENVIBE_KEY',
@@ -1317,18 +1317,18 @@ function startPage({ catalog = null } = {}) {
     return `<div class="ex-wrap ex-page">
 ${kit.head({ title: 'Start building', sub: 'One endpoint, a key, and every answer says which model ran and why.', actions: [kit.button({ href: '/api', label: 'Keys and the API', kind: 'quiet' })] })}
 ${panel({ title: 'The endpoint', id: 'endpoint', body: `<p class="ex-prose"><code>${ENDPOINT}</code> speaks OpenAI's Chat Completions, and <code>https://api.openvibe.exchange/v1/messages</code> speaks Anthropic's Messages API. Point an OpenAI client at <code>https://api.openvibe.exchange/v1</code>; the model's page has its own curl and SDK sample.</p>
-${firstCall.firstCallHtml({ id: free, prefix: 'start', all: false })}
-<p class="ex-prose">Make a key in your dashboard with a monthly cap: calls stop when the cap is reached, and you can revoke it any time. It shows once, when you make it.</p>
+${firstCall.firstCallHtml({ list, prefix: 'start', all: false })}
+<p class="ex-prose">A key has a monthly cap: calls stop when the cap is reached, and you can revoke it any time. It shows once, when you make it.</p>
 <p>${kit.button({ href: '/dashboard/keys#new', label: 'Make a key' })} ${kit.button({ href: '/own', label: 'Your own endpoint', kind: 'quiet' })}</p>` })}
 ${panel({ title: 'Four steps', id: 'steps', body: `<ol class="ex-list">
+<li><strong>See the models</strong>, no key needed: <code>${esc(firstCall.LIST_CURL)}</code>. <code>free: true</code> marks the ones a key calls at no cost.</li>
 <li><strong>Make a key</strong> in your <a href="/dashboard/keys#new">dashboard</a>. It begins with <code>ovx_</code> and shows once.</li>
-<li><strong>Point a client at the endpoint</strong>: <code>https://api.openvibe.exchange/v1</code> for OpenAI, or <code>https://api.openvibe.exchange</code> for Anthropic's <code>/v1/messages</code>.</li>
-<li><strong>Send one request</strong> with <code>model: "${esc(free)}"</code>, the small model that is free for every key, or another id that <code>GET /v1/models?available=1</code> lists.</li>
+<li><strong>Send one request</strong> to <code>https://api.openvibe.exchange/v1</code> for OpenAI, or <code>https://api.openvibe.exchange</code> for Anthropic's <code>/v1/messages</code>, ${free ? `with <code>model: "${esc(free)}"</code>, which the list marks free now, or another id it lists.` : `with a model id from the list. ${esc(firstCall.noFreeSentence(list))}`}</li>
 <li><strong>Read the receipt</strong>: every answer names the model that ran, its tokens, its exact cost, and why the router chose it. <a href="/why">Why this model</a> shows how to read it; a run's own page is <code>https://ai.openvibe.services/runs/&lt;id&gt;</code> after you sign in with OpenVibe.</li>
 </ol>` })}
 ${panel({ title: 'Use the OpenAI SDK you already have', id: 'sdk', body: `<p class="ex-prose">The same request in Python and in JavaScript, or from an Anthropic client. The answer's <code>model</code> names the model that ran.</p>
-${kit.snippet({ code: firstCall.examples(free).python, id: 'start-python' })}
-${kit.snippet({ code: firstCall.examples(free).node, id: 'start-node' })}
+${free ? `${kit.snippet({ code: firstCall.examples(free).python, id: 'start-python' })}
+${kit.snippet({ code: firstCall.examples(free).node, id: 'start-node' })}` : ''}
 ${kit.snippet({ code: anthropic, id: 'start-anthropic' })}` })}
 ${panel({ title: 'The six operations, for OpenVibe.AI apps', id: 'ai-apps', body: `<p class="ex-prose">OpenVibe.AI's own operations stay at <code>https://ai.openvibe.services</code> for developer apps: chat, generate, summarize, classify, extract and embed, with JSON output on a schema. They authenticate with an app token from OpenVibe.Network for the audience <code>openvibe.ai</code>.</p>
 ${kit.snippet({ code: token, id: 'start-token' })}

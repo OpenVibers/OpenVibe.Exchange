@@ -42,6 +42,11 @@ identity, chat itself (Chat), ratings (Bench), machines and pools (Network/Link)
   (`usage_daily`; never a prompt, answer or person).
 - `POST .../api/v1/runs` with `workflow: ai.complete` and `on_behalf_of` — one chat turn or Try it, on the
   person's allowance, with Exchange's token (`ai.run.create`, namespace `ai.complete`).
+- `GET https://ai.openvibe.services/v1/models?available=1`, with no key: the models a key calls at no cost now
+  (`free: true`). The first call on every page names the first of them, never a fixed id; none free, or the list not
+  read, is said and no call is shown (`ai.freeModels()`, `server/views/first-call.js`).
+- `GET https://billing.openvibe.network/api/v1/rates`, public: only `payments`, Billing's own words on whether payments
+  are open, shown beside the keys on the dashboard (`server/billing.js`). Unknown says nothing; nothing sells.
 - `GET .../api/v1/community/offers` — live community offers; a pool says **how many** machines serve it,
   never which ones ("Community pool (N machines)").
 - `GET https://openvibe.network/api/v1/machines` and `/machine-pools` — the person's machines, pools and

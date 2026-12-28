@@ -191,6 +191,30 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         return withSays(c, companyList());
     }
 
+    // 12-28 (after OpenVibe.AI #1240): the models a key calls at no cost now, as AI's own public list says them
+    // (GET /v1/models?available=1, no key: `free: true` on each). The pages name the first call's model from this,
+    // never from a fixed id. Kept a minute; a failed read, or a copy older than five minutes, is unknown, so no page
+    // calls a model free on an old answer.
+    const FREE_UNKNOWN = Object.freeze({ known: false, ids: [] });
+    const FREE_ID = /^[a-z0-9][a-z0-9._-]*\/[A-Za-z0-9][\w.:@-]*$/;
+    let freeHit = { at: 0, value: null };
+    async function loadFreeModels() {
+        try {
+            const body = await get('/v1/models?available=1', 'models');
+            if (!Array.isArray(body.data)) throw new Error('models: no data list');
+            const ids = body.data.filter((m) => m && m.free === true && m.availability === 'available' && (m.type || 'chat') === 'chat' && FREE_ID.test(String(m.id || ''))).map((m) => m.id);
+            freeHit = { at: now(), value: Object.freeze({ known: true, ids: Object.freeze(ids) }) };
+            return freeHit.value;
+        } catch (err) {
+            warned('models', err);
+            if (freeHit.value) freeHit = { ...freeHit, unconfirmed: true };
+            return FREE_UNKNOWN;
+        }
+    }
+    async function freeModels() {
+        return served(freeHit, 60_000, 'free-models', loadFreeModels, () => FREE_UNKNOWN, () => FREE_UNKNOWN);
+    }
+
     /** Reads the company list again when it is due: an hour after the last good read, a minute after a failed one. */
     function refreshCompanies() {
         // A failed read is tried again after a minute, not on every page (an AI without the list answers 404).
@@ -682,7 +706,7 @@ function createAi({ config, fetchImpl = globalThis.fetch, log = console, now = (
         return createCredentialsClient(client, { baseUrl: config.ai.url });
     }
 
-    return { catalog, directory, creations, decisionModels, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
+    return { catalog, freeModels, directory, creations, decisionModels, modelEvents, searchEngines, searchDepths, usage, communityOffers, chat, presetsFor, setKeyPrivacy, ownedProjects, gpuQuote, ownStatus, ownList, ownCreate, ownStop, adminRequest, meRequest, meStream, credentialsFor, deepDiveDepths, deepDiveCreate, deepDiveGet, deepDiveList, deepDiveState, deepDiveSites, deepDiveCancel, deepDiveShot, configured: Boolean(tokens) };
 }
 
 /**
