@@ -277,7 +277,7 @@ const contracts = require('openvibe-contracts');
             assert.ok(r.text.includes('https://api.openvibe.exchange/v1/chat/completions'));
             assert.ok(r.text.includes('https://api.openvibe.exchange/v1/messages'));
             assert.ok(r.text.includes('openvibe/auto'));
-            assert.ok(r.text.includes('openvibe.network/developers'), 'keys are made on Network');
+            assert.ok(r.text.includes('href="/dashboard/keys#new"') && !r.text.includes('openvibe.network/developers'), 'keys are made in the dashboard; Network has no such page');
             assert.ok(r.text.includes('2026-11-05') && r.text.includes('Requests'), 'usage by day');
         });
 

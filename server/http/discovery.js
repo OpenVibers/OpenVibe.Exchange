@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const seo = require('openvibe-shared/seo');
 const cache = require('openvibe-shared/cache-policy');
 const { asyncRouter } = require('./router');
+const firstCall = require('../views/first-call');
 
 const SITE_NAME = 'OpenVibe.Exchange';
 const DESCRIPTION = 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, one OpenAI-compatible endpoint, chat side by side.';
@@ -225,10 +226,12 @@ function createDiscoveryRoutes(ctx) {
         let characters = [];
         try { models = await modelPages(); } catch (e) { models = []; }
         try { characters = await characterPages(); } catch (e) { characters = []; }
+        // The first call an agent makes names the catalog's free model (views/first-call.js), so it answers 200, not 402.
+        const free = firstCall.freeModel(await Promise.resolve(ai && ai.catalog ? ai.catalog() : null).catch(() => null));
         res.type('text/plain').set('Cache-Control', TEXT).send(seo.llmsTxt({
             name: SITE_NAME,
             summary: DESCRIPTION,
-            details: 'Prices are read live from OpenVibe.AI and are the offer\'s own, per million tokens. The API is OpenAI-compatible at https://api.openvibe.exchange/v1/chat/completions and Anthropic-compatible at /v1/messages; model ids are deepseek/deepseek-chat and their families, or openvibe/auto to let the router pick by floor, ceiling and policy. A small free daily allowance comes with an account. GitHub repositories are read through OpenVibe.Sources and served at /api/v1/code/repos and /api/v1/code/search; nothing is invented when the source is behind. Decisions answers closed-set questions about one input at https://ai.openvibe.services/api/v1/decisions.',
+            details: `Prices are read live from OpenVibe.AI and are the offer's own, per million tokens. The API is OpenAI-compatible at https://api.openvibe.exchange/v1/chat/completions and Anthropic-compatible at /v1/messages. The first call to make with a key: model ${free}. ${firstCall.freeSentence(free)} ${firstCall.OTHERS_SENTENCE} ${firstCall.FIND_SENTENCE} ` + 'A small free daily allowance comes with an account. GitHub repositories are read through OpenVibe.Sources and served at /api/v1/code/repos and /api/v1/code/search; nothing is invented when the source is behind. Decisions answers closed-set questions about one input at https://ai.openvibe.services/api/v1/decisions.',
             markdown: true,
             base: site,
             sections: [

@@ -43,7 +43,7 @@ assert.ok([{ access: 'OWN_DEPLOYMENT' }, { access: 'AUTHORIZED_WHOLESALE' }, { t
 const mixed = model([offer('dashscope', 'UNVERIFIED', 0.1), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5), offer('oldai', undefined, 0.05)]);
 const page = modelPage({ model: mixed, viewer: null });
 assert.match(page, /<dt>cheapest in, per M<\/dt><dd>\$0\.50<\/dd>/, 'the cheapest price is the one OpenVibe sells, not an unsold one');
-assert.match(page, /&quot;model&quot;:&quot;deepinfra\/qwen3-max@v1&quot;/, 'the curl line pins the sold offer, not the first one listed');
+assert.match(page, /Its id is <code>deepinfra\/qwen3-max@v1<\/code>/, 'the code panel names the sold offer, not the first one listed');
 const rowOf = (name) => (page.split('<tr').find((r) => r.includes(`>${name}</a>`)) || '').split('</tr>')[0];
 assert.match(rowOf('dashscope'), /Not sold here/, 'the unverified offer says it is not sold here');
 assert.match(rowOf('oldai'), /Not sold here/, 'an offer with no access at all says so too');
@@ -130,7 +130,7 @@ const neither = model([downSold, upUnsold], 'qwen/qwen3-neither', 'Qwen3 Neither
 const neitherPage = modelPage({ model: neither, viewer: null });
 assert.ok(!/Chat with Qwen3 Neither/.test(neitherPage), 'model page: no Chat button when the sold offer is down and the up one is not sold');
 const pinned = modelPage({ model: model([downSold, upUnsold, offer('together', 'OWN_DEPLOYMENT', 0.7)]), viewer: null });
-assert.match(pinned, /&quot;model&quot;:&quot;together\/qwen3-max@v1&quot;/, 'the curl pins the offer that is up and sold, not the down sold one or the up unsold one');
+assert.match(pinned, /Its id is <code>together\/qwen3-max@v1<\/code>/, 'the code panel names the offer that is up and sold, not the down sold one or the up unsold one');
 const neitherRow = modelsPage({ catalog: { models: [neither] } }).split('<li class="ex-mrow">')[1] || '';
 assert.match(neitherRow, /dashscope · not sold here/, 'agent /models row: the up offer is said to be not sold here');
 assert.ok(!/Try it/.test(neitherRow), 'agent /models row: no Try it when nothing up may be sold');

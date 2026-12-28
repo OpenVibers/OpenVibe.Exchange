@@ -20,7 +20,7 @@ const { createFakeAi } = require('./helpers/ai');
             assert.ok(r.text.includes('import OpenAI from') && r.text.includes('openai') && r.text.includes('client.chat.completions.create'), 'the SDK samples');
             assert.ok(r.text.includes('chat, generate, summarize, classify, extract and embed'), 'AI’s six operations stay described');
             assert.ok(r.text.includes('Sandbox') && r.text.includes('Production') && r.text.includes('Never used'), 'the sandbox and production limits');
-            assert.ok(r.text.includes('openvibe.network/developers') && r.text.includes('/own') && r.text.includes('/faq'), 'keys, own endpoints and the questions');
+            assert.ok(r.text.includes('/dashboard/keys#new') && !r.text.includes('openvibe.network/developers') && r.text.includes('/own') && r.text.includes('/faq'), 'keys, own endpoints and the questions');
             assert.ok(r.text.includes('href="/privacy/keys"'), 'own provider keys stay on Exchange');
         });
 

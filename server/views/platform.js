@@ -11,6 +11,7 @@ const unavailable = (catalog) =>
         : '';
 const { esc } = require('../render/html');
 const { offersFreeState } = require('../free-now');
+const firstCall = require('./first-call');
 const id = (m) => m.slug || m.canonical;
 const price = (v) =>
     v == null
@@ -60,11 +61,8 @@ const modelSearch = (query = {}, filters = false, suggest = null) => {
     // The shared prompt is required by default. Filters can be submitted on their own.
     return filters ? form.replace(' data-ovt-text required', ' data-ovt-text') : form;
 };
-const code = (m) =>
-    kit.snippet({
-        id: 'platform-curl',
-        code: `curl https://api.openvibe.exchange/v1/chat/completions \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model: m || 'openvibe/auto', messages: [{ role: 'user', content: 'Hello' }] })}'`,
-    });
+// The home's call is the first one a person copies: the catalog's free model (first-call.js), so it answers 200, not 402.
+const code = (m) => kit.snippet({ id: 'platform-curl', code: firstCall.examples(m).curl });
 /** "$0.05" / "$0.40": prices per million tokens in a person's terms (free shows as Free). */
 const perM = (v) => (v == null ? '–' : Number(v) === 0 ? 'Free' : require('../render/price').dollars(v));
 const dash = (v, unit = '') => (v == null ? '–' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`);
@@ -236,7 +234,7 @@ function hourlySection() {
         + `<p class="xc-note">OpenVibe picks the cheapest place that can run it right now: our own and shared machines first, then TierHive, Hetzner, OVH, Daytona, E2B and the rest. Billed by the second or the hour, as each provider bills.</p>`
         + `<ul class="xc-hourly">${HOURLY.map(card).join('')}</ul>`
         + `<pre class="xc-code"><code>await run.compute.offers({ kind: 'linux' })</code></pre>`
-        + `<p class="xc-note">From code: <a href="https://openvibe.network/developers">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
+        + `<p class="xc-note">From code: <a href="https://github.com/OpenVibers/OpenVibe.SDK">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
 }
 function computePage({ prices = [], checked_at, now = Date.now() }) {
     const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: two cores and a few GB of memory.'],
@@ -312,8 +310,10 @@ function homeSection(title, body, more = null) {
     return `<section class="xh-sec" aria-labelledby="${idOf}" data-ov-reveal><header class="xh-sec-h"><h2 id="${idOf}">${esc(title)}</h2>${link}</header>${body}</section>`;
 }
 // The copy button is the bar's own (kit.js copies any [data-ovk-copy]; it shows once copying works), centred in the bar.
-const codeCard = () => `<div class="xh-code"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">Call any model</span><code>openvibe/auto</code>`
-    + `<button type="button" class="xh-copy" data-ovk-copy="#platform-curl" aria-label="Copy the call" title="Copy" hidden>${glyph('copy')}</button></div>${code()}</div>`;
+const codeCard = (free) => `<div class="xh-code"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">Your first call, free</span><code>${esc(free)}</code>`
+    + `<button type="button" class="xh-copy" data-ovk-copy="#platform-curl" aria-label="Copy the call" title="Copy" hidden>${glyph('copy')}</button></div>${code(free)}`
+    // The same rules every other page shows beside this call: free, one at a time, 429 when busy, the list, the 404.
+    + `<div class="xh-code-notes">${firstCall.notes(free, 'xh-code-note').join('')}</div></div>`;
 function home({ catalog, usage, viewer, fresh = [], directory = null }) {
     const models = listed(catalog);
     const tracked = Array.isArray(directory?.models) ? directory.models : [];
@@ -334,7 +334,7 @@ function home({ catalog, usage, viewer, fresh = [], directory = null }) {
     return `<div class="ex-wrap xp xh">${unavailable(catalog)}`
         + `<section class="xp-hero"><div class="xh-hero-main"><h1>One API for every model.<br>Pay what the model costs.</h1>${modelSearch({}, false, suggest)}`
         + `<p class="xh-cta">${kit.button({ href: keyHref, label: 'Get a key', icon: 'key' })}${kit.button({ href: '/docs', label: 'Read the docs', kind: 'quiet', icon: 'book' })}</p></div>`
-        + `${codeCard()}</section>`
+        + `${codeCard(firstCall.freeModel(catalog))}</section>`
         + numbers
         + homeSection('Popular models', table(popular), models.length > popular.length ? { href: '/models', label: `All ${models.length}` } : null)
         + freshSection(fresh)
