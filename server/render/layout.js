@@ -50,7 +50,10 @@ const asset = (rel) => `/${rel}?v=${assetVersion(rel)}`;
 let RELEASE = 'dev';
 function setRelease(id) { if (id) RELEASE = String(id); }
 
-const active = (pathNow, href) => pathNow === href || (href !== '/' && pathNow.startsWith(`${href}/`));
+const active = (pathNow, href) => {
+    const pathname = pathNow.split(/[?#]/)[0] || '/';
+    return pathname === href || (href !== '/' && pathname.startsWith(`${href}/`));
+};
 
 /**
  * o: title, description, body (html), viewer, config, path, index, cache, jsonLd, head, class
