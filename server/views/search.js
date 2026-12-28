@@ -284,7 +284,7 @@ function codeCard(q, depth, answer, apiBase, locale = {}) {
     const js = `const r = await fetch('${base}/v1/search', { method: 'POST',\n  headers: { Authorization: \`Bearer \${key}\`, 'Content-Type': 'application/json' },\n  body: JSON.stringify(${json}) });`;
     const py = `import requests\nr = requests.post("${base}/v1/search", headers={"Authorization": f"Bearer {key}"},\n  json=${json.replace(/true/g, 'True').replace(/false/g, 'False')})`;
     return `<details class="xs-code"><summary>${kit.icon('code')}<span>Use it in code</span><small>three lines, your Exchange key</small></summary>`
-        + `<div class="xs-code-body"><p class="xs-note">One call for people and agents. Leave everything but q out for one quick engine; add depth (instant, fast, standard, deep), queries (up to five at once), output (results, answer, structured with a JSON schema), include_domains, exclude_domains or from. Every answer has a receipt. <a href="/keys">Get a key</a> · <a href="/api">The API</a></p>`
+        + `<div class="xs-code-body"><p class="xs-note">One call for people and agents. Leave everything but q out for one quick engine; add depth (instant, fast, standard, deep), queries (up to five at once), output (results, answer, structured with a JSON schema), include_domains, exclude_domains or from. Every answer has a receipt. <a href="/dashboard/keys#new">Get a key</a> · <a href="/api">The API</a></p>`
         + `<p class="xs-code-k">curl</p><pre><code>${esc(curl)}</code></pre><p class="xs-code-k">JavaScript</p><pre><code>${esc(js)}</code></pre><p class="xs-code-k">Python</p><pre><code>${esc(py)}</code></pre></div></details>`;
 }
 
