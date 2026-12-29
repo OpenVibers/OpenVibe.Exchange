@@ -4,7 +4,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 const h=require('openvibe-shared/browser-harness'),serve=require('openvibe-shared/serve');
 const {BUILTIN_THEMES,deriveTokens}=require('openvibe-shared/builtin-themes');
 const {modelsPage}=require('../server/public-pages'),{render}=require('../server/render/html');
-const o=(provider,provider_name,out,ms)=>({provider,provider_name,status:'up',price:{in:out,out},speed:{p50_ms:ms}});
+// Each offer carries the access AI sends (server/offer-rights.js: an offer without one is not sold here).
+const o=(provider,provider_name,out,ms)=>({provider,provider_name,status:'up',access:'AUTHORIZED_WHOLESALE',price:{in:out,out},speed:{p50_ms:ms}});
 const catalog={models:[{slug:'fixture/alpha',name:'Alpha vision model',type:'chat',family:'Fixture',context:131072,capabilities:{vision:true,tools:true},open_weights:true,offers:[o('acme','Acme',.5,400)]},{slug:'fixture/beta',name:'Beta general model',type:'chat',family:'Fixture',context:32000,offers:[o('ACME','ACME',1,900)]},{slug:'fixture/gamma',name:'Gamma fast model',type:'chat',family:'Fixture',context:1000000,offers:[o('other','Other',.2,100)]}]};
 const directory={models:[{id:'fixture/preview',provider:'acme',provider_name:'Acme',name:'Preview model',status:'preview',context_window:128000,price:{output_per_million:.3}},{id:'fixture/old',provider:'other',provider_name:'Other',name:'Retired model',status:'retired',price:{}}]};
 const palette=theme=>{const t=BUILTIN_THEMES.find(x=>x.id===(theme==='light'?'paper':'vibe'));return Object.entries(deriveTokens(t.variables,t.mode)).map(([k,v])=>`${k}:${v}`).join(';')};

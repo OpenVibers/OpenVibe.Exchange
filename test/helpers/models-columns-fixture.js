@@ -1,5 +1,6 @@
 'use strict';
-const offer = (provider, provider_name, price, speed, uptime) => ({ provider, provider_name, status: 'up', price, speed, ...(uptime === undefined ? {} : { uptime }) });
+// Each offer carries the access AI sends (server/offer-rights.js: an offer without one is not sold here).
+const offer = (provider, provider_name, price, speed, uptime) => ({ provider, provider_name, status: 'up', access: 'AUTHORIZED_WHOLESALE', price, speed, ...(uptime === undefined ? {} : { uptime }) });
 const model = (slug, name, context, offers, extra = {}) => ({ slug: 'fixture/' + slug, name, family: 'Fixture family', type: 'chat', context, offers, ...extra });
 const catalog = { models: [
     model('alpha', 'Alpha Vision', 262144, [

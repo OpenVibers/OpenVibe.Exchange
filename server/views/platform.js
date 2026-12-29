@@ -21,14 +21,19 @@ const metric = (v, unit = '') =>
     v == null
         ? 'Not measured'
         : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`;
+const { sellable } = require('../offer-rights');
+// The row's price is the cheapest offer OpenVibe may sell (server/offer-rights.js), as on the model page: a price
+// with no resale agreement on file is the provider's own, never the model's price here (plan 398).
 const best = (m) =>
     available(m)
-        .filter((o) => o.price)
+        .filter((o) => o.price && sellable(o))
         .sort(
             (a, b) => a.price.in + a.price.out - b.price.in - b.price.out,
         )[0] ||
-    available(m)[0] ||
+    available(m).find(sellable) ||
     {};
+// An offer that answers now and OpenVibe may sell: what Try in Chat needs.
+const sold = (m) => available(m).some(sellable);
 const chat = (m) =>
     `https://openvibe.chat/vibe?models=${encodeURIComponent(id(m))}`;
 const rank = (m) =>
@@ -112,14 +117,15 @@ function table(models, searchMeta = null, options = {}) {
         const match = searchMeta && searchMeta.get(id(m));
         // A search row shows the offer the search matched, never a stand-in: the cheapest other offer could be outside
         // the provider, price or speed asked for. A match whose offer is no longer up shows no quote at all.
-        const matchedOffer = match && (offers.includes(match.offer) ? match.offer : offers.find((a) => a.provider === match.provider || a.provider_name === match.provider));
+        const matchedOffer = match && (offers.includes(match.offer) && sellable(match.offer) ? match.offer : offers.find((a) => sellable(a) && (a.provider === match.provider || a.provider_name === match.provider)));
         const found = matchedOffer ? match : null;
         const stale = Boolean(match && !matchedOffer);
         // Its uptime is the matched offer's own measurement (unknown stays unknown, never another offer's figure).
         const o = found ? { price: found.price, speed: found.speed, uptime: matchedOffer === match.offer && found.uptime !== undefined ? found.uptime : matchedOffer.uptime, provider_name: found.provider, fixed_price: matchedOffer.fixed_price } : stale ? {} : best(m);
         const quote = found ? matchedOffer : o;
         const badges = [
-            !offers.length ? kit.badge('Unavailable') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
+            // Up now but none OpenVibe may sell: "Not sold here", never a price that is unknown or free.
+            !offers.length ? kit.badge('Unavailable') : !sold(m) ? kit.badge('Not sold here', 'warn') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
             // The free state of the offers that answer now: a down offer neither offers nor pauses free use here.
             ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
@@ -137,7 +143,7 @@ function table(models, searchMeta = null, options = {}) {
         const nameHint = options.context ? [m.name, legacy.familyLabel(m), found?.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : '', found?.task_match].filter(Boolean).join(' · ') : null;
         return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}"${nameHint ? ` title="${esc(nameHint)}"` : ''}>${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${options.context ? `<span class="xm-phone-provider" title="${esc(provider || 'Not measured')}">${esc(provider || '–')}</span>` : ''}${badges.length ? `<span class="xm-badges${badges.length > 3 ? ' xm-badges--wide' : ''}">${badges.join(' ')}</span>` : ''}</div>`
             + (options.context ? `<dl class="xm-facts">${facts}</dl>` : `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${options.context && m.context != null && Number.isFinite(Number(m.context)) ? fact('Context', Number(m.context).toLocaleString('en-US')+' tokens') : ''}${options.context ? fact('Can do', [m.capabilities?.vision===true?'Vision':null,m.capabilities?.tools===true?'Tools':null,m.open_weights===true||m.capabilities?.open_weights===true?'Open weights':null].filter(Boolean).join(' · ')||null) : ''}${found?.quality ? fact('Quality', `${dash(found.quality.elo)} Elo · ${found.quality.games} games`) : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`)
-            + `<p class="xm-acts">${offers.length ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
+            + `<p class="xm-acts">${sold(m) ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
     }).join('')}</ul>`;
 }
 // What each way of calling costs, in the reader's words (home's Pricing section and /pricing). Opus, 11-09.
@@ -350,6 +356,7 @@ function modelsPage({ catalog, directory, query = {}, selection = null }) {
     const { Find, selection: select } = require('../models-find');
     const picked = selection || select(catalog, directory, query);
     const { spec, values, up, down, searchMeta, count } = picked;
+    const listed = picked.listed || [];
     const filtered = Find.form({ ...spec, values, count });
     const full = values.status !== undefined || Boolean(values.q || values.provider || values.maker || values.price_range || values.capability || values.context || values.max_speed_ms || values.sort);
     // Don't make a large hidden catalogue the cost of opening the page. The count is complete, and one native GET keeps
@@ -358,6 +365,9 @@ function modelsPage({ catalog, directory, query = {}, selection = null }) {
     const more = down.length > shown.length ? `<p><a class="xm-unavailable-more" href="/models?${esc(Find.write(spec, {...values,status:'unavailable'}).toString())}#directory-more">See all ${down.length.toLocaleString('en-US')} unavailable models</a></p>` : '';
     const registry = down.length ? `<details class="xm-unavailable" id="directory-more"${values.status && !['all','available'].includes(values.status) ? ' open' : ''}><summary>Unavailable to call now <span>${down.length.toLocaleString('en-US')}</span></summary><p class="xm-note">Provider listings and dated prices; these models have no live call here.</p>${require('../model-directory').directoryList(shown,{status:'all',sort:values.sort},[],{folded:true})}${more}</details>` : '';
     const live = up.length ? `<section class="xm-callable" aria-label="Callable models"><h2>Callable now <span>${up.length.toLocaleString('en-US')}</span></h2>${table(up,searchMeta,{context:true})}</section>` : '<p class="xm-empty">Nothing you can call now matches.</p>';
-    return `<div class="ex-wrap xp xm-page"><h1 class="xm-heading">Models</h1>${unavailable(catalog)}<div class="xm-find">${filtered}</div>${live}${registry}${!count ? '<p class="xm-note">No models match these filters.</p>' : ''}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
+    // Up at their provider but with no offer OpenVibe may sell (plan 398): listed apart, never counted as callable now
+    // (xm-callable carries only the row layout).
+    const notSold = listed.length ? `<section class="xm-callable xm-listed" aria-label="Listed, not sold here"><h2>Listed, not sold here <span>${listed.length.toLocaleString('en-US')}</span></h2><p class="xm-note">These models answer at their provider, but no resale agreement is on file, so OpenVibe does not sell them and has no Try in Chat for them.</p>${table(listed,null,{context:true})}</section>` : '';
+    return `<div class="ex-wrap xp xm-page"><h1 class="xm-heading">Models</h1>${unavailable(catalog)}<div class="xm-find">${filtered}</div>${live}${notSold}${registry}${!count ? '<p class="xm-note">No models match these filters.</p>' : ''}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
 }
 module.exports = { callPath, computePage, home, modelsPage, pricing, pricingPage, table };

@@ -4,6 +4,7 @@ const brands = require('openvibe-shared/brands');
 const glyphs = require('openvibe-shared/glyphs');
 
 const href = id => `/models/${encodeURIComponent(id)}`;
+const { sellable } = require('./offer-rights');
 const allowedStatus = new Set(['available', 'preview', 'spotted', 'retired']);
 function withLiveCatalog(directoryModels = [], catalogModels = []) {
     const live = new Map(catalogModels.map(m => [m.slug, m]));
@@ -12,7 +13,7 @@ function withLiveCatalog(directoryModels = [], catalogModels = []) {
     for (const m of catalogModels) {
         if (!m.slug || seen.has(m.slug)) continue;
         const offers = Array.isArray(m.offers) ? m.offers : [];
-        const priced = offers.filter(o => o.price && Number.isFinite(Number(o.price.out)));
+        const priced = offers.filter(o => o.price && sellable(o) && Number.isFinite(Number(o.price.out)));
         priced.sort((a, b) => Number(a.price.out) - Number(b.price.out));
         const cheapest = priced[0];
         const [provider, ...modelParts] = m.slug.split('/');

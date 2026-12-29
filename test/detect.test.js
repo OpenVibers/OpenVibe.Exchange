@@ -30,12 +30,12 @@ const PERSON = 'So unreliable. It only misses sentences under 10 words or full o
 
     await check('the panel: one model per maker, never an uncensored one, or the named ones', async () => {
         const catalog = { models: [
-            { slug: 'anthropic/claude-sonnet', name: 'Claude Sonnet', type: 'chat', offers: [{ id: 'shared/claude-sonnet', price: { in: 3, out: 15 } }] },
-            { slug: 'anthropic/claude-haiku', name: 'Claude Haiku', type: 'chat', offers: [{ id: 'shared/claude-haiku', price: { in: 0.8, out: 4 } }] },
-            { slug: 'openai/gpt-5-mini', name: 'GPT-5 mini', type: 'chat', offers: [{ id: 'shared/gpt-5-mini', price: { in: 0.25, out: 2 } }] },
-            { slug: 'deepseek/deepseek-flash', name: 'DeepSeek Flash', type: 'chat', offers: [{ id: 'deepseek/deepseek-flash', price: { in: 0.3, out: 1.2 } }] },
-            { slug: 'meta-llama/llama-3-8b-abliterated', name: 'Llama abliterated', type: 'chat', uncensored: true, offers: [{ id: 'x', price: { in: 0.1, out: 0.1 } }] },
-            { slug: 'qwen/qwen3-embed', name: 'Qwen embed', type: 'embedding', offers: [{ id: 'y', price: { in: 0.01, out: 0 } }] },
+            { slug: 'anthropic/claude-sonnet', name: 'Claude Sonnet', type: 'chat', offers: [{ access: 'AUTHORIZED_WHOLESALE', id: 'shared/claude-sonnet', price: { in: 3, out: 15 } }] },
+            { slug: 'anthropic/claude-haiku', name: 'Claude Haiku', type: 'chat', offers: [{ access: 'AUTHORIZED_WHOLESALE', id: 'shared/claude-haiku', price: { in: 0.8, out: 4 } }] },
+            { slug: 'openai/gpt-5-mini', name: 'GPT-5 mini', type: 'chat', offers: [{ access: 'AUTHORIZED_WHOLESALE', id: 'shared/gpt-5-mini', price: { in: 0.25, out: 2 } }] },
+            { slug: 'deepseek/deepseek-flash', name: 'DeepSeek Flash', type: 'chat', offers: [{ access: 'AUTHORIZED_WHOLESALE', id: 'deepseek/deepseek-flash', price: { in: 0.3, out: 1.2 } }] },
+            { slug: 'meta-llama/llama-3-8b-abliterated', name: 'Llama abliterated', type: 'chat', uncensored: true, offers: [{ access: 'AUTHORIZED_WHOLESALE', id: 'x', price: { in: 0.1, out: 0.1 } }] },
+            { slug: 'qwen/qwen3-embed', name: 'Qwen embed', type: 'embedding', offers: [{ access: 'AUTHORIZED_WHOLESALE', id: 'y', price: { in: 0.01, out: 0 } }] },
         ] };
         const panel = pickPanel(catalog, { size: 4 });
         assert.deepStrictEqual(panel.map((p) => p.maker), ['Anthropic', 'OpenAI', 'DeepSeek']);

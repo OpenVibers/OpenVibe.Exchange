@@ -6,6 +6,8 @@
  * operator may name the panel (EXCHANGE_DETECT_PANEL, model ids or slugs, in order); missing names are skipped.
  */
 
+const { sellable } = require('../offer-rights');
+
 const MAKERS = [
     ['Anthropic', /claude/i],
     ['OpenAI', /(^|[/\s-])(gpt|o[1-9]|chatgpt)/i],
@@ -38,13 +40,22 @@ function candidatesOf(catalog, { maxPrice = 8 } = {}) {
         if (NEVER.test(`${model.slug || ''} ${model.name || ''} ${model.variant || ''}`)) continue;
         const maker = makerOf(model);
         if (!maker) continue;
-        const offers = (model.offers || []).filter((o) => o && o.price && blended(o.price) <= maxPrice);
+        // A judge runs as a managed call, so only an offer OpenVibe may sell can be one (server/offer-rights.js).
+        const offers = (model.offers || []).filter((o) => o && o.price && sellable(o) && blended(o.price) <= maxPrice);
         if (!offers.length) continue;
         offers.sort((a, b) => blended(a.price) - blended(b.price));
         const offer = offers[0];
         out.push({ modelId: offer.id || model.slug, slug: model.slug, name: model.name || model.slug, maker, price: blended(offer.price), preferred: PREFER.test(model.slug || model.name || '') });
     }
     return out;
+}
+
+/** Does the catalogue list this name, as a model (slug, canonical or id) or as one of its offers' ids? */
+function listedIn(catalog, w) {
+    const name = String(w || '').toLowerCase();
+    if (!name) return false;
+    return ((catalog && catalog.models) || []).some((model) => [model.slug, model.canonical, model.id].some((k) => k && (String(k).toLowerCase() === name || String(k).toLowerCase().endsWith(`/${name}`)))
+        || (model.offers || []).some((o) => o && o.id && String(o.id).toLowerCase() === name));
 }
 
 /** The panel: up to `size` judges, one per maker. */
@@ -55,9 +66,11 @@ function pickPanel(catalog, { size = 4, wanted = [], maxPrice = 8 } = {}) {
         const out = [];
         for (const w of wanted) {
             const hit = named.find((c) => c.modelId === w || c.slug === w || String(c.slug || '').endsWith(`/${w}`))
-                // A routable model the catalogue does not list (OpenVibe.AI routes it by id): used as named.
-                || { modelId: w, slug: w, name: w, maker: makerOf({ slug: w }) || 'Other', price: null, preferred: false };
-            if (!out.some((o) => o.modelId === hit.modelId)) out.push(hit);
+                // A routable model the catalogue does not list (OpenVibe.AI routes it by id): used as named. One the
+                // catalogue lists with no offer OpenVibe may sell is skipped (server/offer-rights.js): retried by id it
+                // would only fail, and the person would read "did not answer".
+                || (listedIn(catalog, w) ? null : { modelId: w, slug: w, name: w, maker: makerOf({ slug: w }) || 'Other', price: null, preferred: false });
+            if (hit && !out.some((o) => o.modelId === hit.modelId)) out.push(hit);
         }
         if (out.length) return out.slice(0, size);
     }
