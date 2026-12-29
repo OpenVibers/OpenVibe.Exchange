@@ -13,10 +13,12 @@ The price book is `server/compute-prices.js`. OpenVibe.Exchange shows it at `/co
    nothing in that row. It keeps its old price and its old `checked_at`. `/compute` then names it as older
    than 14 days.
 3. If an offer is gone from the page, take its row out and say so in the PR and in this record. Never drop a
-   row without a word. Do not add new providers in a review.
+   row without a word. An offer the page now sells in another unit gets a new row with a new id, and the old id is
+   retired the same way. Do not add new providers in a review.
 4. Give each row you read the day you read it (`checked_at`). The review date (`expires_at`) is a week later.
    Then set the date above to that day.
-5. Keep the row ids. OpenVibe.Run pins some of them (`fly-iad-2x2`).
+5. Keep the row ids. OpenVibe.Run's settings name one row per provider by id (`price_id`), and OpenVibe.Compare's
+   tests use some (`fly-iad-2x2`). Before you retire an id, look in both repositories and say what you found.
 6. Run `ov test test/compute-prices.test.js` and the other `test/compute-prices*.test.js` files. The due test
    names, in its output, the rows past their review date.
 
@@ -29,7 +31,8 @@ Read with a plain HTTP fetch on 2026-12-29. Every page answered 200.
 | Row | Old price | New price | Page read | Result |
 | --- | --- | --- | --- | --- |
 | `baseten-us-pdx-1-2x4`, `baseten-eu-lon-1-2x4` | $0.2154/h | $0.2154/h | <https://www.baseten.co/pricing> | Unchanged: CPU $0.0655/vCPU/hr, memory $0.0211/GiB/hr |
-| `daytona-us-2x4`, `daytona-eu-2x4` | $0.1656/h (12-12) | $0.1656/h, kept with its 12-12 date | <https://www.daytona.com/pricing> (the rows' source, <https://www.daytona.io/pricing>, now forwards here) | Not converted. See below |
+| `daytona-us-2x4`, `daytona-eu-2x4` | $0.1656/h (12-12) | Retired | <https://www.daytona.com/pricing> (the rows' source, <https://www.daytona.io/pricing>, now forwards here) | No longer sold: the page sells by the core. See below |
+| `daytona-us-1core-2gb`, `daytona-eu-1core-2gb` | (new) | $0.1332/h | <https://www.daytona.com/pricing> | New: 1 core $0.1008/h + 2 × memory $0.0162/GiB/h |
 | `daytona-4090-preemptible` | $0.57/h | $0.57/h | <https://www.daytona.com/pricing> | Unchanged. The source is now daytona.com |
 | `daytona-4090-ondemand` | $0.99/h | $0.99/h | <https://www.daytona.com/pricing> | Unchanged. New term: Team plan or above |
 | `e2b-provider-default-2x4` | $0.1656/h | $0.1656/h | <https://e2b.dev/pricing> | Unchanged: vCPU $0.000014/s, memory $0.0000045/GiB/s |
@@ -37,7 +40,8 @@ Read with a plain HTTP fetch on 2026-12-29. Every page answered 200.
 | `tierhive-128mb` … `tierhive-8192mb` | $0.000136 … $0.008374/h | the same | <https://tierhive.com/api/pricing.php>, <https://tierhive.com/> | Unchanged. The feed's rates are the same |
 | `runpod-4090-pod` | $0.89/h | $0.89/h | <https://www.runpod.io/pricing> | Unchanged. Now marked not interruptible |
 
-No offer in the book is gone, and no row was taken out.
+Two rows were taken out: `daytona-us-2x4` and `daytona-eu-2x4`. Daytona no longer sells a 2 vCPU computer.
+It sells cores. `daytona-us-1core-2gb` and `daytona-eu-1core-2gb` replace them. See below.
 
 ### Terms read on 2026-12-29
 
@@ -46,9 +50,19 @@ No offer in the book is gone, and no row was taken out.
 - **Daytona, computers:** the page now prices a *core*, not a vCPU. A core is $0.1008/hour on-demand (AMD Zen 3,
   Intel Ice Lake, AWS Graviton 4), memory is $0.0162/GiB/hour, and preemptible is 30% off cores and memory. The
   page says "One core is equivalent to 2 vCPUs where SMT is available and enabled, and 1 vCPU otherwise", and
-  Graviton has no SMT. So a 2 vCPU sandbox costs one core or two, and we cannot know which. The rows keep
-  their 12-12 reading ($0.0504/vCPU/hour, $0.0162/GiB/hour) and its date. The next review should decide how to
-  show a core price.
+  Graviton has no SMT. So a 2 vCPU sandbox costs one core or two, and we cannot know which. The book now shows
+  what is sold: **1 core, 2 GB** (2 GiB a core is the page's own default), $0.1008 + 2 × $0.0162 = $0.1332/hour.
+  The row's note shows that sum and says "a core is 1 or 2 vCPUs, the provider does not say which". Each row has
+  `cores: 1` and `cpu: null` (no vCPU count). `/compute` puts the core rows after the vCPU rows and never calls
+  one the cheapest beside them. The page's ephemeral disk is $0, so the rows carry no disk size.
+- **Daytona, ids:** `daytona-us-2x4` and `daytona-eu-2x4` are retired. Read on main on 12-29 (read only): no code
+  in OpenVibe.Run or OpenVibe.Compare pins either id. OpenVibe.Run's test
+  `test/compute-sandbox-quote-only.test.js` uses `daytona-eu-2x4` as its own sample row. Its settings field
+  `price_id` (`server/compute/settings.js`) may name a row on the host, and that cannot be seen from here. Both
+  rows had been past their review date since 12-19, so Run already quoted nothing from them (`expires_at > now`).
+  Run's Daytona adapter also needs `cpu >= 1`, so it will not rent the new rows at a guessed vCPU count until it
+  reads `cores`. OpenVibe.Compare reads every row. It shows a core row without a vCPU count, and it ranks its
+  cheapest computer by price alone (Fly.io is cheaper today).
 - **Daytona, GPUs:** RTX 4090 is $0.57/hour preemptible ("it may be reclaimed") and $0.99/hour on-demand. Starter
   ($0 + compute) has no non-preemptible GPUs. Team ($250/month + compute) and Enterprise have them, so the
   on-demand row says "Team plan or above". The page says "Free credits do not apply to GPU sandboxes" (as found

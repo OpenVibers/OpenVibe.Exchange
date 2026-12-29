@@ -7,10 +7,10 @@
 //   daytona    https://www.daytona.com/pricing       2026-12-29   (daytona.io/pricing now forwards here) RTX 4090 $0.57/h preemptible,
 //                                                                 $0.99/h on-demand; billed per second; Starter has no non-preemptible
 //                                                                 GPUs (Team, $250/month + compute, has them); free credits do not
-//                                                                 apply to GPU sandboxes
-//              https://www.daytona.io/pricing        2026-12-12   vCPU $0.0504/h, memory $0.0162/GiB/h. Kept with its date: on 12-29 the
-//                                                                 page prices a "core" ($0.1008/h on-demand, 30% off preemptible), and a
-//                                                                 core is 2 vCPUs only where SMT is on, so 2 vCPUs cannot be priced for sure
+//                                                                 apply to GPU sandboxes; computers by the core: core $0.1008/h on-demand
+//                                                                 (AMD Zen 3, Intel Ice Lake, AWS Graviton 4), memory $0.0162/GiB/h, 2 GiB
+//                                                                 a core by default, ephemeral disk $0; "One core is equivalent to 2 vCPUs
+//                                                                 where SMT is available and enabled, and 1 vCPU otherwise"
 //   e2b        https://e2b.dev/pricing                2026-12-29   vCPU $0.000014/s, memory $0.0000045/GiB/s; Hobby free with a one-time
 //                                                                 $100 credit, sessions up to 1 hour, 10 concurrent sandboxes
 //   fly        https://docs.fly.io/about/pricing      2026-12-29   shared-cpu-2x with 2GB RAM $13.39/month in iad and ewr (30 days of runtime),
@@ -29,18 +29,29 @@
 const DAY = 24 * 60 * 60 * 1000;
 const read = (iso) => ({ checked_at: iso, expires_at: Date.parse(iso) + 7 * DAY });
 const today = read('2026-12-29T00:00:00Z');
-const dec12 = read('2026-12-12T00:00:00Z');
 const checked_at = today.checked_at;   // the newest reading; each row carries its own
-const cpu = (provider, region, hourly, source, extra = {}, when = today) => ({ id: `${provider}-${region}-2x4`, provider, region,
+const cpu = (provider, region, hourly, source, extra = {}) => ({ id: `${provider}-${region}-2x4`, provider, region,
     kind: 'cpu', cpu: 2, ram_mb: 4096, gpu_mb: 0, currency: 'USD', hourly, per_second: hourly / 3600,
-    billing_seconds: 1, ...when, source, ...extra });
+    billing_seconds: 1, ...today, source, ...extra });
 const gpu4090 = (id, provider, hourly, source, extra) => ({ id, provider, kind: 'gpu', gpu: 'RTX 4090', gpu_mb: 24576, currency: 'USD',
     hourly, per_second: hourly / 3600, ...today, source, ...extra });
+// Daytona sells computers by the core (12-29), and a core is 1 or 2 vCPUs: its page does not say which a sandbox gets.
+// So the row sells what the page sells, 1 core and 2 GB (its default memory per core), with cores: 1 and no vCPU count
+// (cpu: null), and is never ranked against a row priced by the vCPU. Each number is the page's; the note shows the sum.
+// These rows replace daytona-us-2x4 and daytona-eu-2x4 (2 vCPU, 4 GB, priced by the vCPU on 12-12), which the page no
+// longer sells: retired as the review record says, by taking the rows out (docs/compute-prices-weekly.md, 12-29).
+const CORE_HOUR = .1008, GIB_HOUR = .0162;
+const daytonaCore = (region, extra) => {
+    const hourly = Math.round((CORE_HOUR + 2 * GIB_HOUR) * 1e6) / 1e6;
+    return { id: `daytona-${region}-1core-2gb`, provider: 'daytona', region, kind: 'cpu', cpu: null, cores: 1, ram_mb: 2048, gpu_mb: 0,
+        currency: 'USD', hourly, per_second: hourly / 3600, billing_seconds: 1, ...today, source: 'https://www.daytona.com/pricing',
+        note: `$${CORE_HOUR}/h a core + 2 × $${GIB_HOUR}/h a GB of memory = $${hourly}/h. A core is 1 or 2 vCPUs, the provider does not say which.`,
+        ...extra };
+};
 const prices = [
     cpu('baseten', 'us-pdx-1', 2 * .0655 + 4 * .0211, 'https://www.baseten.co/pricing'),
     cpu('baseten', 'eu-lon-1', 2 * .0655 + 4 * .0211, 'https://www.baseten.co/pricing'),
-    cpu('daytona', 'us', 2 * .0504 + 4 * .0162, 'https://www.daytona.io/pricing', { disk_gb: 5, promotion: '$200 in free compute included; expiry must be confirmed in the account' }, dec12),
-    cpu('daytona', 'eu', 2 * .0504 + 4 * .0162, 'https://www.daytona.io/pricing', { disk_gb: 5 }, dec12),
+    ...['us', 'eu'].map(region => daytonaCore(region, region === 'us' ? { promotion: '$100 in free compute for adding a card and $100 for verifying email (personal organizations)' } : {})),
     cpu('e2b', 'provider-default', 3600 * (2 * .000014 + 4 * .0000045), 'https://e2b.dev/pricing', { promotion: 'Hobby is free with a one-time $100 credit; sessions up to 1 hour, 10 concurrent sandboxes' }),
     // Fly publishes shared-cpu-2x with 2GB RAM at $13.39 for 720 hours in iad/ewr. The ids stay: OpenVibe.Run pins them.
     ...['iad', 'ewr'].map(region => cpu('fly', region, 13.39 / 720, 'https://docs.fly.io/about/pricing', { id: `fly-${region}-2x2`, ram_mb: 2048 })),
