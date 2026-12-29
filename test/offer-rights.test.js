@@ -11,8 +11,8 @@ const { modelPage, modelsPage, home, whyPage } = require('../server/views/exchan
 const arenaRoutes = require('../server/http/arena');
 const { parseSearch, searchCatalog } = require('../server/model-search');
 const { createCompare } = require('../server/compare');
-const { priceOf, publicChoices } = require('../server/http/estimate');
-const { candidatesOf } = require('../server/detect/panel');
+const { priceOf, publicChoices, choicesFromView } = require('../server/http/estimate');
+const { candidatesOf, pickPanel } = require('../server/detect/panel');
 const { withLiveCatalog } = require('../server/model-directory');
 const { rankingsPage } = require('../server/views/arena');
 const platform = require('../server/views/platform');
@@ -87,14 +87,35 @@ assert.ok(!(cheapChip.match(/<li class="xm-row">/g) || []).length, '/models?pric
 // Main's #654 builds /models from one selection (server/models-find.js): its quoted offer, its sort, its provider
 // choices and its filters follow the same rule.
 const picked = selection({ models: [unsold, livePlus] }, null, {});
-assert.deepStrictEqual(picked.up.map((m) => m.name).sort(), ['Qwen3 Max', 'Qwen3 Plus'], 'selection: an up model with no sold offer is still listed');
+assert.deepStrictEqual([picked.up.map((m) => m.name), picked.listed.map((m) => m.name), picked.count], [['Qwen3 Plus'], ['Qwen3 Max'], 2],
+    'selection: an up model with no sold offer is still listed, apart from what is callable now');
 assert.strictEqual(picked.searchMeta.get('qwen/qwen3-plus').offer.provider, 'deepinfra', 'selection: the quoted offer is the sold one, not the cheaper unsold one');
 assert.ok(!picked.searchMeta.has('qwen/qwen3-max'), 'selection: a model with no sold offer gets no quote');
 assert.deepStrictEqual(picked.spec.fields[0].options.map((o) => o.value), ['deepinfra'], 'selection: a provider OpenVibe may not sell is no filter choice');
 const byPrice = selection({ models: [model([offer('dashscope', 'UNVERIFIED', 0.01), offer('deepinfra', 'AUTHORIZED_WHOLESALE', 3)], 'qwen/qwen3-a', 'Qwen3 A'),
     model([offer('together', 'OWN_DEPLOYMENT', 1)], 'qwen/qwen3-b', 'Qwen3 B')] }, null, { sort: 'price' });
 assert.deepStrictEqual(byPrice.up.map((m) => m.name), ['Qwen3 B', 'Qwen3 A'], 'selection: "cheapest" sorts by the sold price, never an unsold one');
-assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { q: 'max' }).up.map((m) => m.name), ['Qwen3 Max'], 'selection: a name search still lists the unsold model');
+assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { q: 'max' }).listed.map((m) => m.name), ['Qwen3 Max'], 'selection: a name search still lists the unsold model');
+// Review of 0d58a4db, point 3: the listed model is found by the same words as a sold one ("Qwen Max" finds Qwen3 Max,
+// as model-search.js does), and it is never counted under "Callable now", where every row has Try in Chat.
+for (const q of ['Qwen Max', 'max qwen', 'QWEN3']) {
+    const hit = selection({ models: [unsold, livePlus] }, null, { q });
+    assert.deepStrictEqual(hit.listed.map((m) => m.name), ['Qwen3 Max'], `selection: "${q}" finds the unsold Qwen3 Max by its words`);
+    assert.ok(!hit.up.some((m) => m.name === 'Qwen3 Max'), `selection: "${q}" does not count it as callable now`);
+}
+assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { q: 'Qwen Plus' }).listed, [], 'selection: a word it lacks still misses');
+assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { q: 'qwen under $5' }).listed, [], 'selection: an inline price ceiling never matches a model with no sold price');
+assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { status: 'available' }).listed, [], 'selection: "Callable now" leaves the listed model out');
+assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { status: 'unavailable' }).listed.map((m) => m.name), ['Qwen3 Max'], 'selection: "Not callable now" includes it');
+{
+    const page = platform.modelsPage({ catalog: { models: [unsold, livePlus] } });
+    assert.match(page, /Callable now <span>1<\/span>/, '/models: only the sold model is counted as callable now');
+    assert.match(page, /Listed, not sold here <span>1<\/span>/, '/models: the unsold model is counted apart');
+    const callable = page.slice(page.indexOf('aria-label="Callable models"'), page.indexOf('aria-label="Listed, not sold here"'));
+    assert.ok(callable.includes('Qwen3 Plus') && !callable.includes('>Qwen3 Max<'), '/models: the callable section holds only the sold model');
+    const searched = platform.modelsPage({ catalog: { models: [unsold, livePlus] }, query: { q: 'Qwen Max' } });
+    assert.match(liveRows(searched)['Qwen3 Max'] || '', /Not sold here/, '/models?q=Qwen Max lists Qwen3 Max, marked not sold here');
+}
 assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { provider: 'dashscope' }).up, [], 'selection: an unsold provider matches nothing');
 assert.deepStrictEqual(selection({ models: [unsold, livePlus] }, null, { max_price: '100' }).up.map((m) => m.name), ['Qwen3 Plus'], 'selection: a price filter never matches an unsold price');
 // The row itself never quotes a search match that points at an unsold offer (server/views/platform.js table).
@@ -111,7 +132,28 @@ const allowanceOf = (m) => publicChoices({ models: [m] }).filter((c) => c.rung =
 assert.deepStrictEqual(allowanceOf(model([freeNowOf('dashscope', 'UNVERIFIED')])), [], 'the estimate never runs an unsold artifact on the allowance');
 assert.deepStrictEqual(allowanceOf(model([freeNowOf('dashscope', 'UNVERIFIED'), freeNowOf('deepinfra', 'AUTHORIZED_WHOLESALE')])),
     ['deepinfra/qwen3-max@v1'], 'the allowance choice names the free artifact OpenVibe sells');
+// Review of 0d58a4db, point 2: a person's own key pays the provider, so its price is the provider's rate, sold here
+// or not; AI's price_estimate_usd: 0 on a key choice never makes it free.
+const keyView = { options: { keys: [{ model: 'qwen/qwen3-max', source: 'keys', name: 'Qwen3 Max', price_estimate_usd: 0 }] } };
+const [keyChoice] = choicesFromView(keyView, { models: [unsold] });
+assert.deepStrictEqual([keyChoice.rung, keyChoice.price, keyChoice.available], ['key', { in: 0.1, out: 0.2 }, true], 'a key keeps the provider rate of an unsold offer');
+assert.deepStrictEqual(priceOf('key', { price_estimate_usd: 0 }, model([offer('dashscope', 'UNVERIFIED', 1)])), { in: 1, out: 2 }, 'a key on the sole unverified $1/$2 offer is $1/$2, not $0/$0');
+assert.deepStrictEqual(priceOf('key', { price_estimate_usd: 0 }, mixed), { in: 0.05, out: 0.1 }, 'a key takes the cheapest provider rate, as on main');
+assert.strictEqual(priceOf('key', { price_estimate_usd: 0 }, null), null, 'a key with no known rate has no price, never $0');
+const [unpricedKey] = choicesFromView({ options: { keys: [{ model: 'nowhere/model', source: 'keys', price_estimate_usd: 0 }] } }, { models: [] });
+assert.strictEqual(unpricedKey.available, false, 'and is passed over, not ranked as free');
+assert.strictEqual(priceOf('credits', null, model([offer('dashscope', 'UNVERIFIED', 1)])), null, 'a managed run still never prices an unsold offer');
 assert.deepStrictEqual(candidatesOf({ models: [unsold] }), [], 'a judge is never a model OpenVibe may not sell');
+// Review of 0d58a4db, point 5: an operator-named judge the catalogue lists with no sold offer is skipped, not retried
+// by id (it would only fail as "did not answer"); a name the catalogue does not list is still routed by id.
+const judgeCatalog = { models: [model([offer('dashscope', 'UNVERIFIED', 0.1)], 'openai/gpt-5-mini', 'GPT-5 mini'),
+    model([offer('deepinfra', 'AUTHORIZED_WHOLESALE', 0.5)], 'anthropic/claude-haiku', 'Claude Haiku')] };
+for (const name of ['openai/gpt-5-mini', 'gpt-5-mini', 'dashscope/qwen3-max@v1']) {
+    assert.ok(!pickPanel(judgeCatalog, { wanted: [name] }).some((j) => j.modelId === name || j.slug === name), `a named unsold judge "${name}" is never on the panel`);
+}
+assert.deepStrictEqual(pickPanel(judgeCatalog, { wanted: ['openai/gpt-5-mini'] }).map((j) => j.modelId), ['deepinfra/qwen3-max@v1'], 'the automatic panel stands in for a named unsold judge');
+assert.deepStrictEqual(pickPanel(judgeCatalog, { wanted: ['openai/gpt-5-mini', 'anthropic/claude-haiku', 'meta/muse-spark-1.3'] }).map((j) => j.modelId),
+    ['deepinfra/qwen3-max@v1', 'meta/muse-spark-1.3'], 'a named sold judge and an unlisted one stay as named');
 assert.strictEqual(candidatesOf({ models: [mixed] })[0].modelId, 'deepinfra/qwen3-max@v1', 'the judge runs on the agreed offer');
 assert.strictEqual(withLiveCatalog([], [mixed])[0].price.input_per_million, 0.5, 'the directory price is the sold one');
 assert.strictEqual(withLiveCatalog([], [unsold])[0].price.input_per_million, null, 'and none when nothing is sold');
@@ -175,8 +217,24 @@ assert.ok(!/free capacity|not sold here/.test(rankRow('Qwen3 Gone')), 'rankings:
     // 6. The running app: Compare's price book marks the unsold offer and not the agreed one.
     const ai = createFakeAi();
     ai.catalogData.models.push(mixed);
+    // Point 2 on the running route: the person's key on the sole unverified $1/$2 offer.
+    ai.catalogData.models.push(model([offer('dashscope', 'UNVERIFIED', 1)], 'qwen/qwen3-keyed', 'Qwen3 Keyed'));
+    ai.meRequest = async () => ({ options: { keys: [{ model: 'qwen/qwen3-keyed', source: 'keys', name: 'Qwen3 Keyed', price_estimate_usd: 0 }] } });
     const t = await boot({ ai, bench: createFakeBench() });
     try {
+        const user = t.network.addUser('offer-rights-key');
+        const blueprintOf = (brain) => ({
+            id: 'bp_offer_rights_key', version: 1, state: 'draft', name: 'Key estimate', summary: 'One run on a person’s own key.',
+            author: { type: 'user', id: 'usr_01JD8C4QJ7Z3K9W2X5V6N1M0PB' }, visibility: 'private',
+            brain: { pick: 'auto', rungs: ['key'], ...brain }, knows: { instructions: 'Answer the question in one paragraph.' },
+        });
+        const keyed = await t.get('/api/v1/estimate', { as: user, json: { blueprint: blueprintOf(), turns: 1 } });
+        assert.strictEqual(keyed.status, 200, keyed.text);
+        assert.deepStrictEqual([keyed.json().usd_per_run, keyed.json().cheapest && keyed.json().cheapest.rung, keyed.json().free_on], [0.0036, 'key', []],
+            'estimate: the key run costs the provider rate (2,000 in at $1 + 800 out at $2), never a free run');
+        const capped = await t.get('/api/v1/estimate', { as: user, json: { blueprint: blueprintOf({ max_usd_per_m: 1.5 }), turns: 1 } });
+        assert.strictEqual(capped.status, 200, capped.text);
+        assert.strictEqual(capped.json().cheapest, null, 'estimate: a $2 out key is above a $1.50 ceiling, never picked as free');
         const book = await t.get('/models/qwen/qwen3-max', { headers: { 'x-forwarded-host': 'openvibe.compare' } });
         assert.strictEqual(book.status, 200, 'the Compare model page answers');
         const bookRow = (name) => (book.text.split('<tr').find((r) => r.includes(`<b>${name}</b>`)) || '').split('</tr>')[0];

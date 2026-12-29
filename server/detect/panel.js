@@ -50,6 +50,14 @@ function candidatesOf(catalog, { maxPrice = 8 } = {}) {
     return out;
 }
 
+/** Does the catalogue list this name, as a model (slug, canonical or id) or as one of its offers' ids? */
+function listedIn(catalog, w) {
+    const name = String(w || '').toLowerCase();
+    if (!name) return false;
+    return ((catalog && catalog.models) || []).some((model) => [model.slug, model.canonical, model.id].some((k) => k && (String(k).toLowerCase() === name || String(k).toLowerCase().endsWith(`/${name}`)))
+        || (model.offers || []).some((o) => o && o.id && String(o.id).toLowerCase() === name));
+}
+
 /** The panel: up to `size` judges, one per maker. */
 function pickPanel(catalog, { size = 4, wanted = [], maxPrice = 8 } = {}) {
     if (wanted.length) {
@@ -58,9 +66,11 @@ function pickPanel(catalog, { size = 4, wanted = [], maxPrice = 8 } = {}) {
         const out = [];
         for (const w of wanted) {
             const hit = named.find((c) => c.modelId === w || c.slug === w || String(c.slug || '').endsWith(`/${w}`))
-                // A routable model the catalogue does not list (OpenVibe.AI routes it by id): used as named.
-                || { modelId: w, slug: w, name: w, maker: makerOf({ slug: w }) || 'Other', price: null, preferred: false };
-            if (!out.some((o) => o.modelId === hit.modelId)) out.push(hit);
+                // A routable model the catalogue does not list (OpenVibe.AI routes it by id): used as named. One the
+                // catalogue lists with no offer OpenVibe may sell is skipped (server/offer-rights.js): retried by id it
+                // would only fail, and the person would read "did not answer".
+                || (listedIn(catalog, w) ? null : { modelId: w, slug: w, name: w, maker: makerOf({ slug: w }) || 'Other', price: null, preferred: false });
+            if (hit && !out.some((o) => o.modelId === hit.modelId)) out.push(hit);
         }
         if (out.length) return out.slice(0, size);
     }

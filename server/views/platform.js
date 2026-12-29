@@ -356,6 +356,7 @@ function modelsPage({ catalog, directory, query = {}, selection = null }) {
     const { Find, selection: select } = require('../models-find');
     const picked = selection || select(catalog, directory, query);
     const { spec, values, up, down, searchMeta, count } = picked;
+    const listed = picked.listed || [];
     const filtered = Find.form({ ...spec, values, count });
     const full = values.status !== undefined || Boolean(values.q || values.provider || values.maker || values.price_range || values.capability || values.context || values.max_speed_ms || values.sort);
     // Don't make a large hidden catalogue the cost of opening the page. The count is complete, and one native GET keeps
@@ -364,6 +365,9 @@ function modelsPage({ catalog, directory, query = {}, selection = null }) {
     const more = down.length > shown.length ? `<p><a class="xm-unavailable-more" href="/models?${esc(Find.write(spec, {...values,status:'unavailable'}).toString())}#directory-more">See all ${down.length.toLocaleString('en-US')} unavailable models</a></p>` : '';
     const registry = down.length ? `<details class="xm-unavailable" id="directory-more"${values.status && !['all','available'].includes(values.status) ? ' open' : ''}><summary>Unavailable to call now <span>${down.length.toLocaleString('en-US')}</span></summary><p class="xm-note">Provider listings and dated prices; these models have no live call here.</p>${require('../model-directory').directoryList(shown,{status:'all',sort:values.sort},[],{folded:true})}${more}</details>` : '';
     const live = up.length ? `<section class="xm-callable" aria-label="Callable models"><h2>Callable now <span>${up.length.toLocaleString('en-US')}</span></h2>${table(up,searchMeta,{context:true})}</section>` : '<p class="xm-empty">Nothing you can call now matches.</p>';
-    return `<div class="ex-wrap xp xm-page"><h1 class="xm-heading">Models</h1>${unavailable(catalog)}<div class="xm-find">${filtered}</div>${live}${registry}${!count ? '<p class="xm-note">No models match these filters.</p>' : ''}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
+    // Up at their provider but with no offer OpenVibe may sell (plan 398): listed apart, never counted as callable now
+    // (xm-callable carries only the row layout).
+    const notSold = listed.length ? `<section class="xm-callable xm-listed" aria-label="Listed, not sold here"><h2>Listed, not sold here <span>${listed.length.toLocaleString('en-US')}</span></h2><p class="xm-note">These models answer at their provider, but no resale agreement is on file, so OpenVibe does not sell them and has no Try in Chat for them.</p>${table(listed,null,{context:true})}</section>` : '';
+    return `<div class="ex-wrap xp xm-page"><h1 class="xm-heading">Models</h1>${unavailable(catalog)}<div class="xm-find">${filtered}</div>${live}${notSold}${registry}${!count ? '<p class="xm-note">No models match these filters.</p>' : ''}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
 }
 module.exports = { callPath, computePage, home, modelsPage, pricing, pricingPage, table };

@@ -33,20 +33,46 @@ function parseSearch(query = {}) {
         provider: String(query.provider || '').slice(0, 80), sort: ['price', 'speed', 'quality'].includes(query.sort) ? query.sort : 'relevance' };
 }
 
+const IGNORED = new Set(['model', 'models', 'a', 'an', 'the', 'for', 'with', 'under', 'below', 'less', 'than', 'de', 'sous', 'cheap', 'budget', 'affordable', 'fast', 'quick', 'coder', 'coding', 'vision', 'image', 'images', 'picture', 'visual', 'code', 'programming', 'developer', 'agent', 'function', 'tool', 'json', 'structured', 'benchmark', 'benchmarks', 'quality']);
+const termsOf = (words) => words.filter((w) => !IGNORED.has(w) && !/^\d+(?:\.\d+)?$/.test(w));
+const explicitCoderOf = (model) => {
+    const caps = model.capabilities || {};
+    return Boolean(caps.code || caps.coding || /cod(e|er|ing)/i.test(`${model.name} ${model.slug}`));
+};
+
+/**
+ * Does the model itself match the words and capabilities asked for? Every word is found in its name, slug, family,
+ * description or the provider of an offer that answers now and OpenVibe may sell (neither a down offer nor an unsold
+ * one is a hit: the row would show another offer instead). Offer filters (price, speed, provider) are not read here.
+ */
+function modelMatchesWords(model, params) {
+    const { words, intent, capability } = params;
+    const caps = model.capabilities || {};
+    const explicitCoder = explicitCoderOf(model);
+    const hasCap = (key) => key === 'coder' ? (model.type === 'chat' && (explicitCoder || caps.tools || caps.json)) : Boolean(caps[key]);
+    if (capability && !hasCap(capability)) return false;
+    if (intent.capabilities.some((key) => !hasCap(key))) return false;
+    const hay = clean([model.name, model.slug, model.family, model.description, ...(model.offers || []).filter((o) => o && o.status !== 'down' && sellable(o)).flatMap((o) => [o.provider, o.provider_name])].join(' '));
+    return !termsOf(words).some((term) => !hay.includes(term));
+}
+
+/**
+ * A model listed but never sold (plan 398) matches a search by the same words as one that is sold: "Qwen Max" finds
+ * Qwen3 Max either way. It has no offer to quote, so any offer filter (a price, a speed or a provider) never matches it.
+ */
+function listedMatches(model, params) {
+    if (params.minPrice !== null || params.maxPrice !== null || params.maxSpeed !== null || params.provider) return false;
+    return modelMatchesWords(model, params);
+}
+
 function searchCatalog(catalog, rows, params) {
-    const { words, intent, minPrice, maxPrice, maxSpeed, capability, provider } = params;
-    const ignored = new Set(['model', 'models', 'a', 'an', 'the', 'for', 'with', 'under', 'below', 'less', 'than', 'de', 'sous', 'cheap', 'budget', 'affordable', 'fast', 'quick', 'coder', 'coding', 'vision', 'image', 'images', 'picture', 'visual', 'code', 'programming', 'developer', 'agent', 'function', 'tool', 'json', 'structured', 'benchmark', 'benchmarks', 'quality']);
-    const terms = words.filter((w) => !ignored.has(w) && !/^\d+(?:\.\d+)?$/.test(w));
+    const { words, intent, minPrice, maxPrice, maxSpeed, provider } = params;
+    const terms = termsOf(words);
     const results = [];
     for (const model of catalog.models || []) {
         const caps = model.capabilities || {};
-        const explicitCoder = Boolean(caps.code || caps.coding || /cod(e|er|ing)/i.test(`${model.name} ${model.slug}`));
-        const hasCap = (key) => key === 'coder' ? (model.type === 'chat' && (explicitCoder || caps.tools || caps.json)) : Boolean(caps[key]);
-        if (capability && !hasCap(capability)) continue;
-        if (intent.capabilities.some((key) => !hasCap(key))) continue;
-        // Neither a down offer nor one OpenVibe may not sell is a hit: the row would show another offer instead.
-        const hay = clean([model.name, model.slug, model.family, model.description, ...(model.offers || []).filter((o) => o && o.status !== 'down' && sellable(o)).flatMap((o) => [o.provider, o.provider_name])].join(' '));
-        if (terms.some((term) => !hay.includes(term))) continue;
+        const explicitCoder = explicitCoderOf(model);
+        if (!modelMatchesWords(model, params)) continue;
         // A down offer cannot answer: it is dropped before any filter or ranking, so a search never matches on it and
         // then shows (or quotes) another offer outside the filters asked for. A search finds what can be called, so an
         // offer OpenVibe may not sell is dropped the same way (server/offer-rights.js).
@@ -78,4 +104,4 @@ function searchCatalog(catalog, rows, params) {
     return results;
 }
 
-module.exports = { parseSearch, searchCatalog };
+module.exports = { parseSearch, searchCatalog, listedMatches };

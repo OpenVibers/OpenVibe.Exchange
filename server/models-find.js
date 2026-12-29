@@ -2,7 +2,7 @@
 // One descriptor, GET codec and selection for the public models page and its Markdown twin.
 const Find = require('openvibe-shared/ov-find').OpenVibeFind;
 const { availableOffer, chatModels, providerLabel } = require('./views/exchange');
-const { parseSearch, searchCatalog } = require('./model-search');
+const { parseSearch, searchCatalog, listedMatches } = require('./model-search');
 const { providerOf } = require('./model-directory');
 const { sellable } = require('./offer-rights');
 const key = v => String(v ?? '').trim().toLowerCase();
@@ -113,14 +113,18 @@ function selection(catalog,directory,query={},ratings=[]) {
         searchMeta.set(r.model,{...r,offer:chosen,provider:spec.fields[0].options.find(p=>p.value===provider(chosen).value)?.label||provider(chosen).label,price:chosen.price||null,speed:chosen.speed||null,uptime:known(chosen.uptime)});return m;
     });
     // Listed, never sold (plan 398): a model up now with no offer OpenVibe may sell is still listed by what it is, with no
-    // price and no Try in Chat (views/platform.js says "Not sold here"); a provider, price, speed or GPU filter never matches it.
+    // price and no Try in Chat (views/platform.js says "Not sold here"). It is its own list, never counted as callable
+    // now; a search finds it by the same words as a sold model (model-search.js listedMatches), and a provider, price,
+    // speed or GPU filter never matches it.
     const shownIds=new Set(results.map(r=>r.model));
     const offerFilter=Boolean(v.provider?.length)||v.gpu||v.max_speed_ms!=null||!priceMatches({},v);
-    if(!offerFilter)up.push(...models.filter(m=>!shownIds.has(modelId(m))&&callableIds.has(modelId(m))&&!(m.offers||[]).some(o=>availableOffer(o)&&sellable(o))&&modelMatches(m,v)&&(!q||`${m.name} ${modelId(m)} ${m.family||''}`.toLowerCase().includes(q.toLowerCase()))));
+    let listed=offerFilter?[]:models.filter(m=>!shownIds.has(modelId(m))&&callableIds.has(modelId(m))&&!(m.offers||[]).some(o=>availableOffer(o)&&sellable(o))&&modelMatches(m,v)&&listedMatches(m,params));
     if(v.sort&&v.sort!=='quality')up.sort(order(v,m=>known(searchMeta.get(modelId(m))?.price?.out),m=>known(searchMeta.get(modelId(m))?.speed?.p50_ms)));
     let down=missing.filter(m=>modelMatches(m,v)&&(!v.provider||v.provider.includes(registryProvider(m).value))&&!v.gpu&&v.max_speed_ms==null&&priceMatches({in:m.price?.input_per_million,out:m.price?.output_per_million},v)&&(!q||`${m.name} ${modelId(m)} ${m.family||''} ${registryProvider(m).label}`.toLowerCase().includes(q.toLowerCase())));
-    if(v.status==='available')down=[];else if(v.status&&v.status!=='all'){up=[];if(v.status!=='unavailable')down=down.filter(m=>m.status===v.status);}
+    // "Callable now" is what can be called here, so a listed model is not; "Not callable now" includes it.
+    if(v.status==='available'){down=[];listed=[];}else if(v.status&&v.status!=='all'){up=[];if(v.status!=='unavailable'){down=down.filter(m=>m.status===v.status);listed=[];}}
+    if(v.sort&&v.sort!=='quality')listed.sort(order(v,()=>null,()=>null));
     if(v.sort)down.sort(order(v,m=>known(m.price?.output_per_million),()=>null));
-    return {spec,values:v,up,down,searchMeta,count:up.length+down.length};
+    return {spec,values:v,up,listed,down,searchMeta,count:up.length+listed.length+down.length};
 }
 module.exports={selection,Find};
