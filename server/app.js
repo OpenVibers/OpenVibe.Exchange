@@ -34,6 +34,7 @@ const { createBench } = require('./bench');
 const { createReport } = require('./report');
 const { createCompare } = require('./compare');
 const { createOpenApi } = require('./openapi');
+const { createBilling } = require('./billing');
 const { createCode } = require('./code');
 const { createCodeRoutes } = require('./http/code');
 const { createEstimateRoutes } = require('./http/estimate');
@@ -132,6 +133,8 @@ async function createApp(opts = {}) {
         : async () => { throw new Error('OV_OAUTH_CLIENT_SECRET is not set: Exchange cannot answer account events'); });
 
     const openapi = createOpenApi({ config, fetchImpl: opts.openapiFetch || globalThis.fetch, log });
+    // Billing's words on whether payments are open, beside the keys (server/billing.js); a test hands its own.
+    const billing = opts.billing || createBilling({ config, fetchImpl: globalThis.fetch });
     // GitHub repositories through Sources. A test or a preview may hand its own client; nothing else reads
     // GitHub directly.
     const code = opts.code || createCode({
@@ -144,7 +147,7 @@ async function createApp(opts = {}) {
             res.statusCode = 200; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.setHeader('Cache-Control', 'public, max-age=3600'); return res.end(key);
         } };
     }
-    const ctx = { config, s, keys, sso, principal, ai, actor, network, bench, report, compare, analysis, arenaStore, history, openapi, chats, adult, adultAccount, characters, companionChats, groups, voice, sharing, accountData, accountSend, memory, notes, lorebooks, locker, noteTaker, indexnow, code, log };
+    const ctx = { config, s, keys, sso, principal, ai, actor, network, bench, report, compare, analysis, arenaStore, history, openapi, billing, chats, adult, adultAccount, characters, companionChats, groups, voice, sharing, accountData, accountSend, memory, notes, lorebooks, locker, noteTaker, indexnow, code, log };
 
     const app = express();
     app.disable('x-powered-by');

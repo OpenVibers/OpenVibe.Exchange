@@ -207,5 +207,11 @@ const views = require('../server/views/search');
     assert.ok(items(views.searchPage({ engines: [], query: { kind: 'icons' } })).includes('home'));
     ok('the search box has its own examples for each kind');
 
+    // "Get a key" in the code card opens the dashboard's key form (12-28: it pointed at /keys, which is no page).
+    const card = views.codeCard('lantern makers', 'standard', false, 'https://api.openvibe.exchange');
+    assert.match(card, /<a href="\/dashboard\/keys#new">Get a key<\/a>/);
+    assert.ok(!/href="\/keys"/.test(card), 'never the old /keys address');
+    ok('"Get a key" under a search opens the page where keys are made');
+
     console.log(`search-v2-page: ${pass} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

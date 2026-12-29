@@ -12,6 +12,7 @@ const escapeHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => 
 const { renderPage } = require('./render/layout');
 const { homeJsonLd } = require('./http/discovery');
 const platform = require('./views/platform');
+const { freeListOf } = require('./views/first-call');
 const { elsewhereFor } = require('./elsewhere');
 
 const HOME_DESCRIPTION = 'Every AI model, one account: live AI API prices per million tokens, measured speed and uptime, one OpenAI-compatible endpoint. Free daily allowance.';
@@ -24,12 +25,12 @@ function createAgentPages(ctx) {
 
     // The twin is the home the HTML route draws (server/http/pages.js), signed out: the same view, the same numbers.
     async function home(path) {
-        const [catalog, usage, directory] = await Promise.all([ai.catalog(), ai.usage(7), typeof ai.directory === 'function' ? ai.directory().catch(() => ({ models: [] })) : { models: [] }]);
+        const [catalog, usage, directory, free] = await Promise.all([ai.catalog(), ai.usage(7), typeof ai.directory === 'function' ? ai.directory().catch(() => ({ models: [] })) : { models: [] }, freeListOf(ai)]);
         const fresh = require('./model-directory').select((directory && directory.models) || [], { since_days: '7', sort: 'new' })
             .filter((m) => m.provider !== 'huggingface').slice(0, 8);
         return page(path, {
             index: true, title: null, description: HOME_DESCRIPTION, jsonLd: homeJsonLd(config),
-            body: raw(platform.home({ catalog, usage, viewer: { kind: 'anonymous' }, fresh, directory })),
+            body: raw(platform.home({ catalog, usage, viewer: { kind: 'anonymous' }, fresh, directory, free })),
         });
     }
 
@@ -55,18 +56,18 @@ function createAgentPages(ctx) {
         }
         const m = p.match(/^\/m\/([A-Za-z0-9._~-]{1,80})\/([A-Za-z0-9._~:-]{1,120})$/);
         if (m) {
-            const catalog = await ai.catalog();
+            const [catalog, free] = await Promise.all([ai.catalog(), freeListOf(ai)]);
             const model = (catalog.models || []).find((x) => x.slug === `${m[1].toLowerCase()}/${m[2].toLowerCase()}`);
             if (!model) return null;
-            return page(p, { index: true, title: model.name, description: require('./http/discovery').modelClaims(model).meta, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false, catalog })) });
+            return page(p, { index: true, title: model.name, description: require('./http/discovery').modelClaims(model).meta, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false, catalog, free })) });
         }
         if (p === '/api') {
-            const [catalog, usage] = await Promise.all([ai.catalog(), ai.usage(30)]);
-            return page(p, { index: true, title: 'OpenAI-Compatible AI API', description: 'One OpenAI- and Anthropic-compatible API endpoint for every AI model: one key, model ids, live prices per million tokens and usage.', body: raw(views.apiPage({ catalog, usage })) });
+            const [catalog, usage, free] = await Promise.all([ai.catalog(), ai.usage(30), freeListOf(ai)]);
+            return page(p, { index: true, title: 'OpenAI-Compatible AI API', description: 'One OpenAI- and Anthropic-compatible API endpoint for every AI model: one key, model ids, live prices per million tokens and usage.', body: raw(views.apiPage({ catalog, usage, free })) });
         }
         if (p === '/start') {
-            const catalog = await ai.catalog();
-            return page(p, { index: true, title: 'AI API Quickstart: One Key', description: 'Start with one key and one OpenAI-compatible endpoint; every answer says which model ran and why. A small free daily allowance comes with an account.', body: raw(views.startPage({ catalog })) });
+            const [catalog, free] = await Promise.all([ai.catalog(), freeListOf(ai)]);
+            return page(p, { index: true, title: 'AI API Quickstart: One Key', description: 'Start with one key and one OpenAI-compatible endpoint; every answer says which model ran and why. A small free daily allowance comes with an account.', body: raw(views.startPage({ catalog, free })) });
         }
         if (p === '/why') {
             const catalog = await ai.catalog();

@@ -1,18 +1,19 @@
 'use strict';
 /**
- * The first call a person copies (12-28, after OpenVibe.AI #1228): an Exchange key can call the small chat models our
- * own nodes serve, free, with no Balance. Every other model needs Balance, and paying from Balance is not open yet, so
- * an example that names one ends in 402. The quickstart, the API page, a new key's page, a model page and llms.txt
- * therefore all show one free model, read here from the live catalog, with FALLBACK when the catalog names none.
+ * The first call a person copies (12-28, after OpenVibe.AI #1228 and #1240): an Exchange key can call the small chat
+ * models our own nodes serve, free, with no Balance. Every other model needs Balance, and paying from Balance is not
+ * open yet, so an example that names one ends in 402. The quickstart, the API page, a new key's page, a model page,
+ * the home and llms.txt therefore show three steps in this order: the list of models, which needs no key; a key; and
+ * a first call with a model the list marks free now.
  *
- * Free for a key means what AI's free-chat.js reads: OpenVibe's own first-party node (access OWN_DEPLOYMENT, not a
- * community machine, not a rented GPU) serving a chat model at price 0. Its id is `<provider>/<model>`, as AI's
- * GET /v1/models lists it. Nothing here charges, prices or switches anything.
+ * The free model's name is read from AI's own live list (ai.freeModels(): GET /v1/models?available=1, `free: true`),
+ * never typed into the text. When the list names none, or cannot be read, the page says so and shows no call.
+ * freeIdOf/freeIdOfModel still read one catalog model's own offers, for that model's page ("Free" in its table).
+ * Nothing here charges, prices or switches anything.
  */
 const kit = require('openvibe-shared/kit');
 const { esc } = require('../render/html');
 
-const FALLBACK = 'local2/llama-3.2-1b-instruct';
 const BASE = 'https://api.openvibe.exchange/v1';
 const ENDPOINT = `${BASE}/chat/completions`;
 const ID = /^[a-z0-9][a-z0-9._-]*\/[A-Za-z0-9][\w.:@-]*$/;
@@ -38,16 +39,31 @@ function freeIdOfModel(m) {
     return null;
 }
 
-/** The free chat model of the live catalog, else the one AI #1228 answered 200 with. */
-function freeModel(catalog) {
-    for (const m of (catalog && catalog.models) || []) { const id = freeIdOfModel(m); if (id) return id; }
-    return FALLBACK;
+/** What a page knows when AI's list cannot be read: nothing about which model is free. */
+const UNKNOWN = Object.freeze({ known: false, ids: [] });
+/** AI's live list of free models ({ known, ids }), or UNKNOWN; a page never waits on a missing reader. */
+async function freeListOf(ai) {
+    if (!ai || typeof ai.freeModels !== 'function') return UNKNOWN;
+    try { return (await ai.freeModels()) || UNKNOWN; } catch { return UNKNOWN; }
+}
+/** The first model the live list marks free now, or null (none free, or the list not read). */
+function freeModel(list) {
+    const id = list && list.known && Array.isArray(list.ids) ? list.ids[0] : null;
+    return typeof id === 'string' && ID.test(id) ? id : null;
 }
 
 const freeSentence = (id) => `${id} is small and free: no Balance, one call at a time per key, and when the node is busy it answers 429 with Retry-After, the seconds to wait before you send again.`;
 const FIND_SENTENCE = 'GET /v1/models?available=1 lists the models that answer now; a model id that is not there answers 404 model_not_found.';
 const PAID_SENTENCE = 'Paying from Balance is not open yet, so a key cannot call this model for now.';
 const OTHERS_SENTENCE = 'Every other model is paid from Balance, and paying from Balance is not open yet.';
+const LIST_URL = `${BASE}/models?available=1`;
+/** Quoted, so it works pasted into any shell (zsh reads an unquoted ? as a pattern). */
+const LIST_CURL = `curl '${LIST_URL}'`;
+const LIST_SENTENCE = 'The list of models needs no key. It names every model that answers now, and free: true marks the ones a key calls at no cost.';
+const NONE_SENTENCE = 'No model is free right now, so there is no free call to copy yet. The list says when one is.';
+const UNKNOWN_SENTENCE = 'We could not read the list just now, so we name no free model here. Ask the list yourself.';
+/** What the page says in place of a call when no model is free now, or the list was not read. */
+const noFreeSentence = (list) => (list && list.known ? NONE_SENTENCE : UNKNOWN_SENTENCE);
 
 /** The same first call in curl, Python and JavaScript. */
 function examples(id) {
@@ -81,14 +97,23 @@ function examples(id) {
 }
 
 /**
- * The first call as HTML: the free sentence, the curl (and, with all: true, Python and JavaScript) and where to see
- * the rest. `prefix` keeps the snippet ids unique on a page.
+ * The first steps as HTML, in order: the list (no key), a key (unless `key: false`, on a page that has just made one),
+ * then the first call on the free model of the live list, with its curl (and, with all: true, Python and JavaScript)
+ * and its rules; or, when no model is free now, that sentence and no call. `id` names a model a page already knows is
+ * free (a free model's own page). `prefix` keeps the snippet ids unique on a page.
  */
-function firstCallHtml({ catalog = null, id = null, prefix = 'first', all = true } = {}) {
-    const model = id || freeModel(catalog);
+function firstCallHtml({ list = UNKNOWN, id = null, prefix = 'first', all = true, key = true } = {}) {
+    const model = id || freeModel(list);
+    const steps = [`<p class="ex-prose"><b>See the models.</b> ${esc(LIST_SENTENCE).replace('free: true', '<code>free: true</code>')}</p>
+${kit.snippet({ code: LIST_CURL, id: `${prefix}-list` })}`];
+    if (key) steps.push('<p class="ex-prose"><b>Make a key</b> in your <a href="/dashboard/keys#new">dashboard</a> and put it in <code>OPENVIBE_KEY</code>.</p>');
+    if (!model) return `${steps.join('\n')}
+<p class="ex-prose"><b>Send a first call.</b> ${esc(noFreeSentence(list))}</p>`;
     const ex = examples(model);
     const [free, find] = notes(model);
-    return `${free}
+    return `${steps.join('\n')}
+<p class="ex-prose"><b>Send a first call</b> with <code>${esc(model)}</code>, which the list marks free now.</p>
+${free}
 ${kit.snippet({ code: ex.curl, id: `${prefix}-curl` })}
 ${all ? `${kit.snippet({ code: ex.python, id: `${prefix}-python` })}
 ${kit.snippet({ code: ex.node, id: `${prefix}-node` })}` : ''}
@@ -104,4 +129,4 @@ function notes(id, cls = 'ex-prose') {
     return [`<p class="${cls}">${esc(freeSentence(id))}</p>`, `<p class="${cls}">${esc(FIND_SENTENCE)}</p>`];
 }
 
-module.exports = { FALLBACK, ENDPOINT, FIND_SENTENCE, PAID_SENTENCE, OTHERS_SENTENCE, isZeroPrice, freeIdOf, freeIdOfModel, freeModel, freeSentence, examples, notes, firstCallHtml };
+module.exports = { UNKNOWN, ENDPOINT, LIST_URL, LIST_CURL, LIST_SENTENCE, NONE_SENTENCE, UNKNOWN_SENTENCE, FIND_SENTENCE, PAID_SENTENCE, OTHERS_SENTENCE, isZeroPrice, freeIdOf, freeIdOfModel, freeListOf, freeModel, noFreeSentence, freeSentence, examples, notes, firstCallHtml };

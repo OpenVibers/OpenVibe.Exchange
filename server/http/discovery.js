@@ -226,12 +226,16 @@ function createDiscoveryRoutes(ctx) {
         let characters = [];
         try { models = await modelPages(); } catch (e) { models = []; }
         try { characters = await characterPages(); } catch (e) { characters = []; }
-        // The first call an agent makes names the catalog's free model (views/first-call.js), so it answers 200, not 402.
-        const free = firstCall.freeModel(await Promise.resolve(ai && ai.catalog ? ai.catalog() : null).catch(() => null));
+        // The first steps, in order (views/first-call.js): the list, which needs no key; a key; then a first call on the
+        // model AI's live list marks free now, so it answers 200, not 402. None free, or the list not read: said so.
+        const list = await firstCall.freeListOf(ai);
+        const free = firstCall.freeModel(list);
+        const steps = `First, the list of models, no key needed: ${firstCall.LIST_CURL} ${firstCall.LIST_SENTENCE} Then make a key at ${abs('/dashboard/keys')}. `
+            + (free ? `The first call to make with a key: model ${free}. ${firstCall.freeSentence(free)} ` : `${firstCall.noFreeSentence(list)} `);
         res.type('text/plain').set('Cache-Control', TEXT).send(seo.llmsTxt({
             name: SITE_NAME,
             summary: DESCRIPTION,
-            details: `Prices are read live from OpenVibe.AI and are the offer's own, per million tokens. The API is OpenAI-compatible at https://api.openvibe.exchange/v1/chat/completions and Anthropic-compatible at /v1/messages. The first call to make with a key: model ${free}. ${firstCall.freeSentence(free)} ${firstCall.OTHERS_SENTENCE} ${firstCall.FIND_SENTENCE} ` + 'A small free daily allowance comes with an account. GitHub repositories are read through OpenVibe.Sources and served at /api/v1/code/repos and /api/v1/code/search; nothing is invented when the source is behind. Decisions answers closed-set questions about one input at https://ai.openvibe.services/api/v1/decisions.',
+            details: `Prices are read live from OpenVibe.AI and are the offer's own, per million tokens. The API is OpenAI-compatible at https://api.openvibe.exchange/v1/chat/completions and Anthropic-compatible at /v1/messages. ${steps}${firstCall.OTHERS_SENTENCE} ${firstCall.FIND_SENTENCE} ` + 'A small free daily allowance comes with an account. GitHub repositories are read through OpenVibe.Sources and served at /api/v1/code/repos and /api/v1/code/search; nothing is invented when the source is behind. Decisions answers closed-set questions about one input at https://ai.openvibe.services/api/v1/decisions.',
             markdown: true,
             base: site,
             sections: [

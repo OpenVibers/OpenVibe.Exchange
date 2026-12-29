@@ -14,8 +14,29 @@ const FALLBACK = (config) => ({
         description: 'One OpenAI- and Anthropic-compatible endpoint over every model OpenVibe routes.',
     },
     servers: [{ url: config.api.publicUrl }],
-    paths: analysisPaths(config),
+    paths: { '/v1/models': modelsListPath(null), ...analysisPaths(config) },
 });
+
+/**
+ * The list of models needs no key (OpenVibe.AI #1240): GET /v1/models, and ?available=1, answer without one, with
+ * `free: true` on the models a key calls at no cost. The site's document says so even when AI's own copy is older or
+ * cannot be read: `{}` among the security requirements is OpenAPI's "no key", and a key still gets the keyed answer.
+ */
+const NO_KEY = 'No key needed.';
+function modelsListPath(path) {
+    const get = (path && path.get) || {};
+    const security = Array.isArray(get.security) ? get.security : [{ bearer: [] }];
+    const open = security.some((r) => r && typeof r === 'object' && !Object.keys(r).length);
+    const said = typeof get.description === 'string' && get.description.startsWith(NO_KEY);
+    return { ...(path || {}), get: {
+        operationId: 'compatModels', summary: 'The list of models',
+        parameters: [{ name: 'available', in: 'query', required: false, schema: { type: 'string', enum: ['1', 'true'] }, description: 'Only the models that can answer now.' }],
+        responses: { '200': { description: 'The models: id, name, pricing, availability, and free: true on the ones a key calls at no cost' } },
+        ...get,
+        security: open ? security : [...security, {}],
+        description: said ? get.description : `${NO_KEY} ${get.description || 'Without a key it answers the public list, with free: true on the models a key calls at no cost.'}`,
+    } };
+}
 
 function analysisPaths(config) {
     const make = (id, parameters) => ({ get: { operationId: id, security: [], servers: [{ url: config.baseUrl }], parameters, responses: { '200': { description: 'Public measured performance and shared Bench ratings; minimum twenty samples' }, '422': { description: 'Invalid selection' }, '503': { description: 'Source unavailable' } } } });
@@ -73,7 +94,7 @@ function createOpenApi({ config, fetchImpl = globalThis.fetch, log = console, no
         const doc = await res.json();
         if (!doc || typeof doc !== 'object' || typeof doc.openapi !== 'string') throw new Error('openapi document is not OpenAPI');
         doc.servers = [{ url: config.api.publicUrl }];
-        doc.paths = { ...(doc.paths || {}), ...analysisPaths(config) };
+        doc.paths = { ...(doc.paths || {}), '/v1/models': modelsListPath(doc.paths && doc.paths['/v1/models']), ...analysisPaths(config) };
         return doc;
     }
 
