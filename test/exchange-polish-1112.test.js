@@ -42,7 +42,7 @@ assert.match(gpu, /Preemptible/, 'the cheapest RTX 4090 says it is preemptible, 
 assert.match(html, /openvibe\.compare\/compute/, 'linked to OpenVibe.Compare');
 assert.match(html, /\/api\/compute\/prices/, 'the same list as JSON');
 assert.match(read('server/app.js'), /app\.get\('\/api\/compute\/prices'/);
-const stale = platform.computePage({ prices, checked_at, now: Date.parse('2027-01-01') });
+const stale = platform.computePage({ prices, checked_at, now: Date.parse('2027-01-06') }); // a day past the book's review date
 assert.match(stale, /past their review date/, 'old prices say so');
 
 // The home: three reason cards with marks and links, pricing lines with marks, questions as an accordion.

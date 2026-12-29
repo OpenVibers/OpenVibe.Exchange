@@ -574,7 +574,8 @@ html[data-ov-motion="off"] .xs-out { animation: none; }
 .xc-jump a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border: 1px solid var(--ovk-line); border-radius: 999px; background: var(--ovk-panel); color: var(--ovk-text); font-weight: 650; font-size: .92rem; text-decoration: none; }
 .xc-jump a svg { width: 16px; height: 16px; color: var(--ovk-accent); }
 .xc-jump a:hover { border-color: color-mix(in srgb, var(--ovk-accent) 50%, var(--ovk-line)); }
-.xc-stale { padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--ovk-warn, #f59e0b) 14%, transparent); color: var(--ovk-text); }
+.xc-stale { display: flex; align-items: flex-start; gap: 6px; margin: -6px 0 14px; color: var(--ovk-muted); font-size: .88rem; line-height: 1.4; }
+.xc-stale svg { flex: none; width: 15px; height: 15px; margin-top: .14em; }
 .xc-group { margin: 0 0 26px; scroll-margin-top: calc(var(--ovnav-h, 56px) + 12px); }
 .ov-base .xc-group h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 1.2rem; }
 .xc-group .xc-ic { width: 32px; height: 32px; border-radius: 10px; }
@@ -587,6 +588,7 @@ html[data-ov-motion="off"] .xs-out { animation: none; }
 .xc-t { display: grid; gap: 2px; min-width: 0; }
 .xc-t b { font-size: 1rem; }
 .xc-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ovk-muted); font-size: .85rem; }
+.xc-t .xc-why { white-space: normal; overflow: visible; font-size: .8rem; }
 .xc-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 /* Tags are small (.75rem, the 12px floor): each colour leans toward the text colour, so it reads in both themes (browser check 11-15). */
 .xc-tag { padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ovk-text) 8%, transparent); color: color-mix(in srgb, var(--ovk-muted) 65%, var(--ovk-text)); font-size: .75rem; font-weight: 700; }

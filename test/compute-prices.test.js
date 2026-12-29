@@ -14,20 +14,29 @@ const {computePage}=require('../server/views/platform');
   for(const p of data.prices){assert.ok(p.hourly>0);assert.ok(p.source.startsWith('https://'));assert.equal(p.per_second,p.hourly/3600);
    // Each row carries the day it was read and a review date one week on.
    assert.equal(p.expires_at,Date.parse(p.checked_at)+7*24*60*60*1000,p.id);}
-  // Read again on each provider's page on 2026-12-29; Daytona's two computers kept their 12-12 reading (its page now
-  // prices a "core", which is 2 vCPUs only where SMT is on, so a 2 vCPU price is not certain).
+  // Read again on each provider's page on 2026-12-29, every row that day.
   assert.equal(data.checked_at,'2026-12-29T00:00:00Z');
-  const kept=['daytona-us-2x4','daytona-eu-2x4'];
-  for(const p of data.prices)assert.equal(p.checked_at,kept.includes(p.id)?'2026-12-12T00:00:00Z':'2026-12-29T00:00:00Z',p.id);
-  const sources={'baseten':'https://www.baseten.co/pricing','e2b':'https://e2b.dev/pricing','fly':'https://docs.fly.io/about/pricing','tierhive':'https://tierhive.com/api/pricing.php','runpod':'https://www.runpod.io/pricing'};
-  for(const p of data.prices)assert.equal(p.source,p.provider==='daytona'?(kept.includes(p.id)?'https://www.daytona.io/pricing':'https://www.daytona.com/pricing'):sources[p.provider],p.id);
-  // The JSON names the rows due for a re-read, at the moment it is asked.
-  assert.ok(Array.isArray(data.due));for(const id of kept)assert.ok(data.due.includes(id),`${id} is due`);
+  for(const p of data.prices)assert.equal(p.checked_at,'2026-12-29T00:00:00Z',p.id);
+  const sources={'baseten':'https://www.baseten.co/pricing','daytona':'https://www.daytona.com/pricing','e2b':'https://e2b.dev/pricing','fly':'https://docs.fly.io/about/pricing','tierhive':'https://tierhive.com/api/pricing.php','runpod':'https://www.runpod.io/pricing'};
+  for(const p of data.prices)assert.equal(p.source,sources[p.provider],p.id);
+  // Daytona sells computers by the core (12-29): 1 core and 2 GB, core + 2 x memory, each number from its page. A core
+  // is 1 or 2 vCPUs there, so the row has no vCPU count; the 2 vCPU rows of 12-12 are retired, their ids gone.
+  for(const id of ['daytona-us-2x4','daytona-eu-2x4'])assert.ok(!data.prices.some(p=>p.id===id),`${id} is retired`);
+  const cores=data.prices.filter(p=>p.cores);
+  assert.deepEqual(cores.map(p=>[p.id,p.region]),[['daytona-us-1core-2gb','us'],['daytona-eu-1core-2gb','eu']]);
+  for(const p of cores){assert.equal(p.kind,'cpu');assert.equal(p.cpu,null,'no vCPU count for a core');assert.equal(p.cores,1);assert.equal(p.ram_mb,2048);
+   assert.equal(p.hourly,Math.round((.1008+2*.0162)*1e6)/1e6);assert.equal(p.hourly,0.1332);
+   assert.equal(p.note,'$0.1008/h a core + 2 × $0.0162/h a GB of memory = $0.1332/h. A core is 1 or 2 vCPUs, the provider does not say which.');}
+  assert.deepEqual(data.due,[],'no row is due on the day it was read');
   const reviewDue=Date.parse(data.checked_at)+7*24*60*60*1000;
-  const fresh=data.prices.filter(p=>!kept.includes(p.id));
-  assert.doesNotMatch(computePage({...data,prices:fresh,now:reviewDue-1}),/past their review date/);
-  assert.match(computePage({...data,prices:fresh,now:reviewDue+1}),/past their review date/);
-  assert.match(computePage({...data,now:reviewDue-1}),/Older than 14 days: Daytona, 2 vCPU · 4 GB memory · US \(read 12 Dec 2026\)/,'the page names an old row plainly');
+  assert.doesNotMatch(computePage({...data,now:reviewDue-1}),/xc-stale/,'no old row: no line at all');
+  assert.match(computePage({...data,now:reviewDue+1}),/14 of 14 prices are past their review date; they are marked below\./);
+  const aged=data.prices.map(p=>p.provider==='baseten'?{...p,checked_at:'2026-12-12T00:00:00Z',expires_at:Date.parse('2026-12-19T00:00:00Z')}:p);
+  assert.match(computePage({...data,prices:aged,now:reviewDue-1}),/2 of 14 prices were last read on 12 December; they are marked below\./,'one quiet line, by its date');
+  // On /compute a core row is shown as one, with its sum, and never ranked beside the vCPU rows.
+  const html=computePage({...data,now:reviewDue-1});
+  assert.match(html,/1 core · 2 GB memory · US/);assert.doesNotMatch(html,/Daytona<\/b><small>[^<]*vCPU/);
+  assert.match(html,/A core is 1 or 2 vCPUs, the provider does not say which\./);
   // Fly keeps its shared-cpu-2x rows and ids (OpenVibe.Run pins fly-iad-2x2); the on-demand Daytona GPU says its plan.
   assert.deepEqual(data.prices.filter(p=>p.provider==='fly').map(p=>[p.id,p.hourly]),[['fly-iad-2x2',13.39/720],['fly-ewr-2x2',13.39/720]]);
   assert.match(data.prices.find(p=>p.id==='daytona-4090-ondemand').plan,/Team plan/);
