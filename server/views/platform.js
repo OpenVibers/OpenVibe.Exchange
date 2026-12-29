@@ -236,30 +236,48 @@ function hourlySection() {
         + `<pre class="xc-code"><code>await run.compute.offers({ kind: 'linux' })</code></pre>`
         + `<p class="xc-note">From code: <a href="https://github.com/OpenVibers/OpenVibe.SDK">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
 }
+// A row read more than OLD_DAYS ago says so on its own line, by its date (12-29: the book sat 17 days unread, unseen).
+const OLD_DAYS = 14;
+const dayOf = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 function computePage({ prices = [], checked_at, now = Date.now() }) {
     const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: two cores and a few GB of memory.'],
-        ['vps', 'Hourly VPS', 'cloud', 'A whole small server by the hour: agents, bots and builds. Shared CPU, NVMe, IPv4 through mapped ports, 20 locations; free tokens on sign-up.']];
-    const stale = prices.some((p) => p.expires_at && now > p.expires_at);
+        ['vps', 'Hourly VPS', 'cloud', 'A whole small server by the hour: agents, bots and builds. Shared CPU, NVMe, IPv4 through mapped ports, up to 20 locations; a $3 top-up comes first.']];
+    // Past its review date (or with none), a row is shown but never ranked or called cheapest.
+    const current = (p) => Number.isFinite(p.expires_at) && now < p.expires_at;
+    const age = (p) => Math.floor((now - Date.parse(p.checked_at)) / 86400000);
+    const old = (p) => !(age(p) <= OLD_DAYS);
+    const nameOf = (p) => PROVIDER[p.provider] || p.provider;
+    const what = (p) => p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : p.kind === 'vps' ? `${gb(p.ram_mb)} · ${p.disk_gb} GB NVMe` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
+    // A VPS row says in how many locations its size exists, not which: the row keeps the specs, never cut off.
+    const where = (p) => p.kind === 'vps' ? (p.locations ? `${p.locations} locations` : '') : (REGION[p.region] || p.region || '');
+    const readOn = (p) => Number.isFinite(Date.parse(p.checked_at)) ? `Price from ${dayOf(p.checked_at)}, ${age(p)} days old` : 'Price with no date';
     const row = (p, cheapest) => {
-        const name = PROVIDER[p.provider] || p.provider;
-        const what = p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : p.kind === 'vps' ? `${gb(p.ram_mb)} · ${p.disk_gb} GB NVMe` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
-        // A VPS row's locations are in its group's note: the row keeps the specs, never cut off.
-        const where = p.kind === 'vps' ? '' : (REGION[p.region] || p.region || '');
+        const name = nameOf(p);
         // Daytona's own price page calls the cheap tier "Preemptible": the machine may be stopped at any time.
         // The tag says the provider's word, so a reader who has seen the page recognises the row.
-        const tags = [cheapest ? '<span class="xc-tag is-best">Cheapest</span>' : '', p.interruptible ? '<span class="xc-tag" title="The provider may stop this machine at any time">Preemptible</span>' : '', p.promotion ? `<span class="xc-tag is-promo" title="${esc(p.promotion)}">Offer</span>` : ''].join('');
-        return `<li class="xc-row"><span class="xc-mark" aria-hidden="true">${esc(name.charAt(0))}</span><span class="xc-t"><b>${esc(name)}</b><small>${esc([what, where].filter(Boolean).join(' · '))}</small>${tags ? `<span class="xc-tags">${tags}</span>` : ''}</span>`
+        const tags = [cheapest ? '<span class="xc-tag is-best">Cheapest</span>' : '',
+            old(p) ? `<span class="xc-tag is-old">${esc(readOn(p))}</span>` : !current(p) ? '<span class="xc-tag is-old">Past review date</span>' : '',
+            p.interruptible ? '<span class="xc-tag" title="The provider may stop this machine at any time">Preemptible</span>' : '',
+            p.plan ? `<span class="xc-tag">${esc(p.plan)}</span>` : '',
+            p.promotion ? `<span class="xc-tag is-promo" title="${esc(p.promotion)}">Offer</span>` : ''].join('');
+        return `<li class="xc-row"><span class="xc-mark" aria-hidden="true">${esc(name.charAt(0))}</span><span class="xc-t"><b>${esc(name)}</b><small>${esc([what(p), where(p)].filter(Boolean).join(' · '))}</small>${tags ? `<span class="xc-tags">${tags}</span>` : ''}</span>`
             + `<span class="xc-p"><b>${perHour(p.hourly)}<small>/hour</small></b><small>$${Number(p.per_second).toFixed(6)}/second</small></span>`
             + `<a class="xc-src" href="${esc(p.source)}" rel="noopener nofollow" target="_blank" aria-label="${esc(name)}'s price page">${glyph('open')}</a></li>`;
     };
-    const groups = kinds.map(([kind, title, icon, note]) => {
-        const list = prices.filter((p) => (p.kind || (p.gpu ? 'gpu' : 'cpu')) === kind).sort((a, b) => a.hourly - b.hourly);
-        if (!list.length) return '';
-        return `<section class="xc-group" id="${kind}"><h2><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span>${esc(title)} <span class="xc-n">${list.length}</span></h2><p class="xc-note">${esc(note)}</p><ul class="xc-list">${list.map((p, i) => row(p, i === 0)).join('')}</ul></section>`;
+    const shown = kinds.map(([kind, title, icon, note]) => {
+        const all = prices.filter((p) => (p.kind || (p.gpu ? 'gpu' : 'cpu')) === kind);
+        return { kind, title, icon, note, fresh: all.filter(current).sort((a, b) => a.hourly - b.hourly), past: all.filter((p) => !current(p)) };
+    }).filter((g) => g.fresh.length || g.past.length);
+    const groups = shown.map(({ kind, title, icon, note, fresh, past }) => {
+        const list = fresh.map((p, i) => row(p, i === 0)).concat(past.map((p) => row(p, false)));
+        return `<section class="xc-group" id="${kind}"><h2><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span>${esc(title)} <span class="xc-n">${list.length}</span></h2><p class="xc-note">${esc(note)}</p><ul class="xc-list">${list.join('')}</ul></section>`;
     }).join('');
+    const olds = prices.filter(old);
+    const stale = olds.length || prices.some((p) => !current(p));
+    const said = olds.map((p) => `${esc(nameOf(p))}, ${esc([what(p), where(p)].filter(Boolean).join(' · '))} (${esc(Number.isFinite(Date.parse(p.checked_at)) ? `read ${dayOf(p.checked_at)}` : 'no date')})`);
     return `<div class="ex-wrap xc">${kit.head({ title: 'Compute prices', sub: `What an hour of a computer or a GPU costs at each provider, checked ${ago(checked_at, now)}.` })}`
-        + `<nav class="xc-jump" aria-label="Kinds"><a href="#gpu">${glyph('chip')}GPUs</a><a href="#cpu">${glyph('server')}Computers</a><a href="#vps">${glyph('cloud')}Hourly VPS</a><a href="#hourly">${glyph('clock')}Run it by the hour</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
-        + (stale ? '<p class="xc-stale" role="status">Some of these prices are past their review date: check the provider before you rely on one.</p>' : '')
+        + `<nav class="xc-jump" aria-label="Kinds">${shown.map(({ kind, title, icon }) => `<a href="#${kind}">${glyph(icon)}${esc(title)}</a>`).join('')}<a href="#hourly">${glyph('clock')}Run it by the hour</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
+        + (stale ? `<p class="xc-stale" role="status">Some of these prices are past their review date: check the provider before you rely on one.${said.length ? ` Older than ${OLD_DAYS} days: ${said.join('; ')}.` : ''}</p>` : '')
         + hourlySection()
         + groups
         + `<p class="xc-foot">Base compute only: storage, network and plan fees may apply, and offers are per account. The same list is <a href="/api/compute/prices">GET /api/compute/prices</a> (JSON, open to anyone). <a href="/">Model prices</a></p></div>`;

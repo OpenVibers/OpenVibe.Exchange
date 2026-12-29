@@ -202,7 +202,7 @@ async function createApp(opts = {}) {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
         'Cache-Control': 'public, max-age=60',
-    }).json(require('./compute-prices')));
+    }).json(require('./compute-prices').book()));
     app.options('/api/compute/prices', (_req, res) => res.set({
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
