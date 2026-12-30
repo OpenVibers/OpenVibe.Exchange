@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const platform = require('../server/views/platform');
 
-const offer = (o = {}) => ({ provider_name: 'P', price: { in: 0.2, out: 0.3 }, ...o });
+const offer = (o = {}) => ({ provider_name: 'P', access: 'AUTHORIZED_WHOLESALE', price: { in: 0.2, out: 0.3 }, ...o });
 const catalog = {
     models: [
         { slug: 'a/one', name: 'One', family: 'A', offers: [offer({ uptime: 0.97, speed: { p50_ms: 500 } })], requests_7d: 9, chat: true },
@@ -19,7 +19,7 @@ const catalog = {
     median_reply_ms: 1840,
 };
 const directory = { models: [{ provider: 'openai' }, { provider: 'google' }, { provider: 'openai' }, { provider: 'xai' }] };
-const html = platform.home({ catalog, usage: { totals: { tokens_in: 15000000, tokens_out: 569721 } }, viewer: { kind: 'anonymous' }, directory });
+const html = platform.home({ catalog, usage: { totals: { tokens_in: 15000000, tokens_out: 569721 } }, viewer: { kind: 'anonymous' }, directory, free: { known: true, ids: ['local2/llama-3.2-1b-instruct'] } });
 
 assert.ok(/tracked · 3 providers/.test(html) && /<b data-ov-ticker="4">4<\/b>/.test(html), 'the tracked count and its providers, counting up when seen');
 assert.ok((html.match(/class="xh-st-ic"/g) || []).length === 4, 'each count has its mark (the owner: "compact … add icons")');

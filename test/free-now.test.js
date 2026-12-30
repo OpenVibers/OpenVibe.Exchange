@@ -16,7 +16,7 @@ const platform = require('../server/views/platform');
 const { candidatesOf } = require('../server/http/arena');
 const { publicChoices, choicesFromView } = require('../server/http/estimate');
 
-const offer = (extra = {}) => ({ provider: 'deepseek', provider_name: 'DeepSeek', model: 'deepseek-chat', id: 'deepseek/deepseek-chat@v1', trust: 'first-party', status: 'up',
+const offer = (extra = {}) => ({ provider: 'deepseek', provider_name: 'DeepSeek', model: 'deepseek-chat', id: 'deepseek/deepseek-chat@v1', trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', status: 'up',
     free: false, free_tier: true, price: { in: 0.28, out: 0.42, cached: null }, speed: { p50_ms: 400, p95_ms: 900 }, uptime: 0.99, uptime_24h: 0.98, requests_24h: 40, ...extra });
 const model = (offers, extra = {}) => ({ slug: 'deepseek/deepseek-chat', canonical: 'deepseek/deepseek-chat', name: 'DeepSeek Chat', family: 'DeepSeek',
     kind: 'chat', type: 'chat', context: 131072, requests_7d: 10, requests_today: 1, offers, ...extra });
@@ -327,6 +327,10 @@ section('selected-offer (arena)', () => {
     // An unverified free-tier offer beside a paid one: the paid one runs, and it is not free.
     const [unverified] = candidatesOf(catalogOf([paid, offer({ id: 'deepseek/deepseek-chat@free' })], { free_available: true }));
     assert.strictEqual(unverified.free, false);
+    // Plan 398: a free artifact OpenVibe may not sell never plays, and never ranks the model free.
+    const [sold] = candidatesOf(catalogOf([paid, { ...free, access: 'UNVERIFIED' }], { free_available: true }));
+    assert.strictEqual(sold.free, false, 'an unsold free artifact does not make the model free');
+    assert.strictEqual(sold.modelId, 'deepseek/deepseek-chat@v2', 'the sold paid artifact plays, not the unsold free one');
 });
 
 (async () => {

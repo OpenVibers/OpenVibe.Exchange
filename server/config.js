@@ -118,6 +118,13 @@ function load(env = process.env) {
             pollMs: Math.max(500, int(env.EXCHANGE_ACTOR_POLL_MS, 2000)),
         },
 
+        // OpenVibe.Billing (server/billing.js): only its public GET /api/v1/rates, for its own words on whether payments
+        // are open. Tests never reach production.
+        billing: {
+            url: trim(env.OV_BILLING_URL || (nodeEnv === 'test' ? 'http://127.0.0.1:9' : 'https://billing.openvibe.network')),
+            timeoutMs: Math.max(250, int(env.EXCHANGE_BILLING_TIMEOUT_MS, 3000)),
+        },
+
         // OpenVibe.Report (server/report.js): the public AI performance rows behind a model's Measured panel, and a
         // signed-in person's own AI usage. A short timeout: Report is a read for the page, never a reason to wait.
         // Performance rows keep for five minutes; a person's rows are private and never cached.

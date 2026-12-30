@@ -6,7 +6,7 @@ const assert = require('assert');
 const { modelsPage, modelPage } = require('../server/views/exchange');
 
 const now = Date.now();
-const offer = (lifecycle) => ({ provider: 'gemini', provider_name: 'Google', model: 'gemini-3.8-flash', kind: 'chat', trust: 'first-party', status: 'up',
+const offer = (lifecycle) => ({ provider: 'gemini', provider_name: 'Google', model: 'gemini-3.8-flash', kind: 'chat', trust: 'first-party', access: 'AUTHORIZED_WHOLESALE', status: 'up',
     price: { in: 0.75, out: 3.75, cached: null }, speed: { p50_ms: 900, p95_ms: 2000, ttft_ms: 400 }, uptime: 0.99, error_rate: 0.01, lifecycle });
 const model = (lifecycle) => ({ slug: 'google/gemini-3.8-flash', name: 'Gemini 3.8 Flash', family: 'Gemini', canonical: 'google/gemini-3.8-flash', offers: [offer(lifecycle)] });
 

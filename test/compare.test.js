@@ -93,7 +93,8 @@ const { createFakeBench } = require('./helpers/bench');
             assert.strictEqual(deep.quality.games, 20);
             assert.strictEqual(deep.measured_at, '2026-11-06T09:00:00.000Z', 'the AI read carries its date');
             assert.ok(deep.privacy.label, 'a privacy label is read, not invented');
-            assert.strictEqual(deep.tiers['first-party'], 2);
+            // DeepSeek's own API is first-party; DeepInfra resells under an agreement, so it is authorized, not first-party (plan 398).
+            assert.deepStrictEqual([deep.tiers['first-party'], deep.tiers.authorized], [1, 1]);
             const llama = body.models.find((m) => m.slug === 'meta-llama/llama-3-8b-abliterated');
             assert.strictEqual(llama.quality.available, false);
             assert.match(llama.quality.reason, /No public Bench rounds/);

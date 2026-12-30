@@ -47,11 +47,16 @@ function capsOf(option, model) {
     return [...out];
 }
 
+const { sellable } = require('../offer-rights');
 const usableOffer = (o) => o && o.status !== 'down' && o.status !== 'retired';
 
-/** A model's cheapest priced offer: the public per-million price, in USD. */
-function cheapestOffer(model) {
-    const offers = (model && Array.isArray(model.offers) ? model.offers : []).filter((o) => usableOffer(o) && o.price
+/**
+ * A model's cheapest priced offer: the public per-million price, in USD. A managed run (credits) takes only an offer
+ * OpenVibe may sell (server/offer-rights.js). A person's own key pays the provider directly, so its rate is the
+ * provider's own, whether or not OpenVibe may resell that offer: `managed: false` keeps every usable priced offer.
+ */
+function cheapestOffer(model, { managed = true } = {}) {
+    const offers = (model && Array.isArray(model.offers) ? model.offers : []).filter((o) => usableOffer(o) && (!managed || sellable(o)) && o.price
         && num(o.price.in) != null && num(o.price.out) != null);
     offers.sort((a, b) => (num(a.price.in) + num(a.price.out)) - (num(b.price.in) + num(b.price.out)));
     return offers[0] || null;
@@ -60,7 +65,9 @@ function cheapestOffer(model) {
 /**
  * The price of a choice in USD per million tokens. A rung that is flat or free has none (0): the person's
  * machine, a signed-in plan and the free allowance. A key and credits use the model's catalogue price; when
- * AI sent a per-million price on the choice itself, that is used first.
+ * AI sent a per-million price on the choice itself, that is used first. Credits take only an offer OpenVibe may
+ * sell; a key takes the provider's own rate (cheapestOffer), and AI's `price_estimate_usd: 0` on a key choice
+ * (what OpenVibe charges for it, not what the provider does) never makes a paid key free.
  */
 function priceOf(rung, option, model) {
     if (['machine', 'plan', 'allowance'].includes(rung)) return { in: 0, out: 0 };
@@ -68,8 +75,9 @@ function priceOf(rung, option, model) {
         return { in: num(option.price.in), out: num(option.price.out) };
     }
     if (option && num(option.price_in) != null && num(option.price_out) != null) return { in: num(option.price_in), out: num(option.price_out) };
-    const offer = cheapestOffer(model);
+    const offer = cheapestOffer(model, { managed: rung !== 'key' });
     if (offer) return { in: num(offer.price.in), out: num(offer.price.out) };
+    if (rung === 'key') return null;
     // AI's choice view prices one run of 1,000 in + 1,000 out when it has no per-million field. Use it only as
     // the last resort, split evenly across the two sides, so an unpriced choice is not silently called free.
     const estimated = option ? num(option.price_estimate_usd) : null;
@@ -111,8 +119,9 @@ function choice(option, group, index, rung = rungOf(option, group)) {
     const id = String((option && (option.model || option.id)) || (model && (model.slug || model.canonical)) || 'unknown');
     const name = String((option && option.name) || (model && model.name) || id);
     const price = priceOf(rung, option, model);
-    // A credit choice without a price is not free: it just cannot be estimated, so the Dispatcher passes it over.
-    const priced = rung !== 'credits' || price != null;
+    // A credit or key choice without a price is not free: it just cannot be estimated, so the Dispatcher passes it
+    // over (a missing price would count as $0 there, under any ceiling).
+    const priced = !['credits', 'key'].includes(rung) || price != null;
     return {
         id,
         name,
@@ -130,13 +139,15 @@ function choice(option, group, index, rung = rungOf(option, group)) {
 /**
  * The exact offer a choice would run free on, or null. It is free now by AI's word and its measured answers (freeNow),
  * it names its artifact (offer.id), and when the choice itself names an artifact it is that one: a free offer of the
- * model beside a different, paid artifact never makes the paid one free (plan 376).
+ * model beside a different, paid artifact never makes the paid one free (plan 376). It is also one OpenVibe may sell
+ * (server/offer-rights.js): the choice names that artifact to run, and an offer with no resale agreement never runs
+ * as OpenVibe's, free or paid (plan 398).
  */
 function freeOfferOf(model, option = null) {
     if (!model || !Array.isArray(model.offers)) return null;
     const asked = lower(option && (option.model || option.id));
     const named = model.offers.some((o) => o && o.id && lower(o.id) === asked);
-    return model.offers.find((o) => usableOffer(o) && freeNow(o) && o.id && (!named || lower(o.id) === asked)) || null;
+    return model.offers.find((o) => usableOffer(o) && sellable(o) && freeNow(o) && o.id && (!named || lower(o.id) === asked)) || null;
 }
 
 /**

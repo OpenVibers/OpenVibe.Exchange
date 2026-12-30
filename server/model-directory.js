@@ -4,6 +4,7 @@ const brands = require('openvibe-shared/brands');
 const glyphs = require('openvibe-shared/glyphs');
 
 const href = id => `/models/${encodeURIComponent(id)}`;
+const { sellable } = require('./offer-rights');
 const allowedStatus = new Set(['available', 'preview', 'spotted', 'retired']);
 function withLiveCatalog(directoryModels = [], catalogModels = []) {
     const live = new Map(catalogModels.map(m => [m.slug, m]));
@@ -12,7 +13,7 @@ function withLiveCatalog(directoryModels = [], catalogModels = []) {
     for (const m of catalogModels) {
         if (!m.slug || seen.has(m.slug)) continue;
         const offers = Array.isArray(m.offers) ? m.offers : [];
-        const priced = offers.filter(o => o.price && Number.isFinite(Number(o.price.out)));
+        const priced = offers.filter(o => o.price && sellable(o) && Number.isFinite(Number(o.price.out)));
         priced.sort((a, b) => Number(a.price.out) - Number(b.price.out));
         const cheapest = priced[0];
         const [provider, ...modelParts] = m.slug.split('/');
@@ -183,6 +184,13 @@ function directoryList(models, query = {}, activeSlugs = [], presentation = {}) 
         + `<nav class="xr-tabs" data-ov-scroll="strip" aria-label="Model status">${tabs}</nav>${jumps?`<nav class="ex-chips xr-jump" aria-label="Jump to a maker by first letter" data-ov-scroll="strip">${jumps}</nav>`:''}${symbols?`<svg aria-hidden="true" width="0" height="0" class="xr-symbols">${symbols}</svg><div hidden>${capLabels}</div>`:''}`
         + (list.length?`<div class="xr-groups${list.length>12?' xr-many':''}">${cards}</div>`:'<p class="xm-empty">No more models match this search.</p>')+'</section>';
 }
+/** A date or a moment as the page prints it: in a <time datetime> a program can read; anything else as it stands. */
+const when = (value, fallback = 'Not listed') => {
+    const s = String(value == null ? '' : value);
+    if (!/^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(s) || Number.isNaN(Date.parse(s))) return esc(fallback);
+    return `<time datetime="${esc(s)}">${esc(s)}</time>`;
+};
+
 function directoryDetail(m) {
     const price = m.price || {};
     const link = value => { try { const u = new URL(value); return u.protocol === 'https:' ? `<a href="${esc(u.href)}" rel="noopener noreferrer">${esc(u.host)}</a>` : '—'; } catch { return '—'; } };
@@ -193,9 +201,9 @@ function directoryDetail(m) {
 <dt>Maximum output</dt><dd>${esc(m.max_output == null ? 'Not listed' : `${m.max_output} tokens`)}</dd>
 <dt>Modalities</dt><dd>${esc((m.modalities || []).join(', ') || 'Not listed')}</dd>
 <dt>Input price</dt><dd>${esc(usd(price.input_per_million))}</dd><dt>Output price</dt><dd>${esc(usd(price.output_per_million))}</dd>
-<dt>Price checked</dt><dd>${esc(price.checked_at || 'Not listed')}</dd><dt>Price source</dt><dd>${link(price.source)}</dd>
-<dt>Model source</dt><dd>${link(m.source)}</dd><dt>First seen</dt><dd>${esc(m.first_seen_at || 'Not listed')}</dd>
-${m.retired_at ? `<dt>Retired</dt><dd>${esc(m.retired_at)}</dd>` : ''}</dl>
-${m.sources?.length ? `<h2>Sources</h2><ul>${m.sources.map(s => `<li>${link(s.url)} · seen ${esc(s.observed_at || 'date not listed')}</li>`).join('')}</ul>` : ''}</div>`;
+<dt>Price checked</dt><dd>${when(price.checked_at)}</dd><dt>Price source</dt><dd>${link(price.source)}</dd>
+<dt>Model source</dt><dd>${link(m.source)}</dd><dt>First seen</dt><dd>${when(m.first_seen_at)}</dd>
+${m.retired_at ? `<dt>Retired</dt><dd>${when(m.retired_at)}</dd>` : ''}</dl>
+${m.sources?.length ? `<h2>Sources</h2><ul>${m.sources.map(s => `<li>${link(s.url)} · seen ${when(s.observed_at, 'date not listed')}</li>`).join('')}</ul>` : ''}</div>`;
 }
 module.exports = { href, select, withLiveCatalog, directoryList, directoryDetail, providerOf };

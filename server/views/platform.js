@@ -11,6 +11,7 @@ const unavailable = (catalog) =>
         : '';
 const { esc } = require('../render/html');
 const { offersFreeState } = require('../free-now');
+const firstCall = require('./first-call');
 const id = (m) => m.slug || m.canonical;
 const price = (v) =>
     v == null
@@ -20,14 +21,19 @@ const metric = (v, unit = '') =>
     v == null
         ? 'Not measured'
         : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`;
+const { sellable } = require('../offer-rights');
+// The row's price is the cheapest offer OpenVibe may sell (server/offer-rights.js), as on the model page: a price
+// with no resale agreement on file is the provider's own, never the model's price here (plan 398).
 const best = (m) =>
     available(m)
-        .filter((o) => o.price)
+        .filter((o) => o.price && sellable(o))
         .sort(
             (a, b) => a.price.in + a.price.out - b.price.in - b.price.out,
         )[0] ||
-    available(m)[0] ||
+    available(m).find(sellable) ||
     {};
+// An offer that answers now and OpenVibe may sell: what Try in Chat needs.
+const sold = (m) => available(m).some(sellable);
 const chat = (m) =>
     `https://openvibe.chat/vibe?models=${encodeURIComponent(id(m))}`;
 const rank = (m) =>
@@ -55,11 +61,8 @@ const modelSearch = (query = {}, filters = false, suggest = null) => {
     // The shared prompt is required by default. Filters can be submitted on their own.
     return filters ? form.replace(' data-ovt-text required', ' data-ovt-text') : form;
 };
-const code = (m) =>
-    kit.snippet({
-        id: 'platform-curl',
-        code: `curl https://api.openvibe.exchange/v1/chat/completions \\\n  -H "Authorization: Bearer $OPENVIBE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model: m || 'openvibe/auto', messages: [{ role: 'user', content: 'Hello' }] })}'`,
-    });
+// The home's call is the first one a person copies: the live list's free model (first-call.js), so it answers 200, not 402.
+const code = (m) => kit.snippet({ id: 'platform-curl', code: firstCall.examples(m).curl });
 /** "$0.05" / "$0.40": prices per million tokens in a person's terms (free shows as Free). */
 const perM = (v) => (v == null ? '–' : Number(v) === 0 ? 'Free' : require('../render/price').dollars(v));
 const dash = (v, unit = '') => (v == null ? '–' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit}`);
@@ -114,14 +117,15 @@ function table(models, searchMeta = null, options = {}) {
         const match = searchMeta && searchMeta.get(id(m));
         // A search row shows the offer the search matched, never a stand-in: the cheapest other offer could be outside
         // the provider, price or speed asked for. A match whose offer is no longer up shows no quote at all.
-        const matchedOffer = match && (offers.includes(match.offer) ? match.offer : offers.find((a) => a.provider === match.provider || a.provider_name === match.provider));
+        const matchedOffer = match && (offers.includes(match.offer) && sellable(match.offer) ? match.offer : offers.find((a) => sellable(a) && (a.provider === match.provider || a.provider_name === match.provider)));
         const found = matchedOffer ? match : null;
         const stale = Boolean(match && !matchedOffer);
         // Its uptime is the matched offer's own measurement (unknown stays unknown, never another offer's figure).
         const o = found ? { price: found.price, speed: found.speed, uptime: matchedOffer === match.offer && found.uptime !== undefined ? found.uptime : matchedOffer.uptime, provider_name: found.provider, fixed_price: matchedOffer.fixed_price } : stale ? {} : best(m);
         const quote = found ? matchedOffer : o;
         const badges = [
-            !offers.length ? kit.badge('Unavailable') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
+            // Up now but none OpenVibe may sell: "Not sold here", never a price that is unknown or free.
+            !offers.length ? kit.badge('Unavailable') : !sold(m) ? kit.badge('Not sold here', 'warn') : stale ? '' : !o.price ? kit.badge(legacy.unpricedLabel(quote)) : '',
             // The free state of the offers that answer now: a down offer neither offers nor pauses free use here.
             ({ available: kit.badge('Free to try'), paused: kit.badge('Free paused') })[offersFreeState(offers)] || '',
             m.uncensored ? kit.badge('18+', 'bad') : '',
@@ -139,7 +143,7 @@ function table(models, searchMeta = null, options = {}) {
         const nameHint = options.context ? [m.name, legacy.familyLabel(m), found?.quality ? `${dash(found.quality.elo)} Elo · ${found.quality.games} games` : '', found?.task_match].filter(Boolean).join(' · ') : null;
         return `<li class="xm-row"><div class="xm-name"><a href="/models/${encodeURIComponent(id(m))}"${nameHint ? ` title="${esc(nameHint)}"` : ''}>${esc(m.name)}</a><span class="xm-maker">${esc(legacy.familyLabel(m))}</span>${options.context ? `<span class="xm-phone-provider" title="${esc(provider || 'Not measured')}">${esc(provider || '–')}</span>` : ''}${badges.length ? `<span class="xm-badges${badges.length > 3 ? ' xm-badges--wide' : ''}">${badges.join(' ')}</span>` : ''}</div>`
             + (options.context ? `<dl class="xm-facts">${facts}</dl>` : `<dl class="xm-facts">${fact('In / out per M', `${perM(o.price?.in)} / ${perM(o.price?.out)}`)}${fact('Uptime', o.uptime == null ? '–' : `${dash(o.uptime * 100)}%`)}${fact('Speed', o.speed?.tokens_per_second != null ? `${dash(o.speed.tokens_per_second)} tok/s` : o.speed?.p50_ms == null ? '–' : `${dash(o.speed.p50_ms)} ms`)}${options.context && m.context != null && Number.isFinite(Number(m.context)) ? fact('Context', Number(m.context).toLocaleString('en-US')+' tokens') : ''}${options.context ? fact('Can do', [m.capabilities?.vision===true?'Vision':null,m.capabilities?.tools===true?'Tools':null,m.open_weights===true||m.capabilities?.open_weights===true?'Open weights':null].filter(Boolean).join(' · ')||null) : ''}${found?.quality ? fact('Quality', `${dash(found.quality.elo)} Elo · ${found.quality.games} games`) : ''}${found ? fact('Provider', found.provider) : ''}${found?.task_match ? fact('Task match', found.task_match) : ''}</dl>`)
-            + `<p class="xm-acts">${offers.length ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
+            + `<p class="xm-acts">${sold(m) ? kit.button({ href: chat(m), label: 'Try in Chat', icon: 'chat', kind: 'quiet', small: true, attrs: { 'aria-label': `Try ${m.name} in Chat`, title: 'Try in Chat' } }) : ''} ${kit.button({ href: rank(m), label: 'How it ranks', icon: 'trophy', kind: 'quiet', small: true, attrs: { 'aria-label': `How ${m.name} ranks`, title: 'How it ranks' } })}</p></li>`;
     }).join('')}</ul>`;
 }
 // What each way of calling costs, in the reader's words (home's Pricing section and /pricing). Opus, 11-09.
@@ -230,32 +234,61 @@ function hourlySection() {
         + `<p class="xc-note">OpenVibe picks the cheapest place that can run it right now: our own and shared machines first, then TierHive, Hetzner, OVH, Daytona, E2B and the rest. Billed by the second or the hour, as each provider bills.</p>`
         + `<ul class="xc-hourly">${HOURLY.map(card).join('')}</ul>`
         + `<pre class="xc-code"><code>await run.compute.offers({ kind: 'linux' })</code></pre>`
-        + `<p class="xc-note">From code: <a href="https://openvibe.network/developers">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
+        + `<p class="xc-note">From code: <a href="https://github.com/OpenVibers/OpenVibe.SDK">openvibe-sdk</a>, or the same list as JSON from each button above, open to anyone.</p></section>`;
 }
+// A row read more than OLD_DAYS ago says so on its own line, by its date (12-29: the book sat 17 days unread, unseen).
+const OLD_DAYS = 14;
+// "12 December", with the year only for a reading more than half a year old.
+const lastRead = (iso, now) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC',
+    ...(now - Date.parse(iso) > 180 * 86400000 ? { year: 'numeric' } : {}) });
+const dayOf = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 function computePage({ prices = [], checked_at, now = Date.now() }) {
-    const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: two cores and a few GB of memory.'],
-        ['vps', 'Hourly VPS', 'cloud', 'A whole small server by the hour: agents, bots and builds. Shared CPU, NVMe, IPv4 through mapped ports, 20 locations; free tokens on sign-up.']];
-    const stale = prices.some((p) => p.expires_at && now > p.expires_at);
+    const kinds = [['gpu', 'GPUs', 'chip', 'For models and anything that needs a graphics card.'], ['cpu', 'Computers', 'server', 'Sandboxes and desks: one or two CPUs and a few GB of memory.'],
+        ['vps', 'Hourly VPS', 'cloud', 'A whole small server by the hour: agents, bots and builds. Shared CPU, NVMe, IPv4 through mapped ports, up to 20 locations; a $3 top-up comes first.']];
+    // Past its review date (or with none), a row is shown but never ranked or called cheapest.
+    const current = (p) => Number.isFinite(p.expires_at) && now < p.expires_at;
+    const age = (p) => Math.floor((now - Date.parse(p.checked_at)) / 86400000);
+    const old = (p) => !(age(p) <= OLD_DAYS);
+    const nameOf = (p) => PROVIDER[p.provider] || p.provider;
+    // A row priced by the core (Daytona, 12-29) says core, never vCPU: a core is 1 or 2 vCPUs there.
+    const what = (p) => p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : p.kind === 'vps' ? `${gb(p.ram_mb)} · ${p.disk_gb} GB NVMe`
+        : p.cores ? `${p.cores} core${p.cores === 1 ? '' : 's'} · ${gb(p.ram_mb)} memory` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
+    // A VPS row says in how many locations its size exists, not which: the row keeps the specs, never cut off.
+    const where = (p) => p.kind === 'vps' ? (p.locations ? `${p.locations} locations` : '') : (REGION[p.region] || p.region || '');
+    const readOn = (p) => Number.isFinite(Date.parse(p.checked_at)) ? `Price from ${dayOf(p.checked_at)}, ${age(p)} days old` : 'Price with no date';
     const row = (p, cheapest) => {
-        const name = PROVIDER[p.provider] || p.provider;
-        const what = p.gpu ? `${p.gpu} · ${gb(p.gpu_mb)}` : p.kind === 'vps' ? `${gb(p.ram_mb)} · ${p.disk_gb} GB NVMe` : `${p.cpu} vCPU · ${gb(p.ram_mb)} memory`;
-        // A VPS row's locations are in its group's note: the row keeps the specs, never cut off.
-        const where = p.kind === 'vps' ? '' : (REGION[p.region] || p.region || '');
+        const name = nameOf(p);
         // Daytona's own price page calls the cheap tier "Preemptible": the machine may be stopped at any time.
         // The tag says the provider's word, so a reader who has seen the page recognises the row.
-        const tags = [cheapest ? '<span class="xc-tag is-best">Cheapest</span>' : '', p.interruptible ? '<span class="xc-tag" title="The provider may stop this machine at any time">Preemptible</span>' : '', p.promotion ? `<span class="xc-tag is-promo" title="${esc(p.promotion)}">Offer</span>` : ''].join('');
-        return `<li class="xc-row"><span class="xc-mark" aria-hidden="true">${esc(name.charAt(0))}</span><span class="xc-t"><b>${esc(name)}</b><small>${esc([what, where].filter(Boolean).join(' · '))}</small>${tags ? `<span class="xc-tags">${tags}</span>` : ''}</span>`
+        const tags = [cheapest ? '<span class="xc-tag is-best">Cheapest</span>' : '',
+            old(p) ? `<span class="xc-tag is-old">${esc(readOn(p))}</span>` : !current(p) ? '<span class="xc-tag is-old">Past review date</span>' : '',
+            p.interruptible ? '<span class="xc-tag" title="The provider may stop this machine at any time">Preemptible</span>' : '',
+            p.plan ? `<span class="xc-tag">${esc(p.plan)}</span>` : '',
+            p.promotion ? `<span class="xc-tag is-promo" title="${esc(p.promotion)}">Offer</span>` : ''].join('');
+        return `<li class="xc-row"><span class="xc-mark" aria-hidden="true">${esc(name.charAt(0))}</span><span class="xc-t"><b>${esc(name)}</b><small>${esc([what(p), where(p)].filter(Boolean).join(' · '))}</small>${p.note ? `<small class="xc-why">${esc(p.note)}</small>` : ''}${tags ? `<span class="xc-tags">${tags}</span>` : ''}</span>`
             + `<span class="xc-p"><b>${perHour(p.hourly)}<small>/hour</small></b><small>$${Number(p.per_second).toFixed(6)}/second</small></span>`
             + `<a class="xc-src" href="${esc(p.source)}" rel="noopener nofollow" target="_blank" aria-label="${esc(name)}'s price page">${glyph('open')}</a></li>`;
     };
-    const groups = kinds.map(([kind, title, icon, note]) => {
-        const list = prices.filter((p) => (p.kind || (p.gpu ? 'gpu' : 'cpu')) === kind).sort((a, b) => a.hourly - b.hourly);
-        if (!list.length) return '';
-        return `<section class="xc-group" id="${kind}"><h2><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span>${esc(title)} <span class="xc-n">${list.length}</span></h2><p class="xc-note">${esc(note)}</p><ul class="xc-list">${list.map((p, i) => row(p, i === 0)).join('')}</ul></section>`;
+    const shown = kinds.map(([kind, title, icon, note]) => {
+        const all = prices.filter((p) => (p.kind || (p.gpu ? 'gpu' : 'cpu')) === kind);
+        const fresh = all.filter(current).sort((a, b) => a.hourly - b.hourly);
+        return { kind, title, icon, note, fresh: fresh.filter((p) => !p.cores), cores: fresh.filter((p) => p.cores), past: all.filter((p) => !current(p)) };
+    }).filter((g) => g.fresh.length || g.cores.length || g.past.length);
+    // The cheapest is ranked among rows of one unit: a row priced by the core follows them, never called cheapest.
+    const groups = shown.map(({ kind, title, icon, note, fresh, cores, past }) => {
+        const list = fresh.map((p, i) => row(p, i === 0)).concat(cores.map((p) => row(p, false)), past.map((p) => row(p, false)));
+        return `<section class="xc-group" id="${kind}"><h2><span class="xc-ic" aria-hidden="true">${glyph(icon)}</span>${esc(title)} <span class="xc-n">${list.length}</span></h2><p class="xc-note">${esc(note)}</p><ul class="xc-list">${list.join('')}</ul></section>`;
     }).join('');
+    // One quiet line above the lists (12-29: a coloured box pushed the page down); the rows carry the marks.
+    const past = prices.filter((p) => old(p) || !current(p));
+    const days = [...new Set(past.map((p) => (old(p) && Number.isFinite(Date.parse(p.checked_at)) ? lastRead(p.checked_at, now) : '')))];
+    const one = past.length === 1;
+    const why = days.length === 1 && days[0] ? `${one ? 'was' : 'were'} last read on ${esc(days[0])}`
+        : past.every((p) => !current(p)) ? (one ? 'is past its review date' : 'are past their review date') : (one ? 'needs' : 'need') + ' a new reading';
+    const stale = past.length ? `<p class="xc-stale" role="status">${glyph('history')}<span>${past.length} of ${prices.length} ${prices.length === 1 ? 'price' : 'prices'} ${why}; ${one ? 'it is' : 'they are'} marked below.</span></p>` : '';
     return `<div class="ex-wrap xc">${kit.head({ title: 'Compute prices', sub: `What an hour of a computer or a GPU costs at each provider, checked ${ago(checked_at, now)}.` })}`
-        + `<nav class="xc-jump" aria-label="Kinds"><a href="#gpu">${glyph('chip')}GPUs</a><a href="#cpu">${glyph('server')}Computers</a><a href="#vps">${glyph('cloud')}Hourly VPS</a><a href="#hourly">${glyph('clock')}Run it by the hour</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
-        + (stale ? '<p class="xc-stale" role="status">Some of these prices are past their review date: check the provider before you rely on one.</p>' : '')
+        + `<nav class="xc-jump" aria-label="Kinds">${shown.map(({ kind, title, icon }) => `<a href="#${kind}">${glyph(icon)}${esc(title)}</a>`).join('')}<a href="#hourly">${glyph('clock')}Run it by the hour</a><a href="https://openvibe.compare/compute">${glyph('scale')}Compare them on OpenVibe.Compare</a></nav>`
+        + stale
         + hourlySection()
         + groups
         + `<p class="xc-foot">Base compute only: storage, network and plan fees may apply, and offers are per account. The same list is <a href="/api/compute/prices">GET /api/compute/prices</a> (JSON, open to anyone). <a href="/">Model prices</a></p></div>`;
@@ -306,9 +339,20 @@ function homeSection(title, body, more = null) {
     return `<section class="xh-sec" aria-labelledby="${idOf}" data-ov-reveal><header class="xh-sec-h"><h2 id="${idOf}">${esc(title)}</h2>${link}</header>${body}</section>`;
 }
 // The copy button is the bar's own (kit.js copies any [data-ovk-copy]; it shows once copying works), centred in the bar.
-const codeCard = () => `<div class="xh-code"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">Call any model</span><code>openvibe/auto</code>`
-    + `<button type="button" class="xh-copy" data-ovk-copy="#platform-curl" aria-label="Copy the call" title="Copy" hidden>${glyph('copy')}</button></div>${code()}</div>`;
-function home({ catalog, usage, viewer, fresh = [], directory = null }) {
+// The list comes first on the home as on every other page: it needs no key, so it is shown whether or not a model is
+// free now. Beside a free model it says what free: true means and the call follows; with none free (or the list not
+// read) it says why and no call is shown.
+const listCard = (note) => `<div class="xh-code xh-code-list"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">The models, no key needed</span>`
+    + `<button type="button" class="xh-copy" data-ovk-copy="#platform-list" aria-label="Copy the command" title="Copy" hidden>${glyph('copy')}</button></div>${kit.snippet({ id: 'platform-list', code: firstCall.LIST_CURL })}`
+    + `<div class="xh-code-notes"><p class="xh-code-note">${note}</p></div></div>`;
+const codeCard = (free, list) => (free
+    ? `<div class="xh-codes">${listCard(esc(firstCall.LIST_SENTENCE).replace('free: true', '<code>free: true</code>'))}`
+        + `<div class="xh-code"><div class="xh-code-h"><span class="xh-code-ic" aria-hidden="true">${glyph('code')}</span><span class="xh-code-t">Your first call, free</span><code>${esc(free)}</code>`
+        + `<button type="button" class="xh-copy" data-ovk-copy="#platform-curl" aria-label="Copy the call" title="Copy" hidden>${glyph('copy')}</button></div>${code(free)}`
+        // The same rules every other page shows beside this call: free, one at a time, 429 when busy, the list, the 404.
+        + `<div class="xh-code-notes">${firstCall.notes(free, 'xh-code-note').join('')}</div></div></div>`
+    : listCard(esc(firstCall.noFreeSentence(list))));
+function home({ catalog, usage, viewer, fresh = [], directory = null, free = firstCall.UNKNOWN }) {
     const models = listed(catalog);
     const tracked = Array.isArray(directory?.models) ? directory.models : [];
     const providers = new Set(tracked.map((m) => m.provider).filter(Boolean)).size;
@@ -328,7 +372,7 @@ function home({ catalog, usage, viewer, fresh = [], directory = null }) {
     return `<div class="ex-wrap xp xh">${unavailable(catalog)}`
         + `<section class="xp-hero"><div class="xh-hero-main"><h1>One API for every model.<br>Pay what the model costs.</h1>${modelSearch({}, false, suggest)}`
         + `<p class="xh-cta">${kit.button({ href: keyHref, label: 'Get a key', icon: 'key' })}${kit.button({ href: '/docs', label: 'Read the docs', kind: 'quiet', icon: 'book' })}</p></div>`
-        + `${codeCard()}</section>`
+        + `${codeCard(firstCall.freeModel(free), free)}</section>`
         + numbers
         + homeSection('Popular models', table(popular), models.length > popular.length ? { href: '/models', label: `All ${models.length}` } : null)
         + freshSection(fresh)
@@ -341,6 +385,7 @@ function modelsPage({ catalog, directory, query = {}, selection = null }) {
     const { Find, selection: select } = require('../models-find');
     const picked = selection || select(catalog, directory, query);
     const { spec, values, up, down, searchMeta, count } = picked;
+    const listed = picked.listed || [];
     const filtered = Find.form({ ...spec, values, count });
     const full = values.status !== undefined || Boolean(values.q || values.provider || values.maker || values.price_range || values.capability || values.context || values.max_speed_ms || values.sort);
     // Don't make a large hidden catalogue the cost of opening the page. The count is complete, and one native GET keeps
@@ -349,6 +394,9 @@ function modelsPage({ catalog, directory, query = {}, selection = null }) {
     const more = down.length > shown.length ? `<p><a class="xm-unavailable-more" href="/models?${esc(Find.write(spec, {...values,status:'unavailable'}).toString())}#directory-more">See all ${down.length.toLocaleString('en-US')} unavailable models</a></p>` : '';
     const registry = down.length ? `<details class="xm-unavailable" id="directory-more"${values.status && !['all','available'].includes(values.status) ? ' open' : ''}><summary>Unavailable to call now <span>${down.length.toLocaleString('en-US')}</span></summary><p class="xm-note">Provider listings and dated prices; these models have no live call here.</p>${require('../model-directory').directoryList(shown,{status:'all',sort:values.sort},[],{folded:true})}${more}</details>` : '';
     const live = up.length ? `<section class="xm-callable" aria-label="Callable models"><h2>Callable now <span>${up.length.toLocaleString('en-US')}</span></h2>${table(up,searchMeta,{context:true})}</section>` : '<p class="xm-empty">Nothing you can call now matches.</p>';
-    return `<div class="ex-wrap xp xm-page"><h1 class="xm-heading">Models</h1>${unavailable(catalog)}<div class="xm-find">${filtered}</div>${live}${registry}${!count ? '<p class="xm-note">No models match these filters.</p>' : ''}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
+    // Up at their provider but with no offer OpenVibe may sell (plan 398): listed apart, never counted as callable now
+    // (xm-callable carries only the row layout).
+    const notSold = listed.length ? `<section class="xm-callable xm-listed" aria-label="Listed, not sold here"><h2>Listed, not sold here <span>${listed.length.toLocaleString('en-US')}</span></h2><p class="xm-note">These models answer at their provider, but no resale agreement is on file, so OpenVibe does not sell them and has no Try in Chat for them.</p>${table(listed,null,{context:true})}</section>` : '';
+    return `<div class="ex-wrap xp xm-page"><h1 class="xm-heading">Models</h1>${unavailable(catalog)}<div class="xm-find">${filtered}</div>${live}${notSold}${registry}${!count ? '<p class="xm-note">No models match these filters.</p>' : ''}${callPath()}<p class="ex-more"><a href="https://openvibe.compare/">Compare models side by side on OpenVibe.Compare ${glyphs.svg('arrow-right', { size: 16 })}</a></p></div>`;
 }
 module.exports = { callPath, computePage, home, modelsPage, pricing, pricingPage, table };

@@ -2,7 +2,8 @@
 const assert=require('node:assert/strict');
 const {modelsPage}=require('../server/public-pages');
 const {render}=require('../server/render/html');
-const offer=(provider,provider_name,inPrice,out,speed,extra={})=>({provider,provider_name,status:'up',price:{in:inPrice,out},speed:{p50_ms:speed},...extra});
+// Each offer carries the access AI sends (server/offer-rights.js: an offer without one is not sold here).
+const offer=(provider,provider_name,inPrice,out,speed,extra={})=>({provider,provider_name,status:'up',access:'AUTHORIZED_WHOLESALE',price:{in:inPrice,out},speed:{p50_ms:speed},...extra});
 const row=(slug,name,context,offers,capabilities={},extra={})=>({slug,name,context,family:'Fixture',type:'chat',offers,capabilities,...extra});
 const catalog={models:[
  row('fixture/alpha','Alpha',131072,[offer('Acme','Acme',.25,.5,400),offer('Other','Other',.1,.1,200)],{vision:true,tools:true},{open_weights:true}),
@@ -52,12 +53,12 @@ const body=async(query={})=>render((await modelsPage({catalog,directory,query}))
  const slow=await upPage({provider:'slow'});assert.match(rowOf(slow,'Uptime fixture'),/Uptime<\/dt><dd[^>]*>55%<\/dd>/,'a filtered row shows the selected offer\'s uptime, not the default offer\'s');assert.doesNotMatch(rowOf(slow,'Uptime fixture'),/98%/);
  assert.match(rowOf(def,'No uptime fixture'),/Uptime<\/dt><dd class="xm-unknown"[^>]*>–<\/dd>/,'an unmeasured uptime is a quiet dash, never borrowed');
  // provider-spelling-order: a supplied display spelling wins over an id-only fallback in both orders.
- const bare={provider:'claude',status:'up',price:{in:1,out:1}},named={provider:'claude',provider_name:'Claude',status:'up',price:{in:2,out:2}};
+ const bare={provider:'claude',status:'up',access:'AUTHORIZED_WHOLESALE',price:{in:1,out:1}},named={provider:'claude',provider_name:'Claude',status:'up',access:'AUTHORIZED_WHOLESALE',price:{in:2,out:2}};
  for(const offers of [[bare,named],[named,bare]]){const sp=selection({models:[row('fixture/c','C fixture',null,offers)]},{models:[]},{});
   assert.deepEqual(sp.spec.fields[0].options.filter(o=>o.value==='claude'),[{value:'claude',label:'Claude'}],'one option, spelled Claude');
   assert.equal(sp.searchMeta.get('fixture/c').provider,'Claude','the row says Claude');}
  // The opposite single-provider case: an id spelled "Claude" yields to a supplied lowercase spelling, either order.
- const capId={provider:'Claude',status:'up',price:{in:1,out:1}},lowName={provider:'claude',provider_name:'claude',status:'up',price:{in:2,out:2}};
+ const capId={provider:'Claude',status:'up',access:'AUTHORIZED_WHOLESALE',price:{in:1,out:1}},lowName={provider:'claude',provider_name:'claude',status:'up',access:'AUTHORIZED_WHOLESALE',price:{in:2,out:2}};
  for(const offers of [[capId,lowName],[lowName,capId]])assert.deepEqual(selection({models:[row('fixture/c','C fixture',null,offers)]},{models:[]},{}).spec.fields[0].options,[{value:'claude',label:'claude'}]);
  assert.deepEqual(selection({models:[row('fixture/c','C fixture',null,[bare])]},{models:[]},{}).spec.fields[0].options,[{value:'claude',label:'claude'}],'an id alone is still listed');
  // The registry's twin: the provider option and the unavailable fold both use the supplied spelling in either order.
