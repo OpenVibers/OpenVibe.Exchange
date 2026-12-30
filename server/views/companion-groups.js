@@ -8,13 +8,14 @@ const kit = require('openvibe-shared/kit');
 const thread = require('openvibe-shared/thread');
 const { esc } = require('../render/html');
 const { MODE_LABEL } = require('../companions/group');
+const { byOf } = require('./companions');
 
 /** The characters of the person, as the checkboxes of the form. */
 function memberChoices(characters, chosen = []) {
     if (!characters.length) return '<p class="ex-muted">You have no characters yet. <a href="/companions/new">Make one first</a>.</p>';
     return '<ul class="ex-member-choices">' + characters.map((c) => '<li><label class="ex-check">'
         + '<input type="checkbox" name="members" value="' + esc(c.id) + '"' + (chosen.includes(c.id) ? ' checked' : '') + '> '
-        + esc(c.name) + ' <span class="ex-muted">(' + esc(c.handle) + ')</span></label></li>').join('') + '</ul>';
+        + esc(c.name) + ' <span class="ex-muted">(' + esc(byOf(c)) + ')</span></label></li>').join('') + '</ul>';
 }
 
 /** The list of the person's groups, and the form that starts one. */

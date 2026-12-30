@@ -11,7 +11,7 @@ process.env.EXCHANGE_LIMITS_HOUR = process.env.EXCHANGE_LIMITS_HOUR || '100000';
  *   const t = await boot();
  *   t.get(path, { as: user, bearer, json, form, headers, method, cookie, origin })
  *   t.signIn(user) → cookie header value (exchange_at = a Network user token, as after /auth/callback)
- *   t.logs(), t.dbDump()
+ *   t.logs(), t.dbDump(), t.asOwner(sql) (a migration's DDL, as the owner role)
  */
 const http = require('http');
 const { startNetwork } = require('./mocks');
@@ -77,8 +77,21 @@ async function boot(opts = {}) {
         return (await Promise.all(tables.map(async (tname) => JSON.stringify(await db.many(`SELECT * FROM "${tname}"`))))).join('\n');
     }
 
+    /**
+     * Runs `sql` as the role that migrates, as a migration runs in production: on PostgreSQL the schema's owner on the
+     * direct connection (the service's own role is DML only, so DDL from it fails "must be owner"); on PGlite the one
+     * handle, which is that owner.
+     */
+    async function asOwner(sql) {
+        if (!testdb.directUrl) return built.ctx.s.db.exec(sql);
+        const { createDb } = require('openvibe-sdk/db');
+        const quiet = { log() {}, info() {}, warn() {}, error() {} };
+        const owner = createDb({ url: testdb.directUrl, service: 'exchange-test-owner', max: 1, log: quiet });
+        try { return await owner.exec(sql); } finally { await owner.close(); }
+    }
+
     const t = {
-        base, network, config, ctx: built.ctx, get, signIn, dbDump,
+        base, network, config, ctx: built.ctx, get, signIn, dbDump, asOwner,
         logs: () => captured.join('\n'),
         async close() {
             await new Promise((r) => server.close(r));

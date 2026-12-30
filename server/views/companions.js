@@ -14,6 +14,12 @@ const SORTS = [
 ];
 
 const pathOf = (card) => '/c/' + encodeURIComponent(card.handle) + '/' + encodeURIComponent(card.slug);
+/**
+ * The name a card is "by". A card given away by a person whose account was erased since moves to an address that names
+ * nobody (server/identity/account-data.js): 'a-deleted-account-' and its id, 44 characters, longer than any handle
+ * handleOf() makes, so no person's handle looks like one. It says "a deleted account".
+ */
+const byOf = (card) => (/^a-deleted-account-[0-9a-z]{26}$/.test(String(card.handle || '')) ? 'a deleted account' : String(card.handle || ''));
 
 /**
  * A monogram for a character without an avatar: the first letter, on a colour picked from the name, so the same name
@@ -46,7 +52,7 @@ function cardTile(card) {
         + face
         + '<span class="ex-card-tile-body">'
         + '<b class="ex-card-tile-name">' + esc(card.name) + '</b>'
-        + '<span class="ex-card-tile-by">' + esc(card.handle) + '</span>'
+        + '<span class="ex-card-tile-by">' + esc(byOf(card)) + '</span>'
         + (card.description ? '<span class="ex-card-tile-desc">' + esc(String(card.description).slice(0, 140)) + '</span>' : '')
         + '</span></a>'
         + '<p class="ex-card-tile-tags">'
@@ -109,7 +115,7 @@ function characterPage({ card, tags = [], viewer = null, mine = false, problem =
         + '<header class="ex-companion-head">'
         + (card.avatar_url ? '<img class="ex-companion-avatar" src="' + esc(card.avatar_url) + '" alt="" width="96" height="96">' : monogram(card.name, 'ex-companion-avatar ex-mono'))
         + '<div><h1>' + esc(card.name) + '</h1>'
-        + '<p class="ex-companion-by">by <span>' + esc(card.handle) + '</span>'
+        + '<p class="ex-companion-by">by <span>' + esc(byOf(card)) + '</span>'
         + (card.original_author ? ' · remix of a character by <span class="ex-companion-credit">' + esc(card.creator || card.original_author) + '</span>' : '')
         + (card.rating === 'adult' ? ' <span class="ex-chip ex-chip-18">18+</span>' : '') + '</p></div></header>'
         + (problem ? kit.notice({ kind: 'error', text: problem }) : '')
@@ -325,4 +331,4 @@ function lorebookPage({ card = {}, books = [], chat = null, problem = null, noti
         + '</div>';
 }
 
-module.exports = { galleryPage, characterPage, cardForm, adultGate, cardTile, pathOf, monogram, monoToken, memoryPage, lorebookPage, sealedText, stillLocked, SORTS };
+module.exports = { galleryPage, characterPage, cardForm, adultGate, cardTile, pathOf, byOf, monogram, monoToken, memoryPage, lorebookPage, sealedText, stillLocked, SORTS };

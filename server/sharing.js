@@ -152,7 +152,11 @@ function createSharing({ db, config, fetchImpl = globalThis.fetch, log = console
             if (ref.service !== SERVICE) return;
             const owner = to && (to.type === 'user' || to.type === 'guest') ? to.id : null;
             if (ref.kind === 'character') {
-                await tx.exec('UPDATE exchange_characters SET owner = $1, updated_at = now() WHERE id = $2', [owner, ref.id]);
+                // The card keeps its maker's handle, so it keeps their account too (original_owner, the first time it
+                // changes hands): a remix of it credits them, and their erase blanks that credit, not the new owner's.
+                await tx.exec(`UPDATE exchange_characters SET owner = $1, updated_at = now(),
+                    original_owner = CASE WHEN remix_of IS NULL AND original_author IS NULL THEN COALESCE(original_owner, owner) ELSE original_owner END
+                    WHERE id = $2`, [owner, ref.id]);
             } else if (ref.kind === 'chat') {
                 const row = await tx.maybe('SELECT sealed FROM exchange_chats WHERE id = $1', [ref.id]);
                 if (row && row.sealed) throw new ShareError(400, 'share.invalid', 'A sealed chat stays with you: it cannot be given away.');
