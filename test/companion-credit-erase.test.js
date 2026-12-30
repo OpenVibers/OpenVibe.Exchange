@@ -6,7 +6,8 @@
  * Their own cards go with the account; the remixes stay with the people who made them, and their credit then names
  * "a deleted account". A remix keeps whose account it credits (original_owner) so the erase can find it; a remix made
  * before that column existed gets it from migration 0016, and one whose credited person was erased before it is
- * blanked there.
+ * blanked there. A card its maker gave away keeps their handle as its address until their erase, which moves it to one
+ * that names nobody.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -207,9 +208,21 @@ const MIGRATION = path.join(__dirname, '..', 'migrations', '0016_companion_credi
             assert.ok(kept, 'the card stays with hal');
             assert.strictEqual(kept.original_owner, null);
             assert.strictEqual((await t.ctx.characters.creditOf(kept)).creator, GONE, "the card hal was given no longer credits gina");
+            assert.strictEqual(kept.handle, 'a-deleted-account-' + gem.id.slice(4).toLowerCase(), "nor is gina's handle its address any more");
 
             assert.strictEqual((await t.get('/companions/' + gem.id + '/share', { as: hal, form: { audience: 'public', allow_remix: '1' } })).status < 400, true);
-            assert.strictEqual((await remix(ivan, 'gina', 'gem')).status, 303);
+            assert.strictEqual((await t.get('/c/gina/gem')).status, 404, 'the old address names nobody now');
+            const page = await t.get('/c/' + kept.handle + '/gem');
+            assert.strictEqual(page.status, 200, page.text);
+            assert.ok(page.text.includes('by <span>' + GONE + '</span>'), 'the page says a deleted account');
+            assert.ok(!/\bgina\b/.test(page.text), "gina's name is nowhere on the card hal was given");
+            const gallery = await t.get('/companions');
+            assert.ok(gallery.text.includes('ex-card-tile-by">' + GONE + '<'), 'its gallery tile says a deleted account');
+            assert.ok(!/\bgina\b/.test(gallery.text), 'nor in the gallery');
+            const note = (await t.ctx.accountData.exportPart(hal.subject)).note;
+            assert.ok(note.includes('gave away moves to an address without their name') && note.endsWith('erased there.'), 'the deletion note says so, whole: ' + note);
+
+            assert.strictEqual((await remix(ivan, kept.handle, 'gem')).status, 303);
             const later = (await cardsOf(ivan)).filter((c) => c.remix_of === gem.id).find((c) => c.id !== copy.id);
             assert.ok(later, 'a second remix of the card hal was given');
             assert.strictEqual(later.original_author, GONE, 'a remix made after the erase does not name gina');
@@ -306,6 +319,11 @@ const MIGRATION = path.join(__dirname, '..', 'migrations', '0016_companion_credi
                 await giveAway('exc_00000000000000000000000003', gone, keeper);
                 await card('exc_00000000000000000000000004', other, 'other', 'two', { remix_of: 'exc_00000000000000000000000003', original_author: 'gone', creator: 'gone' });
                 await old.exec("INSERT INTO account_data_events (id, kind, subject) VALUES ('del_0016_test', 'deletion', $1)", [gone]);
+                // ned's card was remixed, then ned's account was erased with the card; a later person took the handle `ned`
+                // and made a card under it after the remix. That card is not the one the remix credits.
+                const later = usr();
+                await card('exc_00000000000000000000000005', remixer, 'remixer', 'three', { remix_of: 'exc_0000000000000000000000000N', original_author: 'ned', creator: 'ned' });
+                await old.exec("INSERT INTO exchange_characters (id, owner, handle, slug, name, created_at) VALUES ('exc_00000000000000000000000006', $1, 'ned', 'three', 'Card', now() + interval '1 hour')", [later]);
 
                 await old.exec(fs.readFileSync(MIGRATION, 'utf8'));
                 const row = (id) => old.maybe('SELECT original_author, creator, original_owner FROM exchange_characters WHERE id = $1', [id]);
@@ -313,6 +331,11 @@ const MIGRATION = path.join(__dirname, '..', 'migrations', '0016_companion_credi
                 assert.deepStrictEqual(await row('exc_00000000000000000000000002'), { original_author: 'maker', creator: 'maker', original_owner: maker }, 'the remix is linked to the maker, not to who holds the card now');
                 assert.deepStrictEqual(await row('exc_00000000000000000000000004'), { original_author: GONE, creator: GONE, original_owner: null }, 'the erased maker of a given-away card is not credited');
                 assert.deepStrictEqual(await row('exc_00000000000000000000000003'), { original_author: GONE, creator: GONE, original_owner: null }, 'nor on the card that was given away');
+                const handleOf = async (id) => (await old.maybe('SELECT handle FROM exchange_characters WHERE id = $1', [id])).handle;
+                assert.strictEqual(await handleOf('exc_00000000000000000000000003'), 'a-deleted-account-00000000000000000000000003', "and that card's address no longer has gone's handle");
+                assert.strictEqual(await handleOf('exc_00000000000000000000000001'), 'maker', "a living maker's given-away card keeps its address");
+                assert.deepStrictEqual(await row('exc_00000000000000000000000005'), { original_author: GONE, creator: GONE, original_owner: null }, 'a handle taken again after the remix does not keep the erased name');
+                assert.strictEqual(await handleOf('exc_00000000000000000000000006'), 'ned', "the later person's own card is untouched");
                 await old.exec(fs.readFileSync(MIGRATION, 'utf8'));
                 assert.strictEqual((await row('exc_00000000000000000000000002')).original_owner, maker, 'safe to run again');
             } finally {

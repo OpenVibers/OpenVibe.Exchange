@@ -20,6 +20,8 @@ const CHARACTER_COLUMNS = [
     'original_author', 'creator', 'created_at', 'updated_at',
 ];
 const DELETED = 'a deleted account';
+// The address of a card whose maker's account is erased: 'a-deleted-account-' and its own id (exc_ + 26), as in 0016.
+const MOVED_HANDLE = "'a-deleted-account-' || lower(substr(id, 5))";
 
 const TABLES = [
     { table: 'exchange_listings', subject: 'owner', value: (usr) => usr, file: 'listings.json', columns: LISTING_COLUMNS, erase: { anonymize: { creator: 'a deleted maker' } } },
@@ -75,6 +77,11 @@ function create({ db, log = console } = {}) {
         // holds it FOR SHARE) commits meanwhile and is not among them. This statement reads afresh and blanks it.
         const late = await t.exec('UPDATE exchange_characters SET original_author = $2, creator = $2, original_owner = NULL WHERE original_owner = ANY($1::text[])', [subjects, DELETED]);
         if (Number(late)) add(retained, 'tombstones', Number(late));
+        // A card its maker gave away still has the maker's handle as its address and its "by". Its credit was blanked
+        // above (only a remix or an erase writes original_author, and this card is no remix), so it moves to an address
+        // that names nobody (server/views/companions.js byOf). Its owner keeps it; the old address answers 404.
+        await t.exec(`UPDATE exchange_characters SET handle = ${MOVED_HANDLE}, updated_at = now()
+            WHERE remix_of IS NULL AND original_author = $1 AND handle <> ${MOVED_HANDLE}`, [DELETED]);
 
         // The sharing system's own rows (openvibe-sdk/share) name a person as a member or as somebody who asked
         // for access. Their subject column is jsonb (a subject object), which the table map cannot express, so
@@ -122,7 +129,7 @@ function create({ db, log = console } = {}) {
         service: 'exchange',
         tables: TABLES,
         extraErase,
-        note: 'Chats, messages, the characters and their companion chats and messages, the group chats with their messages and the sound of their answers read aloud, the memory-note index, the lorebooks and the Locker rows, and the 18+ confirmation are erased; the credit on other people’s remixes of the person’s characters names a deleted account; v1 listings are anonymised and closed (or deleted when still drafts). The text of a memory note is in the person’s own OpenVibe memory and is exported and erased there.',
+        note: 'Erased: chats and messages, the characters with their companion and group chats, messages and read-aloud sound, the memory-note index, lorebooks, Locker rows and the 18+ confirmation. Other people’s remixes of the person’s characters credit a deleted account; a character they gave away moves to an address without their name. v1 listings are anonymised and closed (drafts deleted). A memory note’s text is in the person’s own OpenVibe memory, exported and erased there.',
         log,
     });
 }
