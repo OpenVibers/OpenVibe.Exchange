@@ -6,6 +6,7 @@ const searchAccuracy = require('../search-accuracy');
 const { raw, esc } = require('../render/html');
 const { send } = require('../render/layout');
 const { sameOrigin } = require('./principal');
+const { findHead, PATH: FIND_PATH } = require('./find');
 const { localeOf, searchLimits, confirmsLocale, unconfirmed, watchUnavailable } = require('../search-locale');
 const localeChoice = (source, kind) => {
     const locale = localeOf(source);
@@ -359,7 +360,8 @@ function createSearchRoutes({ config, ai }) {
             path: req.originalUrl,
             title: 'Web Search API for AI Answers',
             description: 'AI web search API for people and agents: set how deep, run several searches at once, get every engine\'s answers merged and deduplicated, or a sourced answer. One key, a receipt with every answer.',
-            body: raw(views.searchPage({ engines: await ai.searchEngines(), found, query, dive: typeof ai.deepDiveDepths === 'function' ? await ai.deepDiveDepths('research').catch(() => null) : null, multi: query.multi || null, apiBase: config.api && config.api.publicUrl, depths: typeof ai.searchDepths === 'function' ? ai.searchDepths() : [], accuracy: Boolean(searchAccuracy.latest()) })),
+            ...(findHead(config) ? { head: raw(findHead(config)) } : {}),
+            body: raw(views.searchPage({ find: findHead(config) ? FIND_PATH : null, engines: await ai.searchEngines(), found, query, dive: typeof ai.deepDiveDepths === 'function' ? await ai.deepDiveDepths('research').catch(() => null) : null, multi: query.multi || null, apiBase: config.api && config.api.publicUrl, depths: typeof ai.searchDepths === 'function' ? ai.searchDepths() : [], accuracy: Boolean(searchAccuracy.latest()) })),
         });
     // Search, measured (plan AD.34 next 2): the latest accuracy run, and its data for anyone to check.
     r.get('/search/accuracy', (req, res) => {

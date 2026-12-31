@@ -325,7 +325,7 @@ function measuredWords(m) {
     return `~${s < 10 ? s.toFixed(1) : Math.round(s)} s · ${cost}`;
 }
 
-function searchPage({ engines = [], found = [], query = {}, dive = null, multi = null, apiBase = null, depths = [], accuracy = false } = {}) {
+function searchPage({ find = null, engines = [], found = [], query = {}, dive = null, multi = null, apiBase = null, depths = [], accuracy = false } = {}) {
     const kind = KINDS.some(([k]) => k === query.kind) ? query.kind : 'web';
     const mode = query.mode === 'compare' ? 'compare' : 'single';
     const forKind = engines.filter((e) => Array.isArray(e.kinds) && e.kinds.includes(kind));
@@ -443,6 +443,8 @@ function searchPage({ engines = [], found = [], query = {}, dive = null, multi =
         + `<details class="xs-more"${filterCount ? ' open' : ''}><summary>Filters${filterCount ? `<span class="ovk-count">${filterCount}</span>` : ''}<small>for ${esc((KINDS.find(([k]) => k === kind) || [])[1] || 'Web')}</small></summary><div class="xs-more-body">${filters}</div></details>`
         + `<details class="xs-support"><summary>What the chosen ${mode === 'compare' ? 'engines' : 'engine'} can filter</summary>${support || '<p class="xs-note">Choose an engine to see what it can honour.</p>'}<p class="xs-note">A filter the chosen engine cannot honour is refused before the search, never dropped.</p></details>`
         + `</div></details></form>`
+        // Find (off unless the site's switch is on): Shared's box; the site's own path calls exchange.find with the person's session.
+        + (find ? `<section class="xs-find" aria-labelledby="xs-find-h"><h2 id="xs-find-h">What is this?</h2><p class="xs-note">Paste a link, type a few words or add a photo. Find says what it is, its facts and the pages that say each one. It is charged like a search.</p><div data-ov-find data-endpoint="${esc(find)}"></div></section>` : '')
         + `<section class="xs-list" aria-labelledby="xs-list-h"><h2 id="xs-list-h">The engines<span class="ovk-count">${engines.length}</span></h2>`
         + (groups || '<p class="xs-note">The engine list is not reachable right now.</p>') + '</section>'
         + `<p class="xs-note">The words matter: “No provider fee” is open data; “Your instance” is a SearXNG you run; “Included allowance” is a provider free tier; “Your key” is your own key and the provider may charge. Nothing here is labelled free. Pictures come with their licence and author: keep the attribution line with each one.</p></div>`;

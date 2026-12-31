@@ -17,6 +17,7 @@ function load(env = process.env) {
     const port = int(env.PORT, 5150);
     const baseUrl = trim(env.BASE_URL || (isProduction ? 'https://openvibe.exchange' : `http://localhost:${port}`));
     const networkUrl = trim(env.OV_NETWORK_URL || 'https://openvibe.network');
+    const aiUrl = trim(env.OV_AI_URL || (nodeEnv === 'test' ? 'http://127.0.0.1:9' : 'https://ai.openvibe.services'));
 
     return {
         service: 'exchange',
@@ -73,7 +74,7 @@ function load(env = process.env) {
         // for a person. The token is the service's own client-credentials grant (ai.run.create, ns ai.complete);
         // the person's Network subject rides on the run as on_behalf_of, so their own allowance and limits apply.
         ai: {
-            url: trim(env.OV_AI_URL || (nodeEnv === 'test' ? 'http://127.0.0.1:9' : 'https://ai.openvibe.services')),   // tests never reach production (11-28)
+            url: aiUrl,   // tests never reach production (11-28)
             audience: env.OV_AI_AUDIENCE || 'openvibe.ai',
             // Only what Network grants Exchange. Asking for ai.run.read too (#222) made Network refuse the whole token
             // (invalid_scope), so chat, Try it, presets and the deep dive's service calls failed; AI's deep-dive reads
@@ -89,6 +90,15 @@ function load(env = process.env) {
             // The unit's StateDirectory (writable) by default; the code tree is read-only under ProtectSystem=strict.
             cacheFile: env.EXCHANGE_AI_CACHE_FILE != null ? String(env.EXCHANGE_AI_CACHE_FILE) : (env.NODE_ENV === 'test' ? '' : require('path').join(env.STATE_DIRECTORY ? String(env.STATE_DIRECTORY).split(':')[0] : require('path').join(process.cwd(), 'data'), 'ai-cache.json')),
             waitMs: Math.max(1000, int(env.EXCHANGE_AI_WAIT_MS, 25_000)),
+        },
+
+        // Find on the search page (server/http/find.js): Shared's find box posts to /search/find, which calls exchange.find
+        // with the person's session. Off unless EXCHANGE_FIND_ENABLED=true. The origin that serves POST /v1/find is AI's
+        // (the Exchange's public ingress does not route it yet); the time limit stays under nginx's 60 s on this site.
+        find: {
+            enabled: String(env.EXCHANGE_FIND_ENABLED || '').toLowerCase() === 'true',
+            url: trim(env.EXCHANGE_FIND_URL || aiUrl),
+            timeoutMs: Math.min(58_000, Math.max(5000, int(env.EXCHANGE_FIND_TIMEOUT_MS, 55_000))),
         },
 
         // OpenVibe.Search: web watches ("Watch for new results" on /search, plan AD.34 item 6) are saved there with the
