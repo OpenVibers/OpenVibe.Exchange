@@ -435,6 +435,8 @@ async function createApp(opts = {}) {
     // The Arena and the rankings: /arena, /arena/:id and /rankings.
     app.use(createArenaRoutes(ctx));
     app.use(require('./http/dashboard').createDashboardRoutes(ctx));
+    // Find on the search page (off unless EXCHANGE_FIND_ENABLED=true): Shared's find box posts here, exchange.find answers.
+    app.use(require('./http/find').createFindRoutes({ config, fetchImpl: opts.aiFetchImpl || globalThis.fetch }));
     app.use(require('./http/search').createSearchRoutes(ctx));
     // Lists (12-04, Exa's Websets on AI's /v1/search/lists): find a list, each one checked, with your columns.
     app.use(require('./http/search-lists').createSearchListRoutes(ctx));

@@ -360,7 +360,7 @@
 
 /* ── /search: engines by kind, the try form as a card, results side by side ── */
 .xs { padding-block: 32px 48px; display: grid; gap: 22px; }
-.xs-list h2, .xs-try h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.12rem; }
+.xs-list h2, .xs-try h2, .xs-find h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.12rem; }
 .xs-group h3 { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ovk-muted); }
 .xs-group:first-of-type h3 { margin-top: 0; }
 .xs-engines { list-style: none; margin: 0; padding: 0; border: 1px solid var(--ovk-line); border-radius: var(--ov-radius-2, 16px); background: var(--ovk-panel); overflow: hidden; }
@@ -370,7 +370,9 @@
 .xs-engine-main { display: grid; gap: 2px; min-width: 0; }
 .xs-engine-main span { color: var(--ovk-muted); font-size: .86rem; }
 .xs-engine-price { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.xs-try { padding: 18px; border: 1px solid var(--ovk-line); border-radius: var(--ov-radius-2, 16px); background: var(--ovk-panel); }
+.xs-try, .xs-find { padding: 18px; border: 1px solid var(--ovk-line); border-radius: var(--ov-radius-2, 16px); background: var(--ovk-panel); }
+.xs-find { display: grid; gap: 10px; min-width: 0; }
+.xs-find > .xs-note { margin: 0; }
 /* The compare tool (Opus, 2026-11-11): the box and its button on one line, the kind as a segmented switch, the two
    engines side by side with "vs" between, and the picture filters in one fold. */
 .xs-form { display: grid; gap: 14px; }
@@ -471,7 +473,7 @@ html[data-ov-motion="off"] .xs-dive { animation: none; }
     .xs-engine { grid-template-columns: minmax(0, 1fr) auto; }
     .xs-engine > .ovk-badge { grid-column: 2; }
     .xs-results { grid-template-columns: minmax(0, 1fr); }
-    .xs-try { padding: 14px; }
+    .xs-try, .xs-find { padding: 14px; }
     .xs-more-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .xs-more-body > :last-child { grid-column: 1 / -1; }
     .xs-compare { grid-template-columns: minmax(0, 1fr); }

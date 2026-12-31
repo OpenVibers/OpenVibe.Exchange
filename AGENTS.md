@@ -42,6 +42,12 @@ identity, chat itself (Chat), ratings (Bench), machines and pools (Network/Link)
   (`usage_daily`; never a prompt, answer or person).
 - `POST .../api/v1/runs` with `workflow: ai.complete` and `on_behalf_of` — one chat turn or Try it, on the
   person's allowance, with Exchange's token (`ai.run.create`, namespace `ai.complete`).
+- `POST https://ai.openvibe.services/v1/find` through `exchange.find` (`openvibe-sdk/exchange`), with the person's own
+  session and Exchange's Origin: Shared's find box on `/search` posts to `POST /search/find` (`server/http/find.js`).
+  **Off** unless `EXCHANGE_FIND_ENABLED=true`: no box, and the route answers 404. Signed in and same-site only; one find
+  at a time per person; never retried; leaving or the 55 s limit hangs up so AI stops and charges what ran. The box takes
+  a photo up to 5 MiB, so nginx's `location = /search/find` carries the route's own body cap (`BODY_MAX`, 7500k); the
+  rest of the site keeps 128k (`test/search-find.test.js`, photo through the ingress).
 - `GET https://ai.openvibe.services/v1/models?available=1`, with no key: the models a key calls at no cost now
   (`free: true`). The first call on every page names the first of them, never a fixed id; none free, or the list not
   read, is said and no call is shown (`ai.freeModels()`, `server/views/first-call.js`).
