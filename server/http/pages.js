@@ -1083,7 +1083,7 @@ ${m.meta && m.meta.cached_input_percent != null ? `<dt>Cached input</dt><dd>${Nu
         return page(req, res, {
             index: true, cache: PUBLIC_CACHE, agentLayer: true,
             title: 'AI Model Uptime & Status', description: 'Live uptime per AI model offer, the model changelog and incidents on OpenVibe.Exchange.',
-            body: raw(views.statusPage({ catalog, usage, changes, window })),
+            body: raw(views.statusPage({ catalog, usage, changes, window, now: ctx.s.now() })),
         });
     });
 

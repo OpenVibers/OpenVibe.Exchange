@@ -59,7 +59,7 @@ function createAgentPages(ctx) {
             const [catalog, free] = await Promise.all([ai.catalog(), freeListOf(ai)]);
             const model = (catalog.models || []).find((x) => x.slug === `${m[1].toLowerCase()}/${m[2].toLowerCase()}`);
             if (!model) return null;
-            return page(p, { index: true, title: model.name, description: require('./http/discovery').modelClaims(model).meta, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false, catalog, free })) });
+            return page(p, { index: true, title: model.name, description: require('./http/discovery').modelClaims(model).meta, body: raw(views.modelPage({ model, viewer: { kind: 'anonymous' }, adult: false, catalog, free, now: ctx.s?.now?.() })) });
         }
         if (p === '/api') {
             const [catalog, usage, free] = await Promise.all([ai.catalog(), ai.usage(30), freeListOf(ai)]);
@@ -97,7 +97,7 @@ function createAgentPages(ctx) {
                 ai.catalog(), ai.usage(30),
                 history ? history.changes().catch(() => null) : Promise.resolve(null),
             ]);
-            return page(p, { index: true, title: 'AI Model Uptime & Status', description: 'Live uptime per AI model offer, the model changelog and incidents on OpenVibe.Exchange.', body: raw(views.statusPage({ catalog, usage, changes })) });
+            return page(p, { index: true, title: 'AI Model Uptime & Status', description: 'Live uptime per AI model offer, the model changelog and incidents on OpenVibe.Exchange.', body: raw(views.statusPage({ catalog, usage, changes, now: ctx.s?.now?.() })) });
         }
         if (p === '/companions') {
             // The public gallery, always the signed-out view: no "Your characters", no adult cards.
