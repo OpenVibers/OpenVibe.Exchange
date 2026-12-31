@@ -474,7 +474,7 @@ function windowSwitch(path, current, hash) {
 /** An offer's real attempts in the window: requests on every window, requests_7d from an AI before ?window=. */
 const requestsOf = (o) => (o.requests != null ? o.requests : o.requests_7d);
 
-function modelPage({ model, viewer, result = null, problem = null, text = '', adult = false, community = null, analysis = null, measured = null, window = '7d', path = '', catalog = null, free = firstCall.UNKNOWN }) {
+function modelPage({ model, viewer, result = null, problem = null, text = '', adult = false, community = null, analysis = null, measured = null, window = '7d', path = '', catalog = null, free = firstCall.UNKNOWN, now = Date.now() }) {
     const offers = model.offers || [];
     const up = offers.filter(availableOffer);
     const best = cheapest(model);
@@ -555,7 +555,7 @@ ${measuredPanel(measured)}
 ${unavailableNotice(model, offers)}
 ${notSoldNotice(model, offers)}
 ${panel({ title: 'Every offer that serves it', note: `Price in, out and cached per million tokens; speed and uptime from ${windowSaid(window)} of real requests; the privacy label and the provider’s own data policy. An offer marked Not sold here has no resale agreement on file.`, id: 'offers', body: (path ? windowSwitch(path, window, 'offers') : '') + kit.table({ columns, rows, label: `Offers for ${model.name}`, empty: 'No live offer serves this model right now.' }) })}
-${rulesPanel(model)}
+${rulesPanel(model, now)}
 <p class="ex-more"><a href="https://openvibe.compare/ai/models/${encodeURIComponent(model.slug)}">Compare ${esc(model.name)} with another model ${GO}</a></p>
 ${activityPanel(model.activity)}
 ${require('./analysis').modelFacts(analysis)}
@@ -651,12 +651,12 @@ function policyText(p) {
  * who may use it, what it may not be used for, and with whose key it runs here, each line with its page and day, or
  * "Not checked yet". What is kept or trained on is each offer's own data policy, beside it, not a line of the rules.
  */
-function rulesPanel(model) {
+function rulesPanel(model, now) {
     const offers = (model && model.offers) || [];
     const kept = offers.length
         ? `<ul class="ex-rules-list">${offers.map((o) => `<li><b>${esc(providerLabel(o))}</b>: ${privacyCell(privacyOf(o))} <small class="ex-muted">${policyText(o.data_policy)}</small></li>`).join('')}</ul>`
         : '';
-    return panel({ title: companyRulesView.TITLE, note: companyRulesView.NOTE, id: 'rules', body: companyRulesView.rulesList(rulesOf(model), { kept }) });
+    return panel({ title: companyRulesView.TITLE, note: companyRulesView.NOTE, id: 'rules', body: companyRulesView.rulesList(rulesOf(model, now), { kept }) });
 }
 
 // ── API ────────────────────────────────────────────────────
