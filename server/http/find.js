@@ -22,6 +22,10 @@ const ovServe = require('openvibe-shared/serve');
 const PATH = '/search/find';
 const PROFILE = /^[a-z][a-z0-9_]{0,39}$/;
 const PHOTO = /^data:image\/[a-z0-9.+-]+;base64,/i;
+// The largest body this route reads: the box takes a photo of up to 5 MiB, which is 6.67 MiB as base64 in its JSON; the
+// rest is room for the link or words. nginx's location = /search/find (deploy/nginx/openvibe.exchange.conf) carries the
+// same cap as client_max_body_size 7500k, so a photo the box accepts reaches this route instead of a 413 at the edge.
+const BODY_MAX = 7500 * 1024;
 const text = (v, max) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : undefined);
 
 /** The find request from the box's body: only its own four fields, each its type, or null when it gives nothing to find. */
@@ -57,7 +61,7 @@ function createFindRoutes({ config, fetchImpl = globalThis.fetch }) {
         if (!sameOrigin(req, config.baseUrl)) return res.sendStatus(403);
         return next();
     };
-    r.post(PATH, gate, express.json({ limit: '7500kb' }), async (req, res) => {
+    r.post(PATH, gate, express.json({ limit: BODY_MAX }), async (req, res) => {
         const input = findInput(req.body);
         if (!input) return fail(res, 400, 'Give a link, a few words or a photo.');
         // Left while the body (a photo) was still coming: the close came before anyone listened, so nothing is started.
@@ -93,4 +97,4 @@ function createFindRoutes({ config, fetchImpl = globalThis.fetch }) {
     return r;
 }
 
-module.exports = { createFindRoutes, findInput, findHead, PATH };
+module.exports = { createFindRoutes, findInput, findHead, PATH, BODY_MAX };

@@ -6,7 +6,9 @@
 const assert = require('node:assert/strict');
 const express = require('express');
 const { load } = require('../server/config');
-const { createFindRoutes, findInput, findHead } = require('../server/http/find');
+const { createFindRoutes, findInput, findHead, PATH, BODY_MAX } = require('../server/http/find');
+const ingress = require('./helpers/ingress');
+const box = require('openvibe-shared/ov-find');
 const views = require('../server/views/search');
 const { createFindFake } = require('openvibe-sdk/find');
 
@@ -159,4 +161,42 @@ const waitFor = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new
         } finally { server.close(); }
     }
     console.log('  ✓ leaving or the time limit hangs up on AI; a late answer is a 504, not a result');
+
+    // photo-through-ingress: a photo the box accepts (up to 5 MiB) goes through the checked-in nginx to this route and to
+    // one Find call. The site's 128k cap stays on everything else; /search/find has the route's own cap, and only that.
+    {
+        const PHOTO_MAX = 5 * 1024 * 1024;   // Shared ov-find.js: a bigger photo is refused in the box, never sent
+        const photo = (bytes) => { const b = Buffer.alloc(bytes, 0x5a); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; return `data:image/jpeg;base64,${b.toString('base64')}`; };
+        const bodyOf = (bytes) => JSON.stringify(box.inputOf({ text: 'what is this', image: photo(bytes) }));
+        assert.equal(ingress.locationFor(ingress.siteServer(), PATH).mod, '=', 'Find has its own location');
+        assert.equal(ingress.bodyCap(PATH), BODY_MAX, 'nginx takes the body the route reads');
+        assert.ok(Buffer.byteLength(bodyOf(PHOTO_MAX)) <= BODY_MAX, 'the largest photo the box sends fits');
+        assert.equal(ingress.bodyCap('/api/v1/models'), 128 * 1024, 'the API keeps its own cap');
+        assert.equal(ingress.bodyCap('/search'), 128 * 1024, 'the search form keeps the site cap');
+        assert.equal(ingress.bodyCap('/search/find/x'), 128 * 1024, 'only the exact path takes the bigger body');
+
+        const on = app({ upstream: async () => json(200, answer) });
+        const { server } = await listen(on.app);
+        const edge = await ingress.front(server);
+        const url = `http://127.0.0.1:${edge.address().port}${PATH}`;
+        const send = (body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body, signal: AbortSignal.timeout(8000) });
+        try {
+            for (const kib of [95, 96, 97]) {
+                const before = on.calls.length;
+                const r = await send(bodyOf(kib * 1024));
+                assert.equal(r.status, 200, `a ${kib} KiB photo is answered, not refused at the edge`);
+                assert.equal((await r.json()).things[0].name, answer.things[0].name);
+                assert.equal(on.calls.length - before, 1, `a ${kib} KiB photo is one Find call`);
+                assert.equal(on.calls[on.calls.length - 1].body.image.data_url, photo(kib * 1024), 'the photo reaches Find whole');
+            }
+            const before = on.calls.length;
+            assert.equal((await send(bodyOf(PHOTO_MAX))).status, 200, 'the largest photo the box takes is answered');
+            assert.equal(on.calls.length - before, 1);
+            // Bigger than anything the box sends: refused at the edge, and Find is never called.
+            const huge = JSON.stringify({ image: { data_url: 'data:image/jpeg;base64,' + 'A'.repeat(BODY_MAX) } });
+            assert.equal((await send(huge)).status, 413);
+            assert.equal(on.calls.length - before, 1);
+        } finally { edge.close(); server.close(); }
+    }
+    console.log('  ✓ photo through the ingress: 95, 96, 97 KiB and 5 MiB photos each reach one Find call; bigger is a 413 at the edge');
 })().catch((err) => { console.error(err); process.exitCode = 1; });
