@@ -27,6 +27,19 @@ const inOut = (price) => (price ? `${money(price.in)} in · ${money(price.out)} 
 const ms = (n) => (n == null ? '–' : n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`);
 const pct = (n) => (n == null ? '–' : `${(n * 100).toFixed(1)}%`);
 
+// The catalogue can outlive a provider pause. Use the page clock and never echo unparsed text.
+function offerUptime(o, now, empty = '–') {
+    const value = o.paused_until;
+    if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(value)) {
+        const end = Date.parse(value), day = value.slice(0, 10);
+        if (end > now && new Date(day).toISOString().slice(0, 10) === day) {
+            const stamp = new Date(end).toISOString().slice(0, 19).replace('T', ' ').replace(/:00$/, '');
+            return `Paused until ${stamp} UTC`;
+        }
+    }
+    return o.uptime == null ? empty : pct(o.uptime);
+}
+
 /**
  * The refusal rate of an offer, with the day it was measured. The rate is a share of the published probe set
  * (OpenVibe.AI measures it), and a number without its date would look current when it may be weeks old, so
@@ -484,7 +497,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
         best ? [money(best.price.out), 'cheapest out, per M'] : null,
         model.context ? [count(model.context), 'context, tokens'] : null,
         best ? [ms(best.speed.p50_ms), `first answer, ${windowShort(window).toLowerCase()} so far`] : null,
-        best ? [pct(best.uptime), `uptime, ${windowShort(window).toLowerCase()} so far`] : null,
+        best ? [offerUptime(best, now), `uptime, ${windowShort(window).toLowerCase()} so far`] : null,
     ].filter(Boolean);
 
     const columns = [
@@ -520,7 +533,7 @@ function modelPage({ model, viewer, result = null, problem = null, text = '', ad
                     + (freeAllowanceOf(o) ? `<br><small>${esc(freeAllowanceOf(o))}</small>` : '')),
             speed: `${ms(o.speed.p50_ms)} <small>p50</small> · ${ms(o.speed.p95_ms)} <small>p95</small>`,
             first: o.speed && o.speed.ttft_ms != null ? ms(o.speed.ttft_ms) : '–',
-            uptime: o.uptime == null ? '–' : pct(o.uptime),
+            uptime: offerUptime(o, now),
             errors: o.error_rate == null ? '–' : pct(o.error_rate),
             privacy: `${privacyCell(p)}${refuses ? `<br><small>${esc(refuses)}</small>` : ''}${latencyOf(o) ? `<br><small>${esc(latencyOf(o))} only</small>` : ''}` || '–',
             policy: policyText(o.data_policy),
@@ -1124,14 +1137,14 @@ function changelogBody(changes) {
     return `<p class="ex-muted">Between ${esc(changes.from)} and ${esc(changes.to)}, from the daily catalogue snapshot.</p>${body}`;
 }
 
-function statusPage({ catalog, usage, changes = null, window = '7d' }) {
+function statusPage({ catalog, usage, changes = null, window = '7d', now = Date.now() }) {
     const offers = chatModels(catalog).flatMap((m) => m.offers.map((o) => ({ m, o })));
     offers.sort((a, b) => (requestsOf(b.o) || 0) - (requestsOf(a.o) || 0));
     const rows = offers.slice(0, 40).map(({ m, o }) => ({
         model: `<a href="${hrefOf(m)}">${esc(m.name)}</a>`,
         provider: esc(providerLabel(o)),
         status: statusCell(o),
-        uptime: o.uptime == null ? '<span class="ex-muted">no traffic</span>' : pct(o.uptime),
+        uptime: offerUptime(o, now, '<span class="ex-muted">no traffic</span>'),
         traffic: count(requestsOf(o)),
         speed: o.speed.p95_ms == null ? '–' : ms(o.speed.p95_ms),
         updated: o.updated_at ? String(o.updated_at).slice(0, 10) : '–',
