@@ -26,6 +26,7 @@ const QUALITY_KINDS = Object.freeze([
 
 const { rightsOf } = require('./offer-rights');
 const { freeNow } = require('./free-now');
+const { rulesOf } = require('./company-rules');
 
 const NOT_CHAT = new Set(['embedding', 'embeddings', 'stt', 'asr', 'tts', 'speech', 'image', 'images', 'rerank', 'moderation']);
 const KIND = 'ai.models';
@@ -552,7 +553,7 @@ function createCompare({ s, ai, bench, config = {}, now = () => Date.now(), log 
             {
                 name: 'OpenVibe.AI catalog', service: 'OpenVibe.AI', url: `${config.ai && config.ai.url ? config.ai.url : 'https://ai.openvibe.services'}/api/v1/exchange/catalog`,
                 read_at: iso(catalog && catalog.generated_at) || new Date(now()).toISOString(),
-                fields: ['price', 'speed', 'uptime', 'requests', 'privacy', 'tier', 'context'],
+                fields: ['price', 'speed', 'uptime', 'requests', 'privacy', 'tier', 'context', 'company rules'],
             },
             {
                 name: 'OpenVibe.Bench boards', service: 'OpenVibe.Bench', url: `${config.bench && config.bench.url ? config.bench.url : 'https://openvibe.compare'}/api/v1/boards`,
@@ -569,6 +570,7 @@ function createCompare({ s, ai, bench, config = {}, now = () => Date.now(), log 
         quality: 'OpenVibe.Bench Elo from public pairwise or graded rounds, weighted by judged games. A model with no judged games has no score, and the row says why. Intervals are per board.',
         privacy: 'The privacy label and the provider’s data policy exactly as AI’s catalog records them. Where the label is only “anonymized”, the company’s own sentence from AI’s list of AI companies says what it does with what you send. “Not stated” and “not read yet” are not guesses.',
         tier: 'First-party (OpenVibe’s own capacity), community (a person’s machine), authorized wholesale, free, or third-party, from the offer’s access: an offer with no resale agreement on file is third-party and not sold, and never sets the cheapest price.',
+        rules: 'The rules the company that makes the model sets on it (age, places, business or private, what it may not be used for, whose key), as AI’s catalog carries them. A line counts only with its own page and the day it was read; any other says “Not checked yet”.',
         versions: 'Versions are the same model line (the name without its version numbers). Each row is compared with the one before it on price, speed, context and Bench Elo. An Elo move whose intervals overlap is not called a change.',
         unavailable: 'When AI or Bench cannot be read, the field says it is unavailable and shows no figure.',
     };
@@ -635,6 +637,8 @@ function createCompare({ s, ai, bench, config = {}, now = () => Date.now(), log 
             model: summary,
             offers,
             quality: { ...summary.quality, by_benchmark: summary.quality.by_benchmark },
+            // Read on this request's clock: a line dated after today is not shown, and an AI with no `rules` says so.
+            rules: rulesOf(found, now()),
             versions: lineage,
             alternatives,
             method,

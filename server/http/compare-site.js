@@ -14,6 +14,7 @@ const seo = require('openvibe-shared/seo');
 const { asyncRouter } = require('./router');
 const { send } = require('../render/layout');
 const { esc, raw } = require('../render/html');
+const companyRules = require('../views/company-rules');
 
 const SITE = Object.freeze({
     name: 'OpenVibe.Compare',
@@ -236,6 +237,9 @@ ${kit.section({ title: 'Sources', body: sourceList(list.sources) })}
                 privacy: `${privacyText(o.privacy, o.company_says)}<br><span class="ovk-muted">${policyText(o.data_policy)}</span>`,
                 measured: day(o.measured_at) || '–',
             }));
+            // What is kept or trained on: each offer's own data policy, beside the company's rules.
+            const kept = out.offers.length
+                ? `<ul class="ex-rules-list">${out.offers.map((o) => `<li><b>${esc(o.provider_name)}</b>: ${policyText(o.data_policy)}</li>`).join('')}</ul>` : '';
             const qualityRows = (m.quality.by_benchmark || []).map((b) => ({
                 board: esc(b.name),
                 elo: b.elo == null ? '–' : String(b.elo),
@@ -272,6 +276,7 @@ ${kit.section({ title: 'Every offer that serves it', count: offers.length, note:
                 ],
                 rows: offers, label: `Offers for ${m.name}`,
             }) })}
+${kit.section({ title: companyRules.TITLE, note: companyRules.NOTE, id: 'rules', body: companyRules.rulesList(out.rules, { kept }) })}
 ${kit.section({ title: 'Bench quality', note: `Read from OpenVibe.Bench on ${day(m.quality.read_at) || '–'}. Elo is shown with its own interval per board; a pooled score is not a new interval.`, body: qualityRows.length ? kit.table({
                 columns: [
                     { key: 'board', label: 'Board', primary: true },
@@ -455,6 +460,7 @@ ${kit.section({ title: 'Price', body: `<p class="ovk-prose">${esc(compare.method
 ${kit.section({ title: 'Speed and latency', body: `<p class="ovk-prose">${esc(compare.method.speed)}</p>` })}
 ${kit.section({ title: 'Quality', body: `<p class="ovk-prose">${esc(compare.method.quality)}</p>` })}
 ${kit.section({ title: 'Privacy and tier', body: `<p class="ovk-prose">${esc(compare.method.privacy)}</p><p class="ovk-prose">${esc(compare.method.tier)}</p>` })}
+${kit.section({ title: companyRules.TITLE, body: `<p class="ovk-prose">${esc(compare.method.rules)}</p>` })}
 ${kit.section({ title: 'Versions', body: `<p class="ovk-prose">${esc(compare.method.versions)}</p>` })}
 ${kit.section({ title: 'When a source cannot be read', body: `<p class="ovk-prose">${esc(compare.method.unavailable)}</p>` })}
 ${kit.section({ title: 'A reader’s remark', body: `<p class="ovk-prose">Any remark on a comparison can become a pending benchmark case. It is stored with the models it names, the criterion it questions and an optional link. The owner reads the queue; only an accepted case is turned into a Bench task. A remark is never a result and never runs by itself.</p>` })}
