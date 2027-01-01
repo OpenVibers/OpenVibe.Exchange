@@ -22,8 +22,9 @@ assert.strictEqual(scripts.length, 1, 'the head carries one look-boot script');
 const BOOT = new vm.Script(scripts[0]);
 
 const DAY = 86400000;
+const NOW = Date.now();   // one clock for every stamp below, so a tie between two stamps is a tie
 const colours = (accent, bg) => KEYS.map((k) => (k === '--accent' ? accent : k === '--bg-primary' ? bg : ''));
-const SAVED = { k: colours('#4455ff', '#101020'), a: { 'data-theme': 'midnight', 'data-theme-mode': 'dark', 'data-ov-colors': 'cb-safe' }, ts: '1.12', u: 0, at: Date.now() - DAY };
+const SAVED = { k: colours('#4455ff', '#101020'), a: { 'data-theme': 'midnight', 'data-theme-mode': 'dark', 'data-ov-colors': 'cb-safe' }, ts: '1.12', u: 0, at: NOW - DAY };
 const token = (rec) => Buffer.from(JSON.stringify(rec)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const look = ({ ta = 0, da = 0, ts = '', a = { 'data-theme': 'forest', 'data-theme-mode': 'dark', 'data-ov-colors': 'default' } } = {}) =>
     token({ v: 1, d: {}, da, t: 'forest', c: 0, ta, p: { k: colours('#3fae6a', '#0f1a14'), a, ts, u: 0, at: Date.now() } });
@@ -78,7 +79,7 @@ for (const from of ['https://openvibe.ai/', 'https://openvibe.xyz/', 'https://ww
 
 // 3. Freshness: each stamp compared separately, as theme-loader.js's adoptLook compares them.
 {
-    const now = Date.now();
+    const now = NOW;
     const here = (themeAt, displayAt) => ({ ov_paint: SAVED, ov_theme: { id: 'midnight', at: themeAt }, ...(displayAt ? { ov_display: { scheme: 'auto', at: displayAt } } : {}) });
     const from = 'https://openvibe.live/';
     assert.deepStrictEqual(paint(boot({ query: `ov_look=${look({ ta: now - 7 * DAY })}`, referrer: from, storage: here(now - DAY) })), OWN,
@@ -121,7 +122,7 @@ for (const from of ['https://openvibe.ai/', 'https://openvibe.xyz/', 'https://ww
     assert.deepStrictEqual(later, [], 'no later synchronous painter in the head');
     const FIRST = new vm.Script(fs.readFileSync(require.resolve('openvibe-shared/theme-first'), 'utf8'));
     const whole = { scripts: [BOOT, FIRST] };
-    const now = Date.now(), from = 'https://openvibe.live/';
+    const now = NOW, from = 'https://openvibe.live/';
     const here = { ov_paint: SAVED, ov_theme: { id: 'midnight', at: now - DAY }, ov_display: { scheme: 'manual', text: '112', colors: 'cb-safe', at: now - DAY } };
     const carried = (o) => `ov_look=${look({ ...o, a: { 'data-theme': 'forest', 'data-theme-mode': 'dark', 'data-ov-colors': 'default', 'data-ov-text': '125' } })}`;
     const read = (href) => JSON.parse(Buffer.from(new URL(href).searchParams.get('ov_look').replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
@@ -155,6 +156,31 @@ for (const from of ['https://openvibe.ai/', 'https://openvibe.xyz/', 'https://ww
     {   // A link from outside the catalogue: theme-first.js finds no ?ov_look= and paints the saved look too.
         const r = boot({ query: carried({ ta: now, da: now, ts: '1.25' }), referrer: 'https://openvibe.ai/', storage: here, ...whole });
         assert.deepStrictEqual([paint(r), r.attrs['data-theme'], r.ts], [OWN, 'midnight', '1.12'], 'whole head: an uncatalogued site\'s look never paints');
+    }
+    {   // look-boot::whole-head-no-paint: no ov_paint (cleared, or theme-loader.js's deferred paint cache never ran), the
+        // display chosen here (112, cb-safe) newer than the link's, a newer carried Forest. theme-loader.js keeps this
+        // browser's display (ov_display), so the head paints it too, not the link's 1.25.
+        const { ov_paint: _saved, ...noPaint } = here;
+        const query = carried({ ta: now, da: now - 7 * DAY, ts: '1.25' });
+        const stale = (at) => ({ ...here, ov_paint: { ...SAVED, ts: '1.25', a: { ...SAVED.a, 'data-ov-text': '125', 'data-ov-colors': 'default' }, at } });
+        for (const [name, storage] of [['no saved paint', noPaint], ['a saved paint older than the display chosen here', stale(now - 2 * DAY)],
+            ['a saved paint 1 ms older than the display chosen here', stale(now - DAY - 1)]]) {
+            for (const [how, run] of [['boot', {}], ['whole head', whole]]) {
+                const r = boot({ query, referrer: from, storage, ...run });
+                assert.deepStrictEqual([paint(r), r.attrs['data-theme']], [CARRIED, 'forest'], `${how}, ${name}: the carried Forest theme`);
+                assert.strictEqual(r.ts, '1.12', `${how}, ${name}: the text scale in ov_display, not the link's or the old paint's 1.25`);
+                assert.strictEqual(r.attrs['data-ov-text'], '112', `${how}, ${name}: and its text attribute`);
+                assert.strictEqual(r.attrs['data-ov-colors'], 'cb-safe', `${how}, ${name}: the display colours in ov_display`);
+                assert.strictEqual(read(r.href).d, undefined, `${how}, ${name}: no display theme-loader.js would refuse`);
+            }
+        }
+        // A display at its defaults (text 100): no scale and no text attribute, as theme-loader.js's applyDisplay sets.
+        const plain = boot({ query, referrer: from, storage: { ...noPaint, ov_display: { scheme: 'manual', text: '100', at: now - DAY } }, ...whole });
+        assert.deepStrictEqual([paint(plain), plain.ts, plain.attrs['data-ov-text'], plain.attrs['data-ov-colors']], [CARRIED, null, undefined, undefined],
+            'whole head, no saved paint, default display: Forest at the default scale');
+        // A newer carried display with no saved paint is still the link's (theme-loader.js adopts it).
+        const newer = boot({ query: carried({ ta: now, da: now, ts: '1.25' }), referrer: from, storage: noPaint, ...whole });
+        assert.deepStrictEqual([paint(newer), newer.ts], [CARRIED, '1.25'], 'whole head, no saved paint, newer carried display: 1.25');
     }
     {   // A first visit, nothing chosen here: the carried look, whole.
         const r = boot({ query: carried({ ta: now, da: now, ts: '1.25' }), referrer: from, ...whole });
