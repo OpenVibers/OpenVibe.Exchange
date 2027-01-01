@@ -14,7 +14,10 @@
  *   - each stamp is compared as theme-loader.js's adoptLook compares it, separately (ta against ov_theme.at, da
  *     against ov_display.at): the first paint takes the theme half from whichever theme stamp is newer and the
  *     display half from whichever display stamp is newer, so it is already the look theme-loader.js settles on
- *     instead of a saved paint it replaces a moment later (the page flashing twice).
+ *     instead of a saved paint it replaces a moment later (the page flashing twice);
+ *   - that merged record replaces the link's own paint record in ?ov_look=, so Shared's theme-first.js, which runs after
+ *     this in <head> and repaints from the link, ends the synchronous head on the same look (a theme from the link with
+ *     the text scale chosen here stays 1.12 throughout, not 1.25 until theme-loader.js restores it).
  * The token order (KEYS) and the colour rule are the shared module's, so the two cannot drift.
  */
 const fs = require('fs');
@@ -48,7 +51,13 @@ const BOOT = `(function(){try{var d=document.documentElement,K=${JSON.stringify(
     // of being refused here and adopted by theme-loader.js a moment later.
     + `if(m&&m[1].length<4000){var L=JSON.parse(atob(decodeURIComponent(m[1]).replace(/-/g,'+').replace(/_/g,'/')));`
     + `if(L&&L.v===1&&L.p){var now=Date.now(),O=null,c=function(n){n=Number(n)||0;return n>now+6e4?now:n},at=function(k){try{var o=JSON.parse(S.getItem(k)||'null');return o&&Number(o.at)>0?Number(o.at):0}catch(e){return 0}};try{O=JSON.parse(S.getItem('ov_paint')||'null')}catch(e){}`
-    + `ta=c(L.ta),da=c(L.da),lt=at('ov_theme'),ld=at('ov_display'),T=ta>lt||(!O&&!lt)?L.p:O,D=da>ld||(!O&&!ld)?L.p:O;if(T&&!D)D=T;if(T&&D){P={k:T.k,a:{},ts:D.ts||'',u:T.u||0};for(var q=0;q<N.length;q++){var v=(q<4?T:D).a||{};if(typeof v[N[q]]==='string')P.a[N[q]]=v[N[q]]}}}}`
+    + `var ta=c(L.ta),da=c(L.da),lt=at('ov_theme'),ld=at('ov_display'),T=ta>lt||(!O&&!lt)?L.p:O,D=da>ld||(!O&&!ld)?L.p:O;if(T&&!D)D=T;if(T&&D){P={k:T.k,a:{},ts:D.ts||'',u:T.u||0};if(T.m)P.m=T.m;if(T.o)P.o=T.o;if(T.f===0&&D.f===0)P.f=0;for(var q=0;q<N.length;q++){var v=(q<4?T:D).a||{};if(typeof v[N[q]]==='string')P.a[N[q]]=v[N[q]]}`
+    // Shared's theme-first.js runs after this in <head> and repaints from the link's own paint record (?ov_look=), which
+    // would end the synchronous head on the carried look again. The link's record becomes this one, so theme-first.js
+    // paints the same look; its display settings (d) go when theme-loader.js will not adopt them (da not newer), so
+    // theme-first.js reads this browser's own, as theme-loader.js does. What theme-loader.js adopts is unchanged: the
+    // stamps, ids and display are the link's, and p.k is read only for a newer carried theme, which is p's theme half.
+    + `try{L.p=P;if(!(da>ld))delete L.d;var w=btoa(JSON.stringify(L)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');if(w.length<4000){var r=new URL(location.href);history.replaceState(history.state,'',r.pathname+r.search.replace(m[0],m[0].charAt(0)+'ov_look='+w)+r.hash)}}catch(e){}}}}`
     + `if(!P)P=JSON.parse(S.getItem('ov_paint')||'null');if(!P||!P.k||!P.k.length)return;var A=P.a&&typeof P.a==='object'?P.a:{};if(A['data-ov-season']&&P.u&&Date.now()>P.u)return;`
     + `for(var j=0;j<K.length;j++){var v=String(P.k[j]||'');if(v&&ok.test(v))d.style.setProperty(K[j],v)}`
     + `for(var n=0;n<N.length;n++){var a=A[N[n]];if(typeof a==='string'&&/^[a-z0-9-]{1,40}$/.test(a))d.setAttribute(N[n],a)}`
