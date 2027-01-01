@@ -11,8 +11,10 @@
  *   - a carried look counts only from a site in OpenVibe's catalogue (openvibe-shared/crawl-sites.json) or a subdomain
  *     of one; from anywhere else ?ov_look= is taken off the address before theme-loader.js can adopt it;
  *   - only the paint attributes theme-loader.js itself records (PAINT_ATTRS) are set;
- *   - a carried look paints only when nothing chosen here is newer than it (the same `at` stamps theme-loader.js
- *     compares), and when equal only if this browser has painted nothing here yet.
+ *   - each stamp is compared as theme-loader.js's adoptLook compares it, separately (ta against ov_theme.at, da
+ *     against ov_display.at): the first paint takes the theme half from whichever theme stamp is newer and the
+ *     display half from whichever display stamp is newer, so it is already the look theme-loader.js settles on
+ *     instead of a saved paint it replaces a moment later (the page flashing twice).
  * The token order (KEYS) and the colour rule are the shared module's, so the two cannot drift.
  */
 const fs = require('fs');
@@ -38,11 +40,15 @@ const BOOT = `(function(){try{var d=document.documentElement,K=${JSON.stringify(
     + `for(var i=0;i<H.length;i++)if(f===H[i]||(f.length>H[i].length&&f.slice(-H[i].length-1)==='.'+H[i]))t=true;`
     + `if(!t){m=null;try{var u=new URL(location.href);u.searchParams.delete('ov_look');history.replaceState(history.state,'',u.pathname+u.search+u.hash)}catch(e){}}}`
     + `var S=localStorage;`
-    // A carried look paints only when nothing chosen here is newer (theme-loader.js's adoptLook: ta vs ov_theme.at,
-    // da vs ov_display.at, a stamp from the future read as now), and when equal only if nothing was painted here.
+    // Each stamp as theme-loader.js's adoptLook compares it, separately (ta vs ov_theme.at, da vs ov_display.at,
+    // strict >, a stamp from the future read as now): the paint's theme half (colours, theme/season attributes,
+    // season end) comes from the newer theme, its display half (the other attributes, text scale) from the newer
+    // display, the saved paint here otherwise, and the carried half where nothing was chosen here — so a carried
+    // theme newer than the theme here paints at once even when the display here is newer (and vice versa), instead
+    // of being refused here and adopted by theme-loader.js a moment later.
     + `if(m&&m[1].length<4000){var L=JSON.parse(atob(decodeURIComponent(m[1]).replace(/-/g,'+').replace(/_/g,'/')));`
-    + `if(L&&L.v===1&&L.p){var now=Date.now(),c=function(n){n=Number(n)||0;return n>now+6e4?now:n},at=function(k){try{var o=JSON.parse(S.getItem(k)||'null');return o&&Number(o.at)>0?Number(o.at):0}catch(e){return 0}},`
-    + `ta=c(L.ta),da=c(L.da),lt=at('ov_theme'),ld=at('ov_display');if(ta>=lt&&da>=ld&&(ta>lt||da>ld||!S.getItem('ov_paint')))P=L.p}}`
+    + `if(L&&L.v===1&&L.p){var now=Date.now(),O=null,c=function(n){n=Number(n)||0;return n>now+6e4?now:n},at=function(k){try{var o=JSON.parse(S.getItem(k)||'null');return o&&Number(o.at)>0?Number(o.at):0}catch(e){return 0}};try{O=JSON.parse(S.getItem('ov_paint')||'null')}catch(e){}`
+    + `ta=c(L.ta),da=c(L.da),lt=at('ov_theme'),ld=at('ov_display'),T=ta>lt||(!O&&!lt)?L.p:O,D=da>ld||(!O&&!ld)?L.p:O;if(T&&!D)D=T;if(T&&D){P={k:T.k,a:{},ts:D.ts||'',u:T.u||0};for(var q=0;q<N.length;q++){var v=(q<4?T:D).a||{};if(typeof v[N[q]]==='string')P.a[N[q]]=v[N[q]]}}}}`
     + `if(!P)P=JSON.parse(S.getItem('ov_paint')||'null');if(!P||!P.k||!P.k.length)return;var A=P.a&&typeof P.a==='object'?P.a:{};if(A['data-ov-season']&&P.u&&Date.now()>P.u)return;`
     + `for(var j=0;j<K.length;j++){var v=String(P.k[j]||'');if(v&&ok.test(v))d.style.setProperty(K[j],v)}`
     + `for(var n=0;n<N.length;n++){var a=A[N[n]];if(typeof a==='string'&&/^[a-z0-9-]{1,40}$/.test(a))d.setAttribute(N[n],a)}`
