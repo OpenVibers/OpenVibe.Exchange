@@ -5,9 +5,12 @@
  *   - a new chat, a new group and a chat made before the choice existed stay written: Chat's voice is never asked;
  *   - the old form field (`speak=1`, preselected on the page before this) does not turn the voice on;
  *   - turning it on in one chat reads that chat's answers aloud and no other chat's; turning it off stops it;
- *   - a choice taken back while the answer is written or spoken is honoured: no call, or no sound kept.
+ *   - a choice taken back while the answer is written or spoken is honoured: no call, or no sound kept;
+ *   - the previous release, which reads only `speak`, keeps every chat written that was not turned on here.
  */
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const { boot, check, done } = require('./helpers/boot');
 const { createFakeAi } = require('./helpers/ai');
 const { createFakeActor } = require('./helpers/actor');
@@ -173,6 +176,34 @@ const { createFakeActor } = require('./helpers/actor');
             await t.get('/talk/group/' + groupId + '/send', { as: alice, form: { text: 'Both of you' } });
             duringSpeak = null;
             assert.strictEqual(ttsCalls.length, 1, 'the voice is asked for the first answer only');
+        });
+        // The previous release, beside this one (the switch-over, a rollback in the N-1 window), decides by `speak`
+        // alone: it read a chat aloud whenever `speak !== false` (server/http/companions.js before plan 156).
+        const previousReleaseSpeaks = (row) => row.speak !== false;
+        const rowOf = async (table, id) => t.ctx.s.db.prepare('SELECT speak, voice_consent_at FROM ' + table + ' WHERE id = ?').get(id);
+
+        await check('the previous release beside this one keeps a chat and a group made here written', async () => {
+            const fresh = await newChat('ada');
+            assert.strictEqual(previousReleaseSpeaks(await rowOf('exchange_companion_chats', fresh)), false, 'a new chat is written in the previous release too');
+            const body = 'title=Pair&mode=round_robin&turns=1&members=' + encodeURIComponent(ada.id) + '&members=' + encodeURIComponent(brenda.id);
+            const made = await t.get('/groups/new', { as: alice, method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
+            const pair = String(made.headers.get('location')).split('/').pop();
+            assert.strictEqual(previousReleaseSpeaks(await rowOf('exchange_group_chats', pair)), false, 'a new group is written in the previous release too');
+            await t.get('/talk/group/' + pair + '/settings', { as: alice, form: { mode: 'round_robin', turns: '1', read_aloud: 'on' } });
+            assert.strictEqual(previousReleaseSpeaks(await rowOf('exchange_group_chats', pair)), true, 'a yes given here is a yes there');
+        });
+
+        await check('a chat and a group made before this change: written in both releases, a yes given since kept', async () => {
+            const old = await newChat('ada');
+            const chosen = await newChat('ada');
+            await t.ctx.s.db.prepare('UPDATE exchange_companion_chats SET speak = true, voice_consent_at = NULL WHERE id = ?').run(old);
+            await t.ctx.s.db.prepare('UPDATE exchange_companion_chats SET speak = true, voice_consent_at = now() WHERE id = ?').run(chosen);
+            await t.ctx.s.db.prepare('UPDATE exchange_group_chats SET speak = true, voice_consent_at = NULL WHERE id = ?').run(groupId);
+            await t.asOwner(fs.readFileSync(path.join(__dirname, '..', 'migrations', '0018_voice_written_default.sql'), 'utf8'));
+            assert.strictEqual(previousReleaseSpeaks(await rowOf('exchange_companion_chats', old)), false, 'an old chat nobody turned on is written');
+            assert.strictEqual(previousReleaseSpeaks(await rowOf('exchange_group_chats', groupId)), false, 'an old group nobody turned on is written');
+            const kept = await rowOf('exchange_companion_chats', chosen);
+            assert.ok(kept.voice_consent_at && previousReleaseSpeaks(kept), 'a chat turned on keeps its yes');
         });
     } finally {
         await t.close();
