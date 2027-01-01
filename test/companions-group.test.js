@@ -140,7 +140,7 @@ const { createFakeActor } = require('./helpers/actor');
         });
 
         await check('the one named answers, and only the one named', async () => {
-            await t.get('/talk/group/' + groupId + '/settings', { as: alice, form: { mode: 'named', turns: '1', speak: '1' } });
+            await t.get('/talk/group/' + groupId + '/settings', { as: alice, form: { mode: 'named', turns: '1', read_aloud: 'on' } });
             actor.turns.length = 0;
             const sent = await t.get('/talk/group/' + groupId + '/send', { as: alice, form: { text: 'Brenda, what do you think?' } });
             assert.strictEqual(sent.status, 303);
@@ -156,7 +156,7 @@ const { createFakeActor } = require('./helpers/actor');
             chatId = String(talk.headers.get('location')).split('/').pop();
             ttsCalls.length = 0;
             const voiceToken = t.network.userToken(alice);
-            const sent = await t.get('/talk/' + chatId + '/send', { as: alice, cookie: `exchange_at=${voiceToken}`, form: { text: 'Hello Ada' } });
+            const sent = await t.get('/talk/' + chatId + '/send', { as: alice, cookie: `exchange_at=${voiceToken}`, form: { text: 'Hello Ada', read_aloud: 'on' } });
             assert.strictEqual(sent.status, 303);
             assert.strictEqual(ttsCalls.length, 1, 'the answer is read aloud exactly once');
             assert.strictEqual(ttsCalls[0].body.voice, 'gary', 'in the voice the card names');

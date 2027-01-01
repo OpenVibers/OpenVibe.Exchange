@@ -12,6 +12,8 @@
  * What is shared: the conversation itself - every character hears what the others said.
  */
 
+const { voiceSet } = require('./voice');
+
 const MODES = ['named', 'round_robin', 'free'];
 const MIN_MEMBERS = 2;
 const MAX_MEMBERS = 5;
@@ -138,10 +140,13 @@ function createGroupStore(s) {
         const values = [];
         for (const f of ['model', 'preset', 'temperature', 'context_size', 'persona', 'title', 'mode', 'turns', 'speak']) {
             if (!(f in next)) continue;
+            if (f === 'speak') {
+                voiceSet(sets, values, next[f]);
+                continue;
+            }
             sets.push(f + ' = ?');
             if (f === 'temperature' || f === 'turns') values.push(next[f] == null || next[f] === '' ? null : Number(next[f]));
             else if (f === 'context_size') values.push(next[f] == null || next[f] === '' ? null : Number(next[f]));
-            else if (f === 'speak') values.push(next[f] === false || next[f] === '0' ? false : true);
             else if (f === 'mode') values.push(MODES.includes(next[f]) ? next[f] : 'round_robin');
             else values.push(next[f] == null ? null : String(next[f]).slice(0, 2000));
         }

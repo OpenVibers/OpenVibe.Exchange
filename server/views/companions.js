@@ -130,7 +130,7 @@ function characterPage({ card, tags = [], viewer = null, mine = false, problem =
         + section('First message', card.first_message)
         + section('Example dialogue', card.example_dialogue)
         + (card.model ? '<p class="ex-companion-model">Works best on <b>' + esc(card.model) + '</b>. You can pick any model or preset when you talk.</p>' : '')
-        + (card.voice ? '<p class="ex-companion-voice">Speaks in the voice <b>' + esc(card.voice) + '</b>: its answers are read aloud in it.</p>' : '')
+        + (card.voice ? '<p class="ex-companion-voice">Speaks in the voice <b>' + esc(card.voice) + '</b> when you turn the voice on in a chat.</p>' : '')
         + '<p class="ex-companion-meta">' + remixes + ' remix' + (remixes === 1 ? '' : 'es') + exportLinks(card, { mine, allowRemix }) + '</p>'
         + '</article></div>';
 }
@@ -186,7 +186,7 @@ function cardForm({ card = null, action = '/companions/new', title = 'Make a cha
         + field('avatar_url', 'Avatar image URL (optional)', c.avatar_url, 'maxlength="400"')
         + field('model', 'Model this card recommends (optional)', c.model, 'maxlength="120"')
         + field('voice', 'Voice (optional)', c.voice, 'maxlength="120" placeholder="the voice this character speaks in"')
-        + '<p class="ex-hint">A voice is a voice id of OpenVibe.Chat (for example <b>gary</b>). When the card names one, its answers are read aloud in it.</p>'
+        + '<p class="ex-hint">A voice is a voice id of OpenVibe.Chat (for example <b>gary</b>). When the card names one, its answers can be read aloud in it, in each chat where the person turns the voice on.</p>'
         + '<label class="ex-label" for="ex-import">Import a card instead (JSON or PNG)</label>'
         + '<input id="ex-import" type="file" name="import" accept=".json,.png,application/json,image/png">'
         + '<button type="submit" class="ex-btn ex-btn-primary">Save the card</button>'
