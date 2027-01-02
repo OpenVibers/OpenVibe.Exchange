@@ -7,6 +7,8 @@
  * chat id from another account finds nothing. The gallery is the one public read, and it says public only.
  */
 
+const { voiceSet } = require('./voice');
+
 const SORTS = { new: 'new', week: 'week', remixed: 'remixed' };
 
 function createCharacterStore(s) {
@@ -289,10 +291,13 @@ function createCompanionChatStore(s) {
         const values = [];
         for (const f of ['model', 'preset', 'temperature', 'context_size', 'persona', 'title', 'speak']) {
             if (!(f in next)) continue;
+            if (f === 'speak') {
+                voiceSet(sets, values, next[f]);
+                continue;
+            }
             sets.push(f + ' = ?');
             if (f === 'temperature') values.push(next[f] == null || next[f] === '' ? null : Number(next[f]));
             else if (f === 'context_size') values.push(next[f] == null || next[f] === '' ? null : Number(next[f]));
-            else if (f === 'speak') values.push(next[f] === false || next[f] === '0' ? false : true);
             else values.push(next[f] == null || next[f] === '' ? null : String(next[f]).slice(0, 2000));
         }
         if (sets.length) {

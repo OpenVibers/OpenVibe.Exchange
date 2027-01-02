@@ -92,4 +92,30 @@ function createVoiceClient({ config, fetchImpl = globalThis.fetch, log = console
     return { speak, line, MAX_CHARS };
 }
 
-module.exports = { createVoiceClient, MAX_CHARS };
+/**
+ * Reading the answers aloud is the person's own choice, made in each chat (plan 156: freely given voice consent).
+ * A chat reads aloud only while voice_consent_at holds the moment the person turned the voice on; every chat starts
+ * written only, and so does every chat made before the choice existed (its old `speak` column said yes for everyone).
+ */
+const speaksAloud = (row) => Boolean(row && row.voice_consent_at);
+
+/**
+ * The choice a form carries: 'on' or 'off' in the `read_aloud` field, or undefined when it says nothing. The field is
+ * new, so a page from before it (whose `speak` select said yes unless changed) can never turn the voice on.
+ */
+function readAloudChoice(body) {
+    const v = body && body.read_aloud;
+    if (v === 'on') return true;
+    if (v === 'off') return false;
+    return undefined;
+}
+
+/** The SQL of a saved choice: yes keeps the first moment it was given, no forgets it. */
+function voiceSet(sets, values, on) {
+    if (on === true) sets.push('voice_consent_at = COALESCE(voice_consent_at, now())');
+    else sets.push('voice_consent_at = NULL');
+    sets.push('speak = ?');
+    values.push(on === true);
+}
+
+module.exports = { createVoiceClient, MAX_CHARS, speaksAloud, readAloudChoice, voiceSet };

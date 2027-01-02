@@ -9,6 +9,7 @@ const thread = require('openvibe-shared/thread');
 const { esc } = require('../render/html');
 const { MODE_LABEL } = require('../companions/group');
 const { byOf } = require('./companions');
+const { speaksAloud } = require('../companions/voice');
 
 /** The characters of the person, as the checkboxes of the form. */
 function memberChoices(characters, chosen = []) {
@@ -67,15 +68,22 @@ function groupHead(group, cards) {
         + '</select>'
         + '<label class="ex-label" for="ex-g-turns">How many times each, when they talk</label>'
         + '<input id="ex-g-turns" name="turns" type="number" min="1" max="5" value="' + esc(group.turns || 1) + '">'
-        + '<label class="ex-label" for="ex-g-speak">The voice</label>'
-        + '<select id="ex-g-speak" name="speak">'
-        + '<option value="1"' + (group.speak === false ? '' : ' selected') + '>Read the answers aloud</option>'
-        + '<option value="0"' + (group.speak === false ? ' selected' : '') + '>Keep them written</option>'
-        + '</select>'
+        + readAloudField(group, { id: 'ex-g-speak' })
         + '<button type="submit" class="ex-btn">Save</button>'
         + '</form></div></details>'
         + '<form class="ex-act-form" method="post" action="/talk/group/' + encodeURIComponent(group.id) + '/image"><button type="submit" class="ex-chip" title="Make an image of this group chat">Image</button></form>'
         + '</header>';
+}
+
+/** The setting in a chat's header: written only unless the person chose otherwise. */
+function readAloudField(row, { id, form = '' } = {}) {
+    const on = speaksAloud(row);
+    return '<label class="ex-label" for="' + id + '">The voice</label>'
+        + '<select id="' + id + '" name="read_aloud"' + (form ? ' form="' + form + '"' : '') + '>'
+        + '<option value="off"' + (on ? '' : ' selected') + '>Keep them written</option>'
+        + '<option value="on"' + (on ? ' selected' : '') + '>Read the answers aloud</option>'
+        + '</select>'
+        + '<p class="ex-hint">Off until you turn it on, in this chat only. The sound uses your own allowance.</p>';
 }
 
 /** The monogram's colour token, the same rule as a card's own page. */
@@ -120,4 +128,4 @@ function groupTurns(messages, cards) {
     });
 }
 
-module.exports = { groupsPage, groupHead, groupTurns, memberChoices, clipAudio, monoToken };
+module.exports = { groupsPage, groupHead, groupTurns, memberChoices, clipAudio, monoToken, readAloudField };

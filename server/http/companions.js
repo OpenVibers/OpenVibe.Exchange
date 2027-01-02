@@ -34,6 +34,7 @@ const { tokensOf, KINDS: NOTE_KINDS } = require('../companions/memory');
 const { readTurns } = require('../companions/store');
 const groupLib = require('../companions/group');
 const groupViews = require('../views/companion-groups');
+const { speaksAloud, readAloudChoice } = require('../companions/voice');
 const multer = require('multer');
 
 const handleOf = (name) => String(name || 'someone').toLowerCase().replace(/[^a-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'someone';
@@ -1036,11 +1037,7 @@ function createCompanionRoutes(ctx) {
             + '<input id="ex-context" name="context_size" form="ovt-composer" type="number" min="2000" max="200000" step="1000" value="' + (chat.context_size == null ? '' : esc(chat.context_size)) + '">'
             + '<label class="ex-label" for="ex-persona">The persona you play</label>'
             + '<textarea id="ex-persona" name="persona" form="ovt-composer" rows="2" maxlength="2000">' + esc(chat.persona || '') + '</textarea>'
-            + '<label class="ex-label" for="ex-speak">The voice</label>'
-            + '<select id="ex-speak" name="speak" form="ovt-composer">'
-            + '<option value="1"' + (chat.speak === false ? '' : ' selected') + '>Read the answers aloud</option>'
-            + '<option value="0"' + (chat.speak === false ? ' selected' : '') + '>Keep them written</option>'
-            + '</select>'
+            + groupViews.readAloudField(chat, { id: 'ex-speak', form: 'ovt-composer' })
             + '<div class="ex-chat-links">'
             + '<a class="ex-chip" href="' + esc(base + '/memory') + '">Memory' + (chat.locked ? ' · locked' : '') + '</a>'
             + '<a class="ex-chip" href="' + esc(base + '/lorebook?chat=' + encodeURIComponent(chat.id)) + '">Lorebook</a>'
@@ -1128,14 +1125,20 @@ function createCompanionRoutes(ctx) {
      * on Chat's per-person rate limit. When the rate limit says no, the answer stays a written one: the chat
      * never breaks because the voice was busy.
      */
-    async function readAloud(subject, token, messageId, card, text, kind) {
+    async function readAloud(subject, token, messageId, card, text, kind, chatId) {
         const table = kind === 'group' ? 'exchange_group_messages' : 'exchange_companion_messages';
+        const chats = kind === 'group' ? 'exchange_group_chats' : 'exchange_companion_chats';
+        // The person can turn the voice off while the answer is written or spoken: the choice is read again right
+        // before the words go to Chat and right before the sound is kept. A failed read is a no.
+        const stillYes = async () => speaksAloud(await db.prepare('SELECT voice_consent_at FROM ' + chats + ' WHERE id = ? AND owner = ?').get(String(chatId), subject));
         try {
+            if (!(await stillYes())) return null;
             const said = await voice.speak(token, text, card.voice);
             if (!said.ok) {
                 log.warn('[Companions] the answer was not read aloud:', String(said.error || said.code).slice(0, 200));
                 return null;
             }
+            if (!(await stillYes())) return null;
             const clipId = ctx.s.newId('exv');
             await db.prepare('INSERT INTO exchange_voice_clips (id, owner, message_id, character_id, voice, mime_type, audio) VALUES (?, ?, ?, ?, ?, ?, ?)')
                 .run(clipId, subject, String(messageId), String(card.id), String(card.voice), said.mimeType, said.audio);
@@ -1264,8 +1267,9 @@ function createCompanionRoutes(ctx) {
             temperature: req.body && req.body.temperature !== undefined ? (req.body.temperature === '' ? null : Number(req.body.temperature)) : chat.temperature,
             context_size: req.body && req.body.context_size !== undefined ? (req.body.context_size === '' ? null : Number(req.body.context_size)) : chat.context_size,
             persona: req.body && req.body.persona !== undefined ? String(req.body.persona || '').slice(0, 2000) : chat.persona,
-            // Read the answers aloud (step 6): on by default, and the person can say no in the header.
-            speak: req.body && req.body.speak !== undefined ? (req.body.speak === '1' || req.body.speak === 'true') : chat.speak,
+            // Read the answers aloud: off until the person turns it on in the header, and kept as it is when the form
+            // says nothing.
+            ...(readAloudChoice(req.body) === undefined ? {} : { speak: readAloudChoice(req.body) }),
         });
         const userText = plainText != null ? String(plainText) : String(userMessage.content == null ? '' : userMessage.content);
         const messages = await companionChats.messages(chat.id);
@@ -1374,8 +1378,8 @@ function createCompanionRoutes(ctx) {
             });
             // The voice (step 6): the answer is read aloud once, in the card's own voice, on the person's own
             // allowance (Chat's per-person rate limit). A sealed answer is never read aloud.
-            if (!locked && card.voice && settings.speak !== false) {
-                await readAloud(subject, token, answerId, card, answer, 'chat');
+            if (!locked && card.voice && speaksAloud(settings)) {
+                await readAloud(subject, token, answerId, card, answer, 'chat', chat.id);
             }
             // After every few turns, the cheap model writes short notes into the person's own memory.
             try {
@@ -1626,7 +1630,7 @@ function createCompanionRoutes(ctx) {
         await groups.settings(owner(req), group.id, {
             mode: String((req.body && req.body.mode) || group.mode),
             turns: Number((req.body && req.body.turns) || group.turns),
-            speak: req.body && req.body.speak !== undefined ? (req.body.speak === '1' || req.body.speak === 'true') : group.speak,
+            ...(readAloudChoice(req.body) === undefined ? {} : { speak: readAloudChoice(req.body) }),
             title: req.body && req.body.title !== undefined ? String(req.body.title || '').slice(0, 120) : group.title,
         });
         return res.redirect(303, '/talk/group/' + group.id);
@@ -1717,7 +1721,7 @@ function createCompanionRoutes(ctx) {
                 notes: noteResult.notes.map((n) => ({ kind: n.kind, text: n.text })),
             };
             const messageId = await groups.append({ owner: owner(req), groupId: group.id, role: 'assistant', characterId: card.id, content: answer, turnId, seq: seq++, model, meta });
-            if (card.voice && group.speak !== false) await readAloud(owner(req), token, messageId, card, answer, 'group');
+            if (card.voice && speaksAloud(group)) await readAloud(owner(req), token, messageId, card, answer, 'group', group.id);
         }
         return res.redirect(303, '/talk/group/' + group.id);
     });
